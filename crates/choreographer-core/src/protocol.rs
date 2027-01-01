@@ -1055,7 +1055,8 @@ pub struct ClientSettings {
     /// The panes without the focus are dimmed from the start.
     #[serde(default)]
     pub focus_mode: bool,
-    /// The settings have an architect, so the user can write to it. See [`crate::to_architect`].
+    /// The user's own settings have an architect. Only for older programs:
+    /// [`Project::has_architect`] also knows that of the project.
     #[serde(default)]
     pub has_architect: bool,
 }

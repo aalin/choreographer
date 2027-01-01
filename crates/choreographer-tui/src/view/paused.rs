@@ -51,7 +51,7 @@ fn meanings(app: &App, state: ProjectState) -> Vec<String> {
     let long = match is_planning {
         true => "Nothing new starts, and the planner answers no new messages.",
         // It can still finish an answer.
-        false if app.has_architect && !is_asked => {
+        false if app.has_architect() && !is_asked => {
             "Nothing new starts, and the planner and the architect do not answer."
         }
         false => "Nothing new starts, and the planner does not answer.",

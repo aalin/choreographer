@@ -40,7 +40,7 @@ pub fn explain(claude: &Agent, error: String) -> String {
     match &claude.model {
         Some(model) if error.contains(UNKNOWN_MODEL) => format!(
             "Claude cannot use the model {model:?}. It may not exist, or you may not have access \
-             to it. Correct its name in your config.toml, then try again."
+             to it. Correct its name in your config.toml or choreographer.toml, then try again."
         ),
         _ => error,
     }
@@ -414,7 +414,7 @@ mod tests {
     use super::super::LeftOut;
     use super::super::tests::{agent, arguments, launch, log, read, shown};
     use super::*;
-    use crate::config::{GlobalConfig, Provider};
+    use crate::config::{GlobalConfig, Provider, Roles};
     use crate::images::Attached;
 
     #[test]
@@ -477,7 +477,7 @@ mod tests {
         ] {
             let config: GlobalConfig = toml::from_str(settings).unwrap();
             let found = ROLES.map(|role| {
-                let claude = config.agent(role, None);
+                let claude = config.agent(&Roles::default(), role, None);
                 let line = arguments(&command(&claude, &launch(role, temp.path())).unwrap());
                 let start = line.iter().position(|a| a == "--model" || a == "--effort");
                 line[start.unwrap_or(line.len())..].join(" ")

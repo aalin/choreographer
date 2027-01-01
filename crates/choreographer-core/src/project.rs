@@ -146,6 +146,12 @@ pub struct Project {
     /// [`ClientSettings`]: crate::protocol::ClientSettings
     #[serde(default)]
     pub theme: Option<ThemeSetting>,
+    /// The project has an architect, from either settings file. An older daemon does not say it, and
+    /// then the one of [`ClientSettings`] counts.
+    ///
+    /// [`ClientSettings`]: crate::protocol::ClientSettings
+    #[serde(default)]
+    pub has_architect: Option<bool>,
 }
 
 /// What a promote would bring into the main branch.

@@ -496,6 +496,10 @@ run_minutes = 120
 finish_seconds = 10             # for an agent that is done but does not end
 cost_usd = 5.0                  # per run, has no effect with Codex
 
+[roles.architect]               # replaces the same section of config.toml, for this project only, see below
+provider = "codex"
+effort = "high"
+
 [mcp]                           # what connected agents ask for, see below. Without a line, it is false
 answer_worker_questions = true
 answer_planner_questions = true
@@ -638,6 +642,10 @@ Changes in both files apply within a few seconds, without a restart. A deleted f
   - You can ask it yourself with a message that begins with `@architect`, as often as you like. The agent of the conversation does not react, and gets the whole exchange with your next message to it.
   - It answers one question at a time in each conversation, and at most three of an agent in a row until you write or answer something. It takes no place of a worker.
   - If it fails, is stopped or has reached its limit, the conversation says why in one sentence. If an agent asked, it goes on without the advice.
+- **`choreographer.toml` can have the same `[roles.…]` sections, for this project only**: `planner`, `worker`, `reviewer`, `conflicts` and `architect`. For example, `[roles.architect]` only there gives only this project an architect.
+  - A section there replaces the whole section of the same role in `config.toml`, and nothing is mixed from both. What is missing in it is found as usual, from the general `provider`, `[claude]` and `[codex]` of `config.toml`. Without a section, the one in `config.toml` counts. The model that was chosen for a task still goes before both.
+  - The file is in git, so the choice counts for everybody who works on the project with Choreographer.
+  - `[claude]`, `[codex]` and `[[models]]` are only possible in `config.toml`, because a repository must not choose which program runs.
 - **If a model or a program does not exist**, the work fails with a message that names the provider, and does not start again by itself. Correct the setting and press `r`. If it was a review, the decision is yours.
 - **Work that runs goes on with the settings that it started with**, such as its provider, model, checks and limits. New runs use the new ones. With fewer workers, nothing is stopped, but nothing starts until there is room.
 - **If the provider of a task or role changed**, running agents finish with the old one. After that, open work continues in a new session that is told everything about the task.

@@ -974,6 +974,7 @@ pub(crate) fn tail(file: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{GlobalConfig, Roles};
     use crate::server::tests::state;
     use choreographer_core::usage::RunKind;
     use rustix::process::{Pid, getpgid};
@@ -1016,7 +1017,7 @@ mod tests {
             project,
             path: directory.to_owned(),
             config: ProjectConfig::default(),
-            agent: state.global.config.agent(Role::Worker, None),
+            agent: GlobalConfig::default().agent(&Roles::default(), Role::Worker, None),
             token: String::new(),
             mark: mark(&paths, run),
             images: Attached::new(&paths, project, &[]),

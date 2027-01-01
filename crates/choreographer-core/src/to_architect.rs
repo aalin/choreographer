@@ -6,7 +6,8 @@ pub const PREFIX: &str = "@architect";
 
 /// Why the architect gets no message without `[roles.architect]`, and what to do about it.
 pub const NOT_SET_UP: &str = "there is no architect. To get one, add [roles.architect] with \
-    provider = \"codex\" or \"claude\" to your config.toml";
+    provider = \"codex\" or \"claude\" to your config.toml, or to \
+    choreographer.toml for this project only";
 pub const NO_QUESTION: &str = "write your question after @architect";
 pub const STILL_ASKED: &str =
     "the architect still has a question. Write again when that has an answer";

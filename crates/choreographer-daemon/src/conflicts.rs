@@ -71,7 +71,7 @@ impl State {
     /// it also says whose limit counts.
     pub(crate) fn choose_resolver(&self, work: &StoredAssignment) -> Result<Choice> {
         let has_conflicts = conflicting_files(work).is_some();
-        let set = self.global.config.conflicts_agent().map(Resolver::new);
+        let set = self.conflicts_agent(work.project)?.map(Resolver::new);
         // A run that was cut off goes on, also if its work was just saved without conflicts.
         if let Some(own) = &work.resolver
             && work.session.is_some()

@@ -467,7 +467,7 @@ impl State {
         id: IdeaId,
     ) -> Result<IdeaJob> {
         let owner = Owner::Idea(id);
-        let agent = self.global.config.agent(Role::Idea, None);
+        let agent = self.agent(project.id, Role::Idea, None)?;
         let config = self.config_for_reading(&project)?;
         self.store.forget_other_session(owner, agent.provider)?;
         let (session, size) = self.store.idea_session(id)?;

@@ -35,7 +35,10 @@ pub fn explain(codex: &Agent, error: String) -> String {
             None => return error,
         },
     };
-    format!("Codex cannot use {what}: {error} Correct this in your config.toml, then try again.")
+    format!(
+        "Codex cannot use {what}: {error} Correct this in your config.toml or choreographer.toml, \
+         then try again."
+    )
 }
 
 /// The commands to log in, the variable with a key, the command to update, and a version that is

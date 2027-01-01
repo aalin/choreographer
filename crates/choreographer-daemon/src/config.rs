@@ -143,17 +143,74 @@ impl Default for Claude {
     }
 }
 
+/// The sections `[roles.…]` of either file. Which one counts is decided by [`GlobalConfig::agent`],
+/// [`GlobalConfig::conflicts_agent`] and [`GlobalConfig::architect_agent`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Roles {
-    pub planner: ForRole,
-    pub worker: ForRole,
+    pub planner: Option<ForRole>,
+    pub worker: Option<ForRole>,
     /// Also for the agent that compares adapted work with what the user approved.
-    pub reviewer: ForRole,
+    pub reviewer: Option<ForRole>,
     /// Resolves the conflicts of finished work. The agent of the task does it if this is not set.
     pub conflicts: Option<ForRole>,
     /// Gives advice on plans. There is none if this is not set.
     pub architect: Option<ForRole>,
+}
+
+impl Roles {
+    /// Finds mistakes that the types do not exclude. `general` is the provider of sections that name
+    /// none. If it is unknown, their effort is not checked.
+    fn check(&self, general: Option<Provider>) -> std::result::Result<(), String> {
+        let is_empty = |role: &Option<ForRole>| *role == Some(ForRole::default());
+        if is_empty(&self.conflicts) {
+            return Err(
+                "[roles.conflicts] is empty. Give it a provider, a model or an effort, or remove it \
+                 so that the agent of the task resolves conflicts"
+                    .into(),
+            );
+        }
+        if is_empty(&self.architect) {
+            return Err(
+                "[roles.architect] is empty. Give it a provider, a model or an effort, or remove it \
+                 so that there is no architect"
+                    .into(),
+            );
+        }
+        for (role, settings) in [
+            ("planner", &self.planner),
+            ("worker", &self.worker),
+            ("reviewer", &self.reviewer),
+            ("conflicts", &self.conflicts),
+            ("architect", &self.architect),
+        ] {
+            let Some(settings) = settings else {
+                continue;
+            };
+            if settings.model.as_ref().is_some_and(|m| m.trim().is_empty()) {
+                return Err(format!("the model in [roles.{role}] is empty"));
+            }
+            if let Some(provider) = settings.provider.or(general) {
+                check_effort(&format!("[roles.{role}]"), provider, settings.effort)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Names the general provider in the sections that name none.
+    fn name_provider(&mut self, general: Provider) {
+        let Self {
+            planner,
+            worker,
+            reviewer,
+            conflicts,
+            architect,
+        } = self;
+        let all = [planner, worker, reviewer, conflicts, architect];
+        for settings in all.into_iter().flatten() {
+            settings.provider.get_or_insert(general);
+        }
+    }
 }
 
 /// The settings for one role. Without a value, that of the provider counts.
@@ -236,6 +293,8 @@ pub struct ProjectConfig {
     pub review: Review,
     pub commits: Commits,
     pub limits: Limits,
+    /// Each section replaces the one of the same role in the user's settings.
+    pub roles: Roles,
     /// What connected agents ask for. It says nothing about what they may do.
     pub mcp: Mcp,
 }
@@ -324,6 +383,7 @@ impl Default for ProjectConfig {
             review: Review::default(),
             commits: Commits::default(),
             limits: Limits::default(),
+            roles: Roles::default(),
             mcp: Mcp::default(),
         }
     }
@@ -395,31 +455,41 @@ impl Generated {
 }
 
 impl GlobalConfig {
-    /// Decides what a run of this role uses. `chosen` is the model of its task, which replaces the
-    /// settings of the role. Only workers get one.
-    pub fn agent(&self, role: Role, chosen: Option<&Offered>) -> Agent {
-        let settings = match role {
-            Role::Planner | Role::Idea => &self.roles.planner,
-            Role::Worker => &self.roles.worker,
-            Role::Reviewer | Role::Comparer => &self.roles.reviewer,
-            Role::Architect => &self.roles.architect.clone().unwrap_or_default(),
-        };
-        match chosen {
-            Some(chosen) => self.agent_with(chosen.provider, Some(&chosen.model), chosen.effort),
-            None => self.agent_for_role(settings),
+    /// Decides what a run of this role uses. `project` are the sections of its project. `chosen` is
+    /// the model of its task, which replaces the settings of the role. Only workers get one.
+    pub fn agent(&self, project: &Roles, role: Role, chosen: Option<&Offered>) -> Agent {
+        if let Some(chosen) = chosen {
+            return self.agent_with(chosen.provider, Some(&chosen.model), chosen.effort);
         }
+        let settings = self.section(project, |roles| match role {
+            Role::Planner | Role::Idea => &roles.planner,
+            Role::Worker => &roles.worker,
+            Role::Reviewer | Role::Comparer => &roles.reviewer,
+            Role::Architect => &roles.architect,
+        });
+        self.agent_for_role(settings.unwrap_or(&ForRole::default()))
     }
 
-    /// The agent that resolves conflicts, if the user chose one for that.
-    pub fn conflicts_agent(&self) -> Option<Agent> {
-        let settings = self.roles.conflicts.as_ref()?;
+    /// The agent that resolves conflicts, if one of the files chooses one for that.
+    pub fn conflicts_agent(&self, project: &Roles) -> Option<Agent> {
+        let settings = self.section(project, |roles| &roles.conflicts)?;
         Some(self.agent_for_role(settings))
     }
 
-    /// The architect, if the user wants one.
-    pub fn architect_agent(&self) -> Option<Agent> {
-        let settings = self.roles.architect.as_ref()?;
+    /// The architect, if one of the files has one.
+    pub fn architect_agent(&self, project: &Roles) -> Option<Agent> {
+        let settings = self.section(project, |roles| &roles.architect)?;
         Some(self.agent_for_role(settings))
+    }
+
+    /// The section of the project, otherwise that of the user. They are never mixed, because a model
+    /// of one provider does not fit the other.
+    fn section<'a>(
+        &'a self,
+        project: &'a Roles,
+        of: impl Fn(&'a Roles) -> &'a Option<ForRole>,
+    ) -> Option<&'a ForRole> {
+        of(project).as_ref().or(of(&self.roles).as_ref())
     }
 
     fn agent_for_role(&self, settings: &ForRole) -> Agent {
@@ -494,7 +564,7 @@ impl GlobalConfig {
         refuse_old_forms(&text).map_err(mistake)?;
         let config: Self = parse(file, &text)?;
         require_workers(file, config.max_workers)?;
-        config.check_roles().map_err(mistake)?;
+        config.roles.check(Some(config.provider)).map_err(mistake)?;
         config.check_models().map_err(mistake)?;
         if config.max_heavy_commands == 0 {
             let message = "max_heavy_commands must be at least 1";
@@ -511,42 +581,7 @@ impl GlobalConfig {
         Ok(config)
     }
 
-    /// Finds mistakes that the types do not exclude.
-    fn check_roles(&self) -> std::result::Result<(), String> {
-        let conflicts = self.roles.conflicts.as_ref();
-        if conflicts.is_some_and(|settings| *settings == ForRole::default()) {
-            return Err(
-                "[roles.conflicts] is empty. Give it a provider, a model or an effort, or remove it \
-                 so that the agent of the task resolves conflicts"
-                    .into(),
-            );
-        }
-        let architect = self.roles.architect.as_ref();
-        if architect.is_some_and(|settings| *settings == ForRole::default()) {
-            return Err(
-                "[roles.architect] is empty. Give it a provider, a model or an effort, or remove it \
-                 so that there is no architect"
-                    .into(),
-            );
-        }
-        let roles = [
-            ("planner", &self.roles.planner),
-            ("worker", &self.roles.worker),
-            ("reviewer", &self.roles.reviewer),
-        ];
-        let conflicts = conflicts.map(|settings| ("conflicts", settings));
-        let architect = architect.map(|settings| ("architect", settings));
-        for (role, settings) in roles.into_iter().chain(conflicts).chain(architect) {
-            if settings.model.as_ref().is_some_and(|m| m.trim().is_empty()) {
-                return Err(format!("the model in [roles.{role}] is empty"));
-            }
-            let provider = settings.provider.unwrap_or(self.provider);
-            check_effort(&format!("[roles.{role}]"), provider, settings.effort)?;
-        }
-        Ok(())
-    }
-
-    /// Like [`Self::check_roles`], for the models that can be chosen for tasks.
+    /// Like [`Roles::check`], for the models that can be chosen for tasks.
     fn check_models(&self) -> std::result::Result<(), String> {
         for (index, entry) in self.models.iter().enumerate() {
             let name = &entry.name;
@@ -641,8 +676,9 @@ impl ProjectConfig {
                 )));
             }
         }
+        let mistake = |message| Error(format!("{}: {message}", file.display()));
+        config.roles.check(None).map_err(mistake)?;
         if let Some(generated) = &config.generated {
-            let mistake = |message| Error(format!("{}: {message}", file.display()));
             generated.check().map_err(mistake)?;
         }
         Ok(config)
@@ -731,8 +767,11 @@ impl ProjectConfigs {
     ///
     /// The settings can contain commands that nobody has trusted, also if they are not the newest.
     /// So check [`ProjectConfig::untrusted`] of the result before anything runs them.
-    pub fn load(&self, project: &Path) -> Result<LastValid<ProjectConfig>> {
-        let loaded = self.read(project);
+    ///
+    /// `general` is the provider of roles that name none. It becomes part of the settings, so that
+    /// the last valid ones keep a provider that knows their effort.
+    pub fn load(&self, project: &Path, general: Provider) -> Result<LastValid<ProjectConfig>> {
+        let loaded = self.read(project, general);
         let mut known = self.known.borrow_mut();
         if let Some(last) = known.get_mut(project) {
             last.update(loaded, &project.join(PROJECT_FILE));
@@ -743,21 +782,41 @@ impl ProjectConfigs {
         Ok(first)
     }
 
+    /// The sections for roles that were read last, so that one decision does not see two versions of
+    /// the file. Without valid settings, nothing starts, and only those of the user count.
+    pub(crate) fn roles(&self, project: &Path, general: Provider) -> Roles {
+        if let Some(last) = self.known.borrow().get(project) {
+            return last.config.roles.clone();
+        }
+        match project.is_dir() {
+            true => {
+                (self.load(project, general)).map_or_else(|_| Roles::default(), |v| v.config.roles)
+            }
+            false => Roles::default(),
+        }
+    }
+
     /// The settings at this moment. Fails if the file has a mistake, and never uses the last valid
     /// ones instead.
-    pub(crate) fn now(&self, project: &Path) -> Result<ProjectConfig> {
+    pub(crate) fn now(&self, project: &Path, general: Provider) -> Result<ProjectConfig> {
         if !project.is_dir() {
             return Err(Error(format!("{} no longer exists", project.display())));
         }
-        self.read(project)
+        self.read(project, general)
     }
 
-    fn read(&self, project: &Path) -> Result<ProjectConfig> {
-        let loaded = ProjectConfig::load(project);
+    fn read(&self, project: &Path, general: Provider) -> Result<ProjectConfig> {
+        let file = project.join(PROJECT_FILE);
+        let loaded = ProjectConfig::load(project).and_then(|mut config| {
+            config.roles.name_provider(general);
+            let checked = config.roles.check(None);
+            checked.map_err(|message| Error(format!("{}: {message}", file.display())))?;
+            Ok(config)
+        });
         // The file of a missing directory was not removed by anybody.
         if let Ok(config) = &loaded
             && project.is_dir()
-            && !may_be_incomplete(&loaded, &project.join(PROJECT_FILE))
+            && !may_be_incomplete(&loaded, &file)
         {
             self.noted.note(project, &config.mcp, Rules::of(config));
         }
@@ -880,7 +939,7 @@ mod tests {
             std::fs::write(&file, text).unwrap();
             let config = GlobalConfig::load(&file).unwrap();
             let chosen = chosen.map(|name| config.offered_model(name).unwrap());
-            let agent = config.agent(role, chosen.as_ref());
+            let agent = config.agent(&Roles::default(), role, chosen.as_ref());
             assert_eq!(agent.program, agent.provider.as_str());
             let effort = agent.effort.map_or("-", Effort::as_str);
             let found = [agent.program.as_str(), &agent.model.unwrap(), effort].join(" ");
@@ -888,6 +947,82 @@ mod tests {
         }
         std::fs::write(&file, "provider = 'other'").unwrap();
         assert!(GlobalConfig::load(&file).is_err());
+    }
+
+    #[test]
+    fn a_role_in_the_project_replaces_the_whole_section_of_the_user() {
+        let temp = tempfile::tempdir().unwrap();
+        let user_file = temp.path().join("config.toml");
+        let general = "[claude]\nmodel = 'opus'\n[codex]\nmodel = 'gpt'\n";
+        let claude = "provider = 'claude'\nmodel = 'sonnet'\neffort = 'max'";
+        for (role, section) in [(Role::Reviewer, "reviewer"), (Role::Architect, "architect")] {
+            let neither = (role == Role::Reviewer).then_some("claude opus -");
+            for (user, project, expected) in [
+                (None, None, neither),
+                (Some(claude), None, Some("claude sonnet max")),
+                (None, Some("effort = 'low'"), Some("claude opus low")),
+                // Neither the model nor the effort of the user is mixed in.
+                (
+                    Some(claude),
+                    Some("provider = 'codex'"),
+                    Some("codex gpt -"),
+                ),
+                (
+                    Some("provider = 'codex'\neffort = 'ultra'"),
+                    Some("model = 'haiku'"),
+                    Some("claude haiku -"),
+                ),
+            ] {
+                let text = |settings: Option<&str>| {
+                    settings.map_or(String::new(), |s| format!("[roles.{section}]\n{s}"))
+                };
+                std::fs::write(&user_file, format!("{general}{}", text(user))).unwrap();
+                std::fs::write(temp.path().join(PROJECT_FILE), text(project)).unwrap();
+                let config = GlobalConfig::load(&user_file).unwrap();
+                let configs = ProjectConfigs::default();
+                let roles = configs.roles(temp.path(), config.provider);
+                let agent = match role {
+                    Role::Architect => config.architect_agent(&roles),
+                    _ => Some(config.agent(&roles, role, None)),
+                };
+                let found = agent.map(|agent| {
+                    let effort = agent.effort.map_or("-", Effort::as_str);
+                    [agent.program.as_str(), &agent.model.unwrap(), effort].join(" ")
+                });
+                assert_eq!(found.as_deref(), expected, "{section} {user:?} {project:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn mistakes_in_the_roles_of_a_project_are_reported() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join(PROJECT_FILE);
+        let configs = ProjectConfigs::default();
+        write_earlier(&file, "[roles.worker]\neffort = 'ultra'");
+        let valid = configs.load(temp.path(), Provider::Codex).unwrap();
+        for (text, expected) in [
+            ("[roles.architect]", "[roles.architect] is empty"),
+            ("[roles.conflicts]", "[roles.conflicts] is empty"),
+            (
+                "[roles.planner]\nmodel = ' '",
+                "the model in [roles.planner]",
+            ),
+            // The general provider counts if the section names none.
+            (
+                "[roles.worker]\neffort = 'ultra'",
+                "which Claude does not know",
+            ),
+        ] {
+            write_earlier(&file, text);
+            let broken = configs.load(temp.path(), Provider::Claude).unwrap();
+            let mistake = broken.mistake.unwrap();
+            assert!(
+                mistake.contains(PROJECT_FILE) && mistake.contains(expected),
+                "{mistake}"
+            );
+            assert_eq!(broken.config, valid.config);
+        }
     }
 
     #[test]
@@ -1068,28 +1203,35 @@ mod tests {
         let file = temp.path().join(PROJECT_FILE);
         let configs = ProjectConfigs::default();
         write_earlier(&file, "max_worker = 1");
-        assert!(configs.load(temp.path()).is_err(), "nothing was valid yet");
+        assert!(
+            configs.load(temp.path(), Provider::Claude).is_err(),
+            "nothing was valid yet"
+        );
 
         write_earlier(&file, "max_workers = 7");
-        let valid = configs.load(temp.path()).unwrap();
+        let valid = configs.load(temp.path(), Provider::Claude).unwrap();
         assert_eq!((valid.config.max_workers, &valid.mistake), (7, &None));
 
         // An editor is just saving.
         for text in ["", "max_wor"] {
             std::fs::write(&file, text).unwrap();
-            assert_eq!(configs.load(temp.path()).unwrap(), valid, "{text}");
+            assert_eq!(
+                configs.load(temp.path(), Provider::Claude).unwrap(),
+                valid,
+                "{text}"
+            );
         }
         write_earlier(&file, "max_worker = 1");
-        let broken = configs.load(temp.path()).unwrap();
+        let broken = configs.load(temp.path(), Provider::Claude).unwrap();
         assert_eq!(broken.config, valid.config);
         let mistake = broken.mistake.unwrap();
         assert!(mistake.contains(PROJECT_FILE) && mistake.contains("max_worker"));
 
         std::fs::write(&file, "max_workers = 8").unwrap();
-        let corrected = configs.load(temp.path()).unwrap();
+        let corrected = configs.load(temp.path(), Provider::Claude).unwrap();
         assert_eq!((corrected.config.max_workers, corrected.mistake), (8, None));
         write_earlier(&file, "");
-        let empty = configs.load(temp.path()).unwrap();
+        let empty = configs.load(temp.path(), Provider::Claude).unwrap();
         assert_eq!(empty, LastValid::new(ProjectConfig::default()));
     }
 

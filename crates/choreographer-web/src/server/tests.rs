@@ -824,6 +824,12 @@ fn a_page_gets_all_parts_and_what_changes() {
     let changed = Event::SettingsChanged { settings };
     daemon.shared.publish(changed).unwrap();
     page.wait_for(has_architect(true));
+    // That of the project counts before the settings for all.
+    let mut project = opened(ProjectState::Active).project;
+    project.has_architect = Some(false);
+    let changed = Event::ProjectChanged { project };
+    daemon.shared.publish(changed).unwrap();
+    page.wait_for(has_architect(false));
     daemon.end();
 }
 

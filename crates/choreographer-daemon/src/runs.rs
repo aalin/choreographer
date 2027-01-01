@@ -758,7 +758,7 @@ impl Server {
             // A crash kept it from going back.
             Some(known) => known.clone(),
             None => {
-                let config = self.state().projects.load(path)?.config;
+                let config = self.state().project_config(path)?.config;
                 let generated = config.generated.as_ref();
                 compare(
                     path,
@@ -1049,7 +1049,7 @@ impl Server {
     /// Finds out what the main branch and the integration branch do not have of each other.
     pub(crate) fn follow_main_of(&self, project: &StoredProject) -> Result<()> {
         let path = &project.path;
-        let config = self.state().projects.load(path)?.config;
+        let config = self.state().project_config(path)?.config;
         let main = repository::main_branch(path, config.main_branch.as_deref())?;
         let on_main = match &main {
             Some(main) => worktree::tip(path, main)?,
@@ -1098,7 +1098,7 @@ impl Server {
     /// Brings merged work into the main branch for the user, without the state's lock.
     pub(crate) fn promote(&self, path: &Path, commit: &str) -> Result<Reply> {
         let project = self.state().locate(path)?;
-        let valid = self.state().projects.load(&project.path);
+        let valid = self.state().project_config(&project.path);
         let promoted = valid.and_then(|valid| {
             let main = valid.config.main_branch;
             promote::promote(&project.path, main.as_deref(), Some(commit))
@@ -1632,7 +1632,7 @@ mod tests {
         let state = &mut worker.state;
         let work = state.store.assignment(worker.id).unwrap();
         let task = work.tasks[0].id;
-        let settings = reuse::settings(&state.global.config.agent(Role::Worker, None));
+        let settings = reuse::settings(&state.agent(work.project, Role::Worker, None).unwrap());
         let job = worker.run(true, &RunEnd::Submitted, None);
         let store = &mut worker.state.store;
         store

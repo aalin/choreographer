@@ -4,9 +4,9 @@
 //! commands are handled one at a time.
 
 use crate::adapted;
-use crate::agent::{AgentEvent, Reader, Role};
+use crate::agent::{Agent, AgentEvent, Reader, Role};
 use crate::architect;
-use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
+use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider, Roles};
 use crate::conflicts::Choice;
 use crate::decisions;
 use crate::idea;
@@ -493,7 +493,7 @@ impl State {
             Command::Stop { path } => self.change_intent(&path, Intent::Stop, "Stopped"),
             Command::Trust { path, commands } => {
                 let project = self.locate(&path)?;
-                if commands != self.projects.load(&project.path)?.config.commands() {
+                if commands != self.project_config(&project.path)?.config.commands() {
                     self.announce(project.id)?;
                     let message = "choreographer.toml has changed. Look at its commands again.";
                     return Err(Error(message.into()));
@@ -1140,7 +1140,7 @@ impl State {
             .count();
         let planning = self.runs.contains_key(&Owner::Planner(project.id));
         let loaded = if project.path.is_dir() {
-            self.projects.load(&project.path)
+            self.project_config(&project.path)
         } else {
             let path = project.path.display();
             Err(Error(format!("{path} no longer exists")))
@@ -1179,6 +1179,7 @@ impl State {
             lacks_instructions: self.lacks_instructions(project),
             permissions: self.permissions(project)?,
             theme: config.theme,
+            has_architect: Some(self.architect_agent(project.id)?.is_some()),
         };
         view.held_by_limits = self.held_by_limits(&view)?;
         Ok(view)
@@ -1235,12 +1236,48 @@ impl State {
         self.publish_to_all(&Event::SettingsChanged { settings });
     }
 
+    /// The settings of a project. See [`ProjectConfigs::load`].
+    pub(crate) fn project_config(&self, project: &Path) -> Result<LastValid<ProjectConfig>> {
+        self.projects.load(project, self.global.config.provider)
+    }
+
+    /// The same at this moment. See [`ProjectConfigs::now`].
+    pub(crate) fn project_config_now(&self, project: &Path) -> Result<ProjectConfig> {
+        self.projects.now(project, self.global.config.provider)
+    }
+
+    fn roles(&self, project: ProjectId) -> Result<Roles> {
+        let path = self.store.project(project)?.path;
+        Ok(self.projects.roles(&path, self.global.config.provider))
+    }
+
+    /// The agent of a role in a project. See [`GlobalConfig::agent`].
+    pub(crate) fn agent(
+        &self,
+        project: ProjectId,
+        role: Role,
+        chosen: Option<&Offered>,
+    ) -> Result<Agent> {
+        let roles = self.roles(project)?;
+        Ok(self.global.config.agent(&roles, role, chosen))
+    }
+
+    /// The agent that resolves conflicts in a project, if there is one only for that.
+    pub(crate) fn conflicts_agent(&self, project: ProjectId) -> Result<Option<Agent>> {
+        Ok(self.global.config.conflicts_agent(&self.roles(project)?))
+    }
+
+    /// The architect of a project, if it has one.
+    pub(crate) fn architect_agent(&self, project: ProjectId) -> Result<Option<Agent>> {
+        Ok(self.global.config.architect_agent(&self.roles(project)?))
+    }
+
     fn client_settings(&self) -> ClientSettings {
         ClientSettings {
             notifications: self.global.config.notifications,
             animations: self.global.config.animations,
             focus_mode: self.global.config.focus_mode,
-            has_architect: self.global.config.architect_agent().is_some(),
+            has_architect: self.global.config.roles.architect.is_some(),
             models: self.global.config.offered_models().to_vec(),
             approach_first: self.global.config.approach_first,
             theme: self.global.config.theme.clone(),
@@ -1604,7 +1641,7 @@ impl State {
                 let (_, graph) = self.store.graph(project.id)?;
                 let tasks: Vec<_> = graph.together(task).iter().map(|task| task.id).collect();
                 let (chosen, _) = self.find_model(project.id, &tasks)?;
-                let agent = self.global.config.agent(Role::Worker, chosen.as_ref());
+                let agent = self.agent(project.id, Role::Worker, chosen.as_ref())?;
                 let settings = reuse::settings(&agent);
                 (self.store).assign(project.id, task, approaches, Some(&settings))?
             }
@@ -1720,7 +1757,7 @@ impl State {
         let mut what = what.to_owned();
         let name = slot.map_or("merge".into(), |slot| slot.to_string());
         let directory = paths.worktrees().join(project.id.0.to_string()).join(name);
-        let config = self.projects.load(&project.path)?.config;
+        let config = self.project_config(&project.path)?.config;
         // The file may have changed since the project was found ready to start something.
         if !config.untrusted(&project.trusted_commands).is_empty() {
             return Err(Error(
@@ -1741,7 +1778,7 @@ impl State {
         };
         let mut agent = match &choice.resolver {
             Some(resolver) => resolver.agent(&self.global.config),
-            None => self.global.config.agent(role, chosen.as_ref()),
+            None => self.agent(project.id, role, chosen.as_ref())?,
         };
         agent.read_only = kind == RunKind::Work && assignment.shown.is_before_approval();
         // Other runs leave the session of the worker alone.
@@ -2574,7 +2611,7 @@ pub(crate) mod tests {
             let stored = state.store.project(project).unwrap();
             let job = state.job(&paths, stored, assignment, Some(1)).unwrap();
             state.end_run(id, &RunEnd::Interrupted, None, None).unwrap();
-            let reviewer = state.global.config.agent(Role::Reviewer, None);
+            let reviewer = state.agent(project, Role::Reviewer, None).unwrap();
             [job.context.agent, reviewer].map(|agent| agent.model.unwrap())
         };
         for _ in 0..2 {
@@ -2621,7 +2658,7 @@ pub(crate) mod tests {
             assert!(chose.unwrap().is_some());
             let both = [TaskId(1), TaskId(2)];
             let chosen = state.chosen_model(project, &both).unwrap();
-            let agent = state.global.config.agent(Role::Worker, chosen.as_ref());
+            let agent = state.agent(project, Role::Worker, chosen.as_ref()).unwrap();
             assert_eq!(agent.model.as_deref(), Some(expected));
         }
         let log = state.store.history(project, 10).unwrap();

@@ -651,7 +651,7 @@ fn is_to_agent(purpose: &Purpose) -> bool {
 /// What the user can write in an empty box for messages. It fits into the pane of the planner in a
 /// terminal with 120 columns.
 fn invitation(app: &App, purpose: &Purpose) -> &'static str {
-    match (purpose, app.has_architect) {
+    match (purpose, app.has_architect()) {
         (Purpose::Idea(None), true) => "Describe your idea or ask @architect",
         (Purpose::Idea(None), false) => "Describe your idea",
         (Purpose::Idea(Some(_)), true) => "Write about this idea or to @architect",
@@ -666,7 +666,7 @@ fn form_title(app: &App, form: &Form) -> String {
         return " Ask the architect ".into();
     }
     // What is written already says who gets it.
-    if app.has_architect && form.is_empty() && is_to_agent(&form.purpose) {
+    if app.has_architect() && form.is_empty() && is_to_agent(&form.purpose) {
         return format!(" {} ", invitation(app, &form.purpose));
     }
     match &form.purpose {

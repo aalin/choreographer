@@ -174,10 +174,12 @@ impl State {
     /// about approvals if their rules were loosened. Returns what the file says at this moment, or
     /// what is wrong with it.
     fn compare_permissions(&mut self, project: &StoredProject) -> Result<Result<Requests>> {
-        let now = self.projects.now(&project.path).map(|config| Requests {
-            permissions: config.mcp.requested(),
-            rules: Rules::of(&config),
-        });
+        let now = self
+            .project_config_now(&project.path)
+            .map(|config| Requests {
+                permissions: config.mcp.requested(),
+                rules: Rules::of(&config),
+            });
         let Seen { withdrawn, rules } = self.projects.noted.take(&project.path);
         for (permission, is_confirmed) in self.store.permissions(project.id)? {
             let why = if withdrawn.contains(&permission) {
@@ -250,7 +252,7 @@ impl State {
 
     /// What clients show.
     pub(crate) fn permissions(&self, project: &StoredProject) -> Result<Permissions> {
-        let requested = self.projects.now(&project.path);
+        let requested = self.project_config_now(&project.path);
         let requested = requested.map(|config| config.mcp.requested());
         let decided = self.store.permissions(project.id)?;
         let with = |wanted: bool| {
@@ -399,7 +401,10 @@ mod tests {
         restore(&mut sample);
         // Another part of the daemon was the only one to read the file.
         sample.write("[mcp]\nanswer_worker_questions = true");
-        sample.state.projects.load(sample.directory.path()).unwrap();
+        sample
+            .state
+            .project_config(sample.directory.path())
+            .unwrap();
         restore(&mut sample);
     }
 
@@ -424,7 +429,10 @@ mod tests {
         ] {
             write(&sample, rules, checks);
             // Taken back at once, but another part of the daemon has read it.
-            sample.state.projects.load(sample.directory.path()).unwrap();
+            sample
+                .state
+                .project_config(sample.directory.path())
+                .unwrap();
             write(&sample, paths, all);
             assert!(!sample.counts(ApproveWork), "{rules} {checks}");
             assert!(sample.counts(MessageWorkers));
@@ -446,7 +454,10 @@ mod tests {
         let mut sample = Sample::new();
         sample.write(BOTH);
         sample.confirm(MessageWorkers).unwrap();
-        sample.state.projects.load(sample.directory.path()).unwrap();
+        sample
+            .state
+            .project_config(sample.directory.path())
+            .unwrap();
         // Also a moment after it was written, when the last valid settings are in use.
         let file = sample.directory.path().join(PROJECT_FILE);
         std::fs::write(file, "[mcp]\nmessage_worker = true").unwrap();

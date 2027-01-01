@@ -55,9 +55,9 @@ const REMEMBERED: usize = 10;
 const REMEMBERED_TEXT: usize = 30_000;
 
 const NOT_SET_UP: &str = "there is no architect, because the user has not set one up. Tell the user \
-    that they can add this to their config.toml, for example, and that it counts for the next \
-    question:\n\n[roles.architect]\nprovider = \"codex\"\neffort = \
-    \"high\"\n\nGo on without the advice";
+    that they can add this, for example, to their config.toml, or to choreographer.toml for this \
+    project only, and that it counts for the next question:\n\n\
+    [roles.architect]\nprovider = \"codex\"\neffort = \"high\"\n\nGo on without the advice";
 
 pub(crate) struct ArchitectJob {
     context: Context,
@@ -106,7 +106,7 @@ impl State {
             return Err(Error("this turn was stopped, so it ends".into()));
         }
         let project = active.project;
-        if self.global.config.architect_agent().is_none() {
+        if self.architect_agent(project)?.is_none() {
             return Err(Error(NOT_SET_UP.into()));
         }
         if let Some(waiting) = self.store.waits_for_architect(talk)? {
@@ -151,7 +151,7 @@ impl State {
             self.store.check_open(project, id)?;
         }
         let is_asked = self.store.waits_for_architect(talk)?.is_some();
-        self.check_question(question, is_asked)?;
+        self.check_question(project, question, is_asked)?;
         let images = self.keep_images(project, images)?;
         let message = (self.store).user_asks_architect(project, talk, question, &images)?;
         self.architect_changed(project, talk, Some(message))?;
@@ -165,15 +165,15 @@ impl State {
         question: &str,
         images: &[NewImage],
     ) -> Result<Reply> {
-        self.check_question(question, false)?;
+        self.check_question(project, question, false)?;
         let images = self.keep_images(project, images)?;
         let id = (self.store).start_idea_with_architect(project, question, &images)?;
         self.architect_changed(project, Talk::Idea(id), None)?;
         self.read_idea(project, id)
     }
 
-    fn check_question(&self, question: &str, is_asked: bool) -> Result<()> {
-        let has_architect = self.global.config.architect_agent().is_some();
+    fn check_question(&self, project: ProjectId, question: &str, is_asked: bool) -> Result<()> {
+        let has_architect = self.architect_agent(project)?.is_some();
         match to_architect::refusal(question, has_architect, is_asked) {
             Some(why) => Err(Error(why.into())),
             None => Ok(()),
@@ -260,8 +260,8 @@ impl State {
             return Ok(None);
         };
         let owner = Owner::Architect(talk);
-        let Some(agent) = self.global.config.architect_agent() else {
-            let why = "[roles.architect] is not in your config.toml any more";
+        let Some(agent) = self.architect_agent(id)? else {
+            let why = "[roles.architect] is not in your settings any more";
             self.end_question(id, talk, waiting.question, why)?;
             return Ok(None);
         };

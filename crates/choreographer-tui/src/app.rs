@@ -365,7 +365,7 @@ pub struct App {
     pub drafts: Vec<Form>,
     /// What the user chose for questions.
     choices: Choices,
-    /// The settings have an architect, so the user can write to it.
+    /// What an older daemon says about all projects together. Ask [`Self::has_architect`].
     pub has_architect: bool,
     /// The models that can be chosen for a task.
     pub models: Vec<Offered>,
@@ -1130,6 +1130,13 @@ impl App {
         }
         let commands = self.untrusted().to_vec();
         self.send(|path| Command::Trust { path, commands })
+    }
+
+    /// Whether the user can write to an architect in this project.
+    pub fn has_architect(&self) -> bool {
+        let project = self.project.as_ref();
+        let own = project.and_then(|project| project.has_architect);
+        own.unwrap_or(self.has_architect)
     }
 
     fn apply(&mut self, settings: ClientSettings) {
@@ -3201,6 +3208,7 @@ pub mod tests {
             lacks_instructions: false,
             permissions: Permissions::default(),
             theme: None,
+            has_architect: None,
         }
     }
 

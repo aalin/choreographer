@@ -231,7 +231,12 @@ fn a_message_that_the_architect_cannot_get_stays_in_the_box() {
         let notice = app.notice.clone().unwrap();
         assert!(notice.contains("[roles.architect]"), "{notice}");
         assert_eq!(app.form.as_ref().unwrap().text(), "@architect Good?");
+        // What the daemon says about this project counts before the settings for all.
         app.has_architect = true;
+        app.project.as_mut().unwrap().has_architect = Some(false);
+        assert!(app.update(Message::Key(KeyCode::Enter.into())).is_empty());
+        app.has_architect = false;
+        app.project.as_mut().unwrap().has_architect = Some(true);
         assert_eq!(app.update(Message::Key(KeyCode::Enter.into())).len(), 1);
     }
 }

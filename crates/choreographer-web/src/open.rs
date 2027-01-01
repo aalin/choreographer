@@ -66,7 +66,7 @@ pub struct Now {
     chat: Option<Chat>,
     /// Which color theme the settings name. Nothing if nobody knows it now.
     pub theme: Option<Settings>,
-    /// Whether the settings have an architect, the same way.
+    /// Whether the project has an architect, the same way.
     has_architect: Option<bool>,
 }
 
@@ -332,7 +332,9 @@ impl OpenProject {
             project: opened.project.theme.clone(),
             global: opened.settings.theme.take(),
         };
-        let mut has_architect = opened.settings.has_architect;
+        // What the settings say counts only with an older daemon, which says nothing about projects.
+        let mut general = opened.settings.has_architect;
+        let mut own = opened.project.has_architect;
         let mut kept = Kept::new(opened);
         if !kept.has_decisions() {
             let path = kept.project().path.clone();
@@ -347,7 +349,7 @@ impl OpenProject {
             shown,
             chat: chat.shown(),
             theme: Some(theme.clone()),
-            has_architect: Some(has_architect),
+            has_architect: Some(own.unwrap_or(general)),
         });
         // This drops the events from before the reply, which are already part of it.
         let (sender, mut events) = client.split();
@@ -364,11 +366,14 @@ impl OpenProject {
             self.talks.apply(&event);
             let is_chat_new = chat.apply(&event);
             match &*event {
-                Event::ProjectChanged { project } => theme.project.clone_from(&project.theme),
+                Event::ProjectChanged { project } => {
+                    own = project.has_architect;
+                    theme.project.clone_from(&project.theme);
+                }
                 Event::SettingsChanged { settings } => {
-                    has_architect = settings.has_architect;
+                    general = settings.has_architect;
                     theme.global.clone_from(&settings.theme);
-                    self.show_settings(theme.clone(), has_architect);
+                    self.show_settings(theme.clone(), own.unwrap_or(general));
                 }
                 _ => {}
             }
@@ -377,7 +382,7 @@ impl OpenProject {
                     shown: Arc::new(new),
                     chat: chat.shown(),
                     theme: Some(theme.clone()),
-                    has_architect: Some(has_architect),
+                    has_architect: Some(own.unwrap_or(general)),
                 });
             } else if is_chat_new {
                 self.show_chat(chat.shown());

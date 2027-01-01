@@ -719,7 +719,14 @@ permissions: Permissions,
  *
  * [`ClientSettings`]: crate::protocol::ClientSettings
  */
-theme: ThemeSetting | null, };
+theme: ThemeSetting | null,
+/**
+ * The project has an architect, from either settings file. An older daemon does not say it, and
+ * then the one of [`ClientSettings`] counts.
+ *
+ * [`ClientSettings`]: crate::protocol::ClientSettings
+ */
+has_architect: boolean | null, };
 export type ProjectId = number;
 export type ProjectState = "active" | "draining" | "idle" | "paused" | "stopped";
 export type ProjectUsage = {

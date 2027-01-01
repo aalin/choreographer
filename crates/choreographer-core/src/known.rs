@@ -118,6 +118,7 @@ pub mod tests {
             lacks_instructions: false,
             permissions: Permissions::default(),
             theme: None,
+            has_architect: None,
         }
     }
 

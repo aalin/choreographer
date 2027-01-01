@@ -75,7 +75,7 @@ impl State {
     /// The agent that would work on this now, or review it.
     fn agent_for(&self, work: &StoredAssignment) -> Result<Agent> {
         if work.shown.state == AssignmentState::Reviewing {
-            return Ok(self.global.config.agent(Role::Reviewer, None));
+            return self.agent(work.project, Role::Reviewer, None);
         }
         if let Some(resolver) = self.choose_resolver(work)?.resolver {
             return Ok(resolver.agent(&self.global.config));
@@ -86,7 +86,7 @@ impl State {
 
     fn worker_for(&self, project: ProjectId, tasks: &[TaskId]) -> Result<Agent> {
         let (chosen, _) = self.find_model(project, tasks)?;
-        Ok(self.global.config.agent(Role::Worker, chosen.as_ref()))
+        self.agent(project, Role::Worker, chosen.as_ref())
     }
 
     /// Whether this work has to wait for a limit, also if it was only interrupted for a message.
@@ -149,12 +149,12 @@ impl State {
             hold(&agent, &|held| held.tasks.push(task))?;
         }
         if is_idle(Owner::Planner(id)) && self.planner_has_work(id, project.max_workers)? {
-            let agent = self.global.config.agent(Role::Planner, None);
+            let agent = self.agent(id, Role::Planner, None)?;
             hold(&agent, &|held| held.planner = true)?;
         }
         for idea in self.store.waiting_ideas(id)? {
             if is_idle(Owner::Idea(idea)) {
-                let agent = self.global.config.agent(Role::Idea, None);
+                let agent = self.agent(id, Role::Idea, None)?;
                 hold(&agent, &|held| held.ideas.push(idea))?;
             }
         }
@@ -165,6 +165,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Roles;
     use crate::pause::tests::Work;
     use crate::store::{Change, Store};
     use choreographer_core::assignment::{CONTINUE, RunEnd};
@@ -181,7 +182,7 @@ mod tests {
     /// Lets the general provider report a limit now.
     fn report(state: &mut State, now: i64, resets_at: Option<i64>) {
         set_time(state, now);
-        let agent = state.global.config.agent(Role::Worker, None);
+        let agent = (state.global.config).agent(&Roles::default(), Role::Worker, None);
         let reached = Reached {
             resets_at,
             is_for_model: false,
@@ -237,7 +238,7 @@ mod tests {
         store.tell(project, "Hello", &[]).unwrap();
         let idea = store.start_idea(project, "Idea", &[]).unwrap();
         set_time(&mut work.state, NOW);
-        let agent = work.state.global.config.agent(Role::Planner, None);
+        let agent = work.state.agent(project, Role::Planner, None).unwrap();
         // Several runs find the same problem.
         for _ in 0..2 {
             (work.state)
@@ -271,7 +272,7 @@ mod tests {
         assert!(work.state.start_idea_turn(&paths).unwrap().is_some());
         work.end(&RunEnd::ForReview { by_agent: true }, None);
         work.start().unwrap();
-        let agent = work.state.global.config.agent(Role::Reviewer, None);
+        let agent = work.state.agent(project, Role::Reviewer, None).unwrap();
         (work.state)
             .cannot_use(project, &agent, &Unusable::LoggedOut)
             .unwrap();

@@ -299,7 +299,7 @@ impl State {
             ),
             _ => None,
         });
-        let has_checks = match self.projects.load(&project.path) {
+        let has_checks = match self.project_config(&project.path) {
             Ok(valid) => !valid.config.checks.commands.is_empty(),
             Err(_) => true,
         };

@@ -64,10 +64,7 @@ fn what(offered: &Offered) -> String {
 /// Draws the list instead of the instructions.
 pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &ModelList, area: Rect) {
     let width = usize::from(area.width);
-    let default = (
-        "default".to_owned(),
-        "The setting for workers in your config.toml",
-    );
+    let default = ("default".to_owned(), "The setting for workers");
     let offered = app.models.iter();
     let offered = offered.map(|m| (format!("{} ({})", m.name, what(m)), m.good_for.as_str()));
     // Each line with the row that it belongs to.

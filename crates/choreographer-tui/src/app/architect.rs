@@ -51,7 +51,7 @@ impl App {
             Some(idea) => self.architect_since(idea).is_some(),
             None => self.architect_since(None).is_some(),
         };
-        to_architect::refusal(&question, self.has_architect, is_asked)
+        to_architect::refusal(&question, self.has_architect(), is_asked)
     }
 
     /// Whether a question is certainly being answered. Otherwise it can also wait until the project

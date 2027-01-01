@@ -1,11 +1,12 @@
 use super::*;
 use crate::agent::AgentEvent;
+use crate::config::PROJECT_FILE;
 use crate::idea::IdeaJob;
 use crate::planner::PlannerJob;
-use crate::server::tests::{connect, state};
+use crate::server::tests::{connect, state, write_earlier};
 use choreographer_core::activity::What;
 use choreographer_core::model::Provider;
-use choreographer_core::protocol::{AgentCall, Command, PlanCall, Speaker};
+use choreographer_core::protocol::{AgentCall, Command, Event, PlanCall, ServerMessage, Speaker};
 use choreographer_core::reached::{Stops, Waits};
 use choreographer_core::spent::UsageKind;
 use choreographer_core::usage::Purpose;
@@ -225,7 +226,7 @@ fn each_conversation_has_a_memory_of_its_own() {
     assert!(talks.architect().is_none());
     let last = talks.chat().pop().unwrap();
     assert_eq!(last.speaker, Speaker::Event);
-    assert!(last.text.contains("not in your config.toml any more"));
+    assert!(last.text.contains("not in your settings any more"));
 }
 
 #[test]
@@ -343,6 +344,46 @@ fn without_the_setting_the_agent_learns_how_to_get_an_architect() {
     let refused = talks.ask(&turn.context, "Good?").unwrap_err();
     assert!(refused.0.contains("[roles.architect]"), "{refused}");
     assert_eq!(talks.chat().len(), 1);
+}
+
+#[test]
+fn only_the_project_that_names_an_architect_has_one_and_its_clients_hear_of_it() {
+    let mut talks = Talks::new();
+    talks.state.global.config.roles.architect = None;
+    let (one, path) = (talks.project, talks.path.join("two"));
+    std::fs::create_dir(&path).unwrap();
+    let two = talks.state.store.project_at(&path).unwrap().id;
+    let told = |events: &std::sync::mpsc::Receiver<ServerMessage>| {
+        let events = events.try_iter().filter_map(|message| match message {
+            ServerMessage::Event(event) => match *event {
+                Event::ProjectChanged { project } => project.has_architect,
+                _ => None,
+            },
+            ServerMessage::Response { .. } => None,
+        });
+        events.last()
+    };
+    let events = connect(&mut talks.state, one);
+    talks.state.announce_changes();
+    assert_eq!(told(&events), Some(false));
+
+    let section = "[roles.architect]\nprovider = 'codex'\nmodel = 'm'\neffort = 'high'";
+    write_earlier(&talks.path.join(PROJECT_FILE), section);
+    talks.state.announce_changes();
+    assert_eq!(told(&events), Some(true));
+    let agent = talks.state.architect_agent(one).unwrap().unwrap();
+    assert_eq!(
+        (agent.provider, agent.model.as_deref()),
+        (Provider::Codex, Some("m"))
+    );
+    write(&mut talks, None, "@architect Good?").unwrap();
+    assert!(talks.architect().is_some());
+
+    let events = connect(&mut talks.state, two);
+    talks.state.announce_changes();
+    assert_eq!(told(&events), Some(false));
+    talks.path = path;
+    assert!(write(&mut talks, None, "@architect Good?").is_err());
 }
 
 fn write(talks: &mut Talks, idea: Option<IdeaId>, text: &str) -> Result<Reply> {

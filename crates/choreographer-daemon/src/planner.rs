@@ -199,7 +199,7 @@ impl State {
             if !has_news && asked.is_empty() {
                 continue;
             }
-            let provider = self.global.config.agent(Role::Planner, None).provider;
+            let provider = self.agent(id, Role::Planner, None)?.provider;
             let is_forgotten = self.store.forget_other_session(owner, provider)?;
             let session = planner.session.filter(|_| !is_forgotten);
             return self.prepare_turn(paths, project, session, &wanted, &asked);
@@ -333,6 +333,8 @@ impl State {
         }
         parts.push(status);
 
+        // Before the file is read again, because the session fits to this one.
+        let agent = self.agent(id, Role::Planner, None)?;
         let config = self.config_for_reading(&project)?;
         let run = self.store.start_planner_run(id, asked)?;
         self.store.take_findings(id, run)?;
@@ -357,7 +359,7 @@ impl State {
                 project: id,
                 path: project.path,
                 config,
-                agent: self.global.config.agent(Role::Planner, None),
+                agent,
                 mark: mark(paths, run),
                 token,
                 images: Attached {
@@ -416,7 +418,7 @@ impl State {
 
     /// The settings of a project for an agent that runs none of its commands.
     pub(crate) fn config_for_reading(&self, project: &StoredProject) -> Result<ProjectConfig> {
-        let mut config = self.projects.load(&project.path)?.config;
+        let mut config = self.project_config(&project.path)?.config;
         // It also works without trust, but then the file must not choose its program.
         if !config.untrusted(&project.trusted_commands).is_empty() {
             config.workspace.env.clear();
@@ -455,7 +457,7 @@ impl State {
         project: &StoredProject,
         session: Option<&str>,
     ) -> Result<Option<PlannerJob>> {
-        let agent = self.global.config.agent(Role::Planner, None);
+        let agent = self.agent(project.id, Role::Planner, None)?;
         let owner = Owner::Planner(project.id);
         let is_forgotten = self.store.forget_other_session(owner, agent.provider)?;
         let Some(session) = session.filter(|_| !is_forgotten) else {

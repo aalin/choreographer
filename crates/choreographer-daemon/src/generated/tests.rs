@@ -67,7 +67,7 @@ impl Project {
         fs::write(path.join(PROJECT_FILE), settings).unwrap();
         let (paths, mut state) = state(temp.path());
         let project = state.store.project_at(&path).unwrap().id;
-        let config = state.projects.load(&path).unwrap().config;
+        let config = state.project_config(&path).unwrap().config;
         state.store.trust(project, &config.commands()).unwrap();
         let always = Default::default();
         let id = state.store.add_task(project, "Task", "x", always).unwrap();

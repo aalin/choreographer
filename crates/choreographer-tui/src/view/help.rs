@@ -659,7 +659,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             (
                 "@architect",
                 "begins a message that the architect answers instead of the planner, if \
-                 config.toml has [roles.architect]. The planner stays quiet until you write to it, \
+                 config.toml or choreographer.toml has [roles.architect]. The planner stays quiet until you write to it, \
                  and then gets everything that you and the architect said",
             ),
             ("\u{25cb} Sending", "your message is on its way"),

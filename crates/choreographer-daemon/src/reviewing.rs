@@ -56,7 +56,7 @@ impl State {
     ) -> Result<String> {
         // Read before the permission is checked, which then also compares these rules.
         let path = self.store.project(project)?.path;
-        let config = self.projects.now(&path);
+        let config = self.project_config_now(&path);
         self.require_permission(
             project,
             match decision {
