@@ -174,10 +174,12 @@ pub fn eventually(what: &str, mut check: impl FnMut() -> bool) {
 /// Asks the daemon again each time it announces a change, until the check succeeds. The client
 /// must have opened the project, or it hears nothing.
 pub fn happens(client: &mut Client, what: &str, check: impl FnMut(&mut Client) -> bool) {
-    let is_noise =
-        |event: &Event| matches!(event, Event::Activity { .. } | Event::PlannerText { .. });
-    let is_news = |event: &Event| !is_noise(event);
     happens_after(client, what, is_news, check);
+}
+
+/// Whether an event is more than a step of an agent.
+pub fn is_news(event: &Event) -> bool {
+    !matches!(event, Event::Activity { .. } | Event::PlannerText { .. })
 }
 
 /// The same, but only asks again after events that can make a difference.
@@ -185,11 +187,23 @@ pub fn happens_after(
     client: &mut Client,
     what: &str,
     is_news: impl Fn(&Event) -> bool,
+    check: impl FnMut(&mut Client) -> bool,
+) {
+    happens_or(client, |_| what.into(), is_news, check);
+}
+
+/// The same, but `explain` says after the time is over what was waited for and how things are.
+pub fn happens_or(
+    client: &mut Client,
+    explain: impl FnOnce(&mut Client) -> String,
+    is_news: impl Fn(&Event) -> bool,
     mut check: impl FnMut(&mut Client) -> bool,
 ) {
     let deadline = Instant::now() + PATIENCE;
     while !check(client) {
-        assert!(Instant::now() < deadline, "timed out: {what}");
+        if Instant::now() >= deadline {
+            panic!("timed out: {}", explain(client));
+        }
         // Each question makes the daemon start git, so it is only asked when there is news. The
         // limit is for the few things that it does not announce.
         let until = Instant::now() + Duration::from_secs(1);

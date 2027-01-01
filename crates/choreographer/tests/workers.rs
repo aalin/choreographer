@@ -24,7 +24,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
-use support::{Setup, at_once, eventually, happens, happens_after, kill, open};
+use support::{
+    Setup, at_once, eventually, happens, happens_after, happens_or, is_news, kill, open,
+};
 
 struct Workers {
     setup: Setup,
@@ -897,10 +899,61 @@ fn chat(client: &mut Client, workers: &Workers, speaker: Speaker) -> Vec<String>
 
 /// Waits until the planner is not working and has nothing to read.
 fn wait_for_planner(client: &mut Client, workers: &Workers, replies: usize) {
-    happens(client, "the planner is done", |client| {
+    let explain = |client: &mut Client| {
+        let state = planner_state(client, workers);
+        format!("the planner is done and has written {replies} messages\n{state}")
+    };
+    happens_or(client, explain, is_news, |client| {
         let planning = workers.setup.status(client).planning;
         !planning && chat(client, workers, Speaker::Planner).len() >= replies
     });
+}
+
+/// What explains why a planner does not answer, short enough for the log of a check.
+fn planner_state(client: &mut Client, workers: &Workers) -> String {
+    let last = |lines: Vec<String>, count: usize| {
+        let lines = &lines[lines.len().saturating_sub(count)..];
+        let short = lines.iter().map(|line| {
+            let line = line.replace('\n', " / ");
+            format!("  {}\n", line.chars().take(300).collect::<String>())
+        });
+        short.collect::<String>()
+    };
+    let path = workers.setup.project();
+    // The end of the daemon's log is most useful when the daemon does not answer.
+    let project = match client.request(Command::Open { path }) {
+        Ok(Reply::Opened(opened)) => {
+            let replies = opened.chat.iter();
+            let replies = replies.filter(|message| message.speaker == Speaker::Planner);
+            let chat = opened.chat.iter().map(|message| {
+                let (id, speaker, text) = (message.id, message.speaker, &message.text);
+                format!("{id} {speaker:?}: {text}")
+            });
+            let history = opened.history.iter().map(|entry| entry.message.clone());
+            format!(
+                "messages of the planner: {}, working: {}, does: {:?}, has read up to: {:?}\n\
+                 project: {:?}, problem: {:?}, held by limits: {:?}\n\
+                 conversation:\n{}log of the project:\n{}",
+                replies.count(),
+                opened.project.planning,
+                opened.planner_activity,
+                opened.planner_read,
+                opened.project.state,
+                opened.project.problem,
+                opened.project.held_by_limits,
+                last(chat.collect(), 12),
+                last(history.collect(), 12),
+            )
+        }
+        other => format!("the daemon does not show the project: {other:?}\n"),
+    };
+    let log = fs::read_to_string(workers.setup.paths.log()).unwrap_or_default();
+    // Our own questions, which would fill it.
+    let log = log
+        .lines()
+        .filter(|line| !line.contains("client opened a project"));
+    let log = last(log.map(str::to_owned).collect(), 20);
+    format!("{project}log of the daemon:\n{log}")
 }
 
 /// Plans two tasks, where the second needs the first, and specifies what is asked for.

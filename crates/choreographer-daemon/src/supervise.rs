@@ -7,6 +7,7 @@ use crate::agent::{
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
 use crate::images::Attached;
+use crate::lines::{Lines, Next};
 use crate::own;
 use crate::process::{self, Process, Started};
 use crate::server::{Server, State};
@@ -24,12 +25,11 @@ use choreographer_core::protocol::{Event, Speaker, Verdict, WorkerCall};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -599,16 +599,8 @@ impl Server {
         let input = input.to_owned();
         thread::spawn(move || stdin.write_all(input.as_bytes()));
 
-        let (sender, lines) = channel();
-        let stdout = BufReader::new(running.child.stdout.take().expect("stdout is piped"));
-        thread::spawn(move || {
-            for line in stdout.split(b'\n').map_while(std::result::Result::ok) {
-                let line = String::from_utf8_lossy(&line).into_owned();
-                if sender.send(line).is_err() {
-                    return;
-                }
-            }
-        });
+        let stdout = running.child.stdout.take().expect("stdout is piped");
+        let mut lines = Lines::of(stdout)?;
 
         let limits = &context.config.limits;
         let mut started = Instant::now();
@@ -620,8 +612,8 @@ impl Server {
         loop {
             // Pieces of a text that came quickly are shown together, a little later.
             let shown_later = self.state().show_text(context.owner);
-            match lines.recv_timeout(shown_later.unwrap_or(TICK)) {
-                Ok(line) => {
+            match lines.next(shown_later.unwrap_or(TICK), || running.has_ended())? {
+                Next::Line(line) => {
                     if !is_piece(&line) {
                         log.write_all(format!("{line}\n").as_bytes())?;
                     }
@@ -632,11 +624,9 @@ impl Server {
                         finished = None;
                     }
                 }
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) if shown_later.is_some() => continue,
-                // Something that the agent started may keep its output open.
-                Err(RecvTimeoutError::Timeout) if running.has_ended()? => break,
-                Err(RecvTimeoutError::Timeout) => {}
+                Next::End => break,
+                Next::Silence if shown_later.is_some() => continue,
+                Next::Silence => {}
             }
             // What follows can take long, and lines that arrive meanwhile are only read after it. So
             // silence is measured until here.
@@ -988,6 +978,7 @@ mod tests {
     use choreographer_core::usage::RunKind;
     use rustix::process::{Pid, getpgid};
     use std::sync::Arc;
+    use std::sync::mpsc::channel;
 
     /// Starts a child in a process group of its own. Both go on until `alive` is deleted, so they
     /// also end if this test fails, with the temporary directory.
