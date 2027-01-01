@@ -546,6 +546,7 @@ fn a_movement_ends_at_its_target_if_animations_are_turned_off() {
     assert!(stage.is_moving());
     let animate = |stage: &mut Stage, animations| {
         let settings = ClientSettings {
+            has_architect: false,
             animations,
             notifications: true,
             models: Vec::new(),

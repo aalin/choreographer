@@ -472,7 +472,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ),
             (
                 "K",
-                "stop the architect while the agent of the idea asks it, after a question",
+                "stop the architect while it is asked, after a question",
+            ),
+            (
+                "@architect",
+                "begins a message to the architect, and the agent waits. It also works in the first \
+                 message of a new idea",
             ),
             (
                 "L, enter",
@@ -650,6 +655,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "a message. Yours are on the right. The planner, the architect and connected \
                  agents are on the left. The name and the time are above the first of several in a row",
             ),
+            (
+                "@architect",
+                "begins a message that the architect answers instead of the planner, if \
+                 config.toml has [roles.architect]. The planner stays quiet until you write to it, \
+                 and then gets everything that you and the architect said",
+            ),
             ("\u{25cb} Sending", "your message is on its way"),
             (
                 "\u{2713} Sent",
@@ -673,7 +684,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             (
                 "K",
                 "while the architect is asked: stop it, after a question. Its answer is lost, and \
-                 the planner goes on without the advice. In an idea, it does the same",
+                 if the planner asked, it goes on without the advice. In an idea, it does the same",
             ),
             (
                 "N",

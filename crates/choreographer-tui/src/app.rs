@@ -365,6 +365,8 @@ pub struct App {
     pub drafts: Vec<Form>,
     /// What the user chose for questions.
     choices: Choices,
+    /// The settings have an architect, so the user can write to it.
+    pub has_architect: bool,
     /// The models that can be chosen for a task.
     pub models: Vec<Offered>,
     pub model_list: Option<models::ModelList>,
@@ -529,6 +531,7 @@ impl App {
             notifications: true,
             slides: Slides::default(),
             focus_mode: FocusMode::default(),
+            has_architect: false,
             pulse: Pulse::default(),
             glides: Glides::default(),
             bars: Bars::default(),
@@ -1133,6 +1136,7 @@ impl App {
         self.notifications = settings.notifications;
         self.animations.turn(settings.animations);
         self.focus_mode.set(settings.focus_mode);
+        self.has_architect = settings.has_architect;
         self.models = settings.models;
         self.approach_setting = settings.approach_first;
         self.set_themes(self.themes.project().cloned(), settings.theme);
@@ -2797,6 +2801,9 @@ impl App {
             Purpose::Worker { assignment } if !form.is_empty() => {
                 return self.message_problem(*assignment);
             }
+            Purpose::Message | Purpose::Idea(_) => {
+                return self.architect_refuses(form).map(architect::capitalized);
+            }
             Purpose::Comment { assignment, .. } | Purpose::Changes { assignment, .. } => assignment,
             _ => return None,
         };
@@ -3169,6 +3176,7 @@ pub mod tests {
         approach_first: ApproachSetting::Marked,
         theme: None,
         focus_mode: false,
+        has_architect: false,
     };
 
     pub fn project(state: ProjectState) -> Project {

@@ -50,6 +50,7 @@ mod usage;
 mod who;
 
 use self::question::question_lines;
+use crate::app::architect::is_for_architect;
 use crate::app::choosing::Asked;
 use crate::app::focus_mode;
 use crate::app::help::Help;
@@ -643,7 +644,31 @@ fn with_lead(mut lines: Vec<Line<'static>>, lead: Span<'static>) -> Vec<Line<'st
     lines
 }
 
+fn is_to_agent(purpose: &Purpose) -> bool {
+    matches!(purpose, Purpose::Message | Purpose::Idea(_))
+}
+
+/// What the user can write in an empty box for messages. It fits into the pane of the planner in a
+/// terminal with 120 columns.
+fn invitation(app: &App, purpose: &Purpose) -> &'static str {
+    match (purpose, app.has_architect) {
+        (Purpose::Idea(None), true) => "Describe your idea or ask @architect",
+        (Purpose::Idea(None), false) => "Describe your idea",
+        (Purpose::Idea(Some(_)), true) => "Write about this idea or to @architect",
+        (Purpose::Idea(Some(_)), false) => "Write about this idea",
+        (_, true) => "Write to planner or @architect",
+        (_, false) => "Write to the planner",
+    }
+}
+
 fn form_title(app: &App, form: &Form) -> String {
+    if is_for_architect(form) {
+        return " Ask the architect ".into();
+    }
+    // What is written already says who gets it.
+    if app.has_architect && form.is_empty() && is_to_agent(&form.purpose) {
+        return format!(" {} ", invitation(app, &form.purpose));
+    }
     match &form.purpose {
         Purpose::Message => " Write to the planner ".into(),
         Purpose::Idea(None) => " Describe your idea ".into(),
@@ -814,9 +839,11 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     }
 }
 
-/// A text that decides about something has the color of the place for decisions.
+/// A text that decides about something has the color of the place for decisions, and one for the
+/// architect that of the architect.
 fn form_color(form: &Form) -> theme::Color {
     match form.purpose {
+        _ if is_for_architect(form) => theme::ARCHITECT,
         Purpose::Answer { .. }
         | Purpose::Changes { .. }
         | Purpose::Approach { .. }
@@ -850,12 +877,7 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .set_style(area, Style::new().bg(theme::RAISED));
     let mut text = Line::from(vec![
         style::key("m"),
-        match app.message_purpose() {
-            Purpose::Idea(None) => "Describe your idea\u{2026}",
-            Purpose::Idea(Some(_)) => "Write about this idea\u{2026}",
-            _ => "Write to the planner\u{2026}",
-        }
-        .fg(theme::SECONDARY),
+        format!("{}\u{2026}", invitation(app, &app.message_purpose())).fg(theme::SECONDARY),
     ]);
     let place = if area.height >= 3 {
         area.inner(Margin::new(1, 1))
@@ -1230,7 +1252,7 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
         hints.push(OWN_EDITOR);
     }
     hints.push(("ctrl+u", "empty"));
-    if matches!(form.purpose, Purpose::Message | Purpose::Idea(_)) {
+    if is_to_agent(&form.purpose) {
         hints.push(("ctrl+v", "add image"));
     }
     hints

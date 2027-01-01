@@ -114,7 +114,7 @@ impl Idea {
     /// Whether the user should look at it.
     fn waits(&self) -> bool {
         let summary = &self.summary;
-        // As long as the architect is asked, the agent goes on by itself.
+        // As long as the architect is asked, its answer follows by itself.
         let has_answer = self.is_new && summary.architect_since.is_none();
         let needs_user = has_answer || summary.problem.is_some() || summary.open_questions > 0;
         self.is_open() && (needs_user || summary.draft_waits())
@@ -272,7 +272,7 @@ impl Ideas {
     pub(super) fn arrived(&mut self, summaries: Vec<IdeaSummary>) {
         // An idea can have begun although the connection was lost before the answer.
         self.new.sent.retain(|sent| {
-            let title = idea::title(&sent.text);
+            let title = idea::title(sent.said());
             let mut same = summaries.iter();
             title.is_empty() || !same.any(|one| one.title == title && one.created_at >= sent.at)
         });

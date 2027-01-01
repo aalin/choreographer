@@ -2,15 +2,19 @@
 //!
 //! An answer, or the reason why there is none, is a message that the asking agent has not read. So
 //! it starts the next turn of that agent, also after a crash.
+//!
+//! What the user asks and gets is marked with `with_architect`. It is kept back from the agent until
+//! the user has written something newer to it, and then it is unread like everything else.
 
 use super::idea::{self, New};
 use super::{Owner, RunId, Store, Talk, now, planner};
 use crate::{Error, Result, text};
 use choreographer_core::assignment::RunEnd;
 use choreographer_core::idea::IdeaId;
+use choreographer_core::image::Image;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 /// A question that waits for the architect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +23,8 @@ pub struct Waiting {
     pub question: i64,
     /// Milliseconds since the Unix epoch.
     pub since: i64,
+    /// The user asked it, and not the agent of the conversation.
+    pub is_users: bool,
 }
 
 /// What the architect said, or the sentence that says why it said nothing.
@@ -41,23 +47,57 @@ impl Store {
             self.check_open(project, id)?;
         }
         let transaction = self.db.transaction()?;
-        let message = add(
-            &transaction,
-            project,
-            talk,
-            Speaker::Planner,
-            question,
-            true,
-        )?;
-        transaction.execute(
-            "INSERT INTO architects (project_id, idea_id, question, asked_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (project_id, coalesce(idea_id, 0))
-                 DO UPDATE SET question = excluded.question, asked_at = excluded.asked_at",
-            params![project.0, idea_of(talk), message.id, message.at],
-        )?;
+        let question = text::clean(question);
+        let message = New {
+            for_architect: true,
+            ..New::by(Speaker::Planner, &question)
+        };
+        let message = ask(&transaction, project, talk, &message)?;
         transaction.commit()?;
         Ok(message)
+    }
+
+    /// The same for a question of the user, without what made it one. The agent of the conversation
+    /// is not woken, also if it failed.
+    pub fn user_asks_architect(
+        &mut self,
+        project: ProjectId,
+        talk: Talk,
+        question: &str,
+        images: &[Image],
+    ) -> Result<ChatMessage> {
+        if let Talk::Idea(id) = talk {
+            self.check_open(project, id)?;
+        }
+        let transaction = self.db.transaction()?;
+        let message = ask(&transaction, project, talk, &of_user(question, images))?;
+        transaction.commit()?;
+        Ok(message)
+    }
+
+    /// Starts an idea with a question of the user to the architect.
+    pub fn start_idea_with_architect(
+        &mut self,
+        project: ProjectId,
+        question: &str,
+        images: &[Image],
+    ) -> Result<IdeaId> {
+        let transaction = self.db.transaction()?;
+        let id = idea::begin(&transaction, project, question, images)?;
+        let message = of_user(question, images);
+        ask(&transaction, project, Talk::Idea(id), &message)?;
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// What the user and the architect said that the agent has not read, also if it is kept back.
+    pub fn unread_with_architect(&self, talk: Talk) -> Result<Vec<i64>> {
+        let (table, key, id) = messages(talk);
+        let sql =
+            format!("SELECT id FROM {table} WHERE {key} = ?1 AND with_architect AND NOT delivered");
+        let mut query = self.db.prepare(&sql)?;
+        let rows = query.query_map([id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// How often the agent asked since the user last wrote or answered in the conversation.
@@ -76,13 +116,16 @@ impl Store {
     /// The question of a conversation that the architect has not answered yet.
     pub fn waits_for_architect(&self, talk: Talk) -> Result<Option<Waiting>> {
         let (table, key, id) = planner::place(Owner::Architect(talk));
+        let (said, _, _) = messages(talk);
         let sql = format!(
-            "SELECT question, asked_at FROM {table} WHERE {key} = ?1 AND question IS NOT NULL"
+            "SELECT question, asked_at, (SELECT speaker = 'user' FROM {said} WHERE id = question)
+             FROM {table} WHERE {key} = ?1 AND question IS NOT NULL"
         );
         let read = |row: &Row<'_>| {
             Ok(Waiting {
                 question: row.get(0)?,
                 since: row.get(1)?,
+                is_users: row.get(2)?,
             })
         };
         Ok(self.db.query_row(&sql, [id], read).optional()?)
@@ -100,11 +143,17 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The text of a message in a conversation.
-    pub fn text_in(&self, talk: Talk, message: i64) -> Result<String> {
+    /// The text of a message in a conversation, and its images.
+    pub fn said_in(&self, talk: Talk, message: i64) -> Result<(String, Vec<Image>)> {
         let (table, key, id) = messages(talk);
-        let sql = format!("SELECT text FROM {table} WHERE {key} = ?1 AND id = ?2");
-        Ok(self.db.query_row(&sql, [id, message], |row| row.get(0))?)
+        let sql = format!("SELECT text, images FROM {table} WHERE {key} = ?1 AND id = ?2");
+        Ok(self.db.query_row(&sql, [id, message], |row| {
+            let images: String = row.get(1)?;
+            Ok((
+                row.get(0)?,
+                serde_json::from_str(&images).unwrap_or_default(),
+            ))
+        })?)
     }
 
     /// Earlier questions to the architect with their answers, the newest first.
@@ -181,6 +230,7 @@ impl Store {
     }
 
     /// Adds what came of a question, which then waits no more. The agent that asked has not read it.
+    /// If the user asked, the agent gets it later.
     /// Nothing happens if the question does not wait any more, for example because its idea was
     /// closed.
     pub fn end_question(
@@ -191,15 +241,20 @@ impl Store {
         advice: &Advice,
     ) -> Result<Option<ChatMessage>> {
         let waiting = self.waits_for_architect(talk)?;
-        if waiting.is_none_or(|waiting| waiting.question != question) {
+        let Some(waiting) = waiting.filter(|waiting| waiting.question == question) else {
             return Ok(None);
-        }
+        };
         let (speaker, text) = match advice {
             Advice::Given(text) => (Speaker::Architect, text),
             Advice::None(text) => (Speaker::Event, text),
         };
         let transaction = self.db.transaction()?;
-        let message = add(&transaction, project, talk, speaker, text, false)?;
+        let text = text::clean(text);
+        let message = New {
+            with_architect: waiting.is_users,
+            ..New::by(speaker, &text)
+        };
+        let message = add(&transaction, project, talk, &message)?;
         forget_question(&transaction, talk)?;
         transaction.commit()?;
         Ok(Some(message))
@@ -211,40 +266,92 @@ impl Store {
     }
 }
 
-/// The message is cleaned here, because all of them have words of an agent.
+/// A question of the user.
+fn of_user<'a>(question: &'a str, images: &'a [Image]) -> New<'a> {
+    New {
+        images,
+        for_architect: true,
+        with_architect: true,
+        ..New::by(Speaker::User, question)
+    }
+}
+
+/// Adds a question, which then waits for the architect.
+fn ask(
+    db: &Transaction<'_>,
+    project: ProjectId,
+    talk: Talk,
+    question: &New<'_>,
+) -> Result<ChatMessage> {
+    let message = add(db, project, talk, question)?;
+    db.execute(
+        "INSERT INTO architects (project_id, idea_id, question, asked_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (project_id, coalesce(idea_id, 0))
+             DO UPDATE SET question = excluded.question, asked_at = excluded.asked_at",
+        params![project.0, idea_of(talk), message.id, message.at],
+    )?;
+    Ok(message)
+}
+
 fn add(
     db: &Transaction<'_>,
     project: ProjectId,
     talk: Talk,
-    speaker: Speaker,
-    text: &str,
-    for_architect: bool,
+    message: &New<'_>,
 ) -> Result<ChatMessage> {
-    let text = text::clean(text);
-    let text = text.trim();
+    let text = message.text.trim();
     if text.is_empty() {
         return Err(Error("the text is empty".into()));
     }
     match talk {
         Talk::Planner(_) => {
-            let mut message = planner::add_message(db, project, speaker, text)?;
-            if for_architect {
-                let sql = "UPDATE messages SET for_architect = 1 WHERE id = ?1";
-                db.execute(sql, [message.id])?;
-                message.for_architect = true;
-            }
-            Ok(message)
+            let added = planner::add_message(db, project, message.speaker, text)?;
+            let images = serde_json::to_string(message.images).expect("images are valid JSON");
+            let sql = "UPDATE messages SET images = ?2, for_architect = ?3, with_architect = ?4
+                       WHERE id = ?1";
+            let values = params![
+                added.id,
+                images,
+                message.for_architect,
+                message.with_architect
+            ];
+            db.execute(sql, values)?;
+            Ok(ChatMessage {
+                images: message.images.to_vec(),
+                for_architect: message.for_architect,
+                ..added
+            })
         }
         Talk::Idea(id) => {
-            let message = New {
-                for_architect,
-                ..New::by(speaker, text)
-            };
-            let message = idea::add(db, id, &message)?;
+            let message = idea::add(db, id, message)?;
             idea::touch(db, id)?;
             Ok(message)
         }
     }
+}
+
+/// The condition for a message that the agent does not get yet: one between the user and the
+/// architect, as long as the user has written or answered nothing newer to the agent. `?1` is the
+/// key of the conversation, and `limit` can leave out newer messages of the user.
+pub(super) fn kept_back(talk: Talk, limit: &str) -> String {
+    let (table, key, _) = messages(talk);
+    format!(
+        "(with_architect AND id > (SELECT coalesce(max(id), 0) FROM {table}
+             WHERE {key} = ?1 AND speaker = 'user' AND NOT with_architect {limit}))"
+    )
+}
+
+/// Notes that a completed turn of the agent has included all messages up to `last`, without those
+/// that were kept back when it began.
+pub(super) fn deliver(db: &Connection, talk: Talk, last: Option<i64>) -> Result<()> {
+    let (table, key, id) = messages(talk);
+    let kept_back = kept_back(talk, "AND id <= ?2");
+    let sql = format!(
+        "UPDATE {table} SET delivered = 1 WHERE {key} = ?1 AND id <= ?2 AND NOT {kept_back}"
+    );
+    db.execute(&sql, params![id, last])?;
+    Ok(())
 }
 
 fn forget_session(db: &rusqlite::Connection, talk: Talk) -> Result<()> {

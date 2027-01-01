@@ -5,6 +5,7 @@ use super::conversation::Conversation;
 use super::{Action, App};
 use choreographer_client::images::Draft;
 use choreographer_core::protocol::{ChatMessage, Command, Speaker};
+use choreographer_core::to_architect;
 
 /// The numbers of these messages begin here. They come after all others, but before the message that
 /// the planner writes now.
@@ -25,6 +26,17 @@ pub struct Sent {
     after: i64,
     /// The number of the request, for its answer.
     request: Option<u64>,
+}
+
+impl Sent {
+    pub fn is_for_architect(&self) -> bool {
+        to_architect::question(&self.text).is_some()
+    }
+
+    /// The text as it will be in the conversation.
+    pub fn said(&self) -> &str {
+        to_architect::question(&self.text).unwrap_or(&self.text)
+    }
 }
 
 impl App {
@@ -114,8 +126,12 @@ impl Conversation {
             let sent = sent.images.iter().map(Draft::name);
             sent.eq(message.images.iter().map(|image| image.name.as_str()))
         };
-        let is_same =
-            |sent: &Sent| sent.after < message.id && sent.text == message.text && has_same(sent);
+        let is_same = |sent: &Sent| {
+            sent.after < message.id
+                && sent.said() == message.text
+                && sent.is_for_architect() == message.for_architect
+                && has_same(sent)
+        };
         let waits = |sent: &Sent| sent.problem.is_none() && is_same(sent);
         let index = self.sent.iter().position(waits);
         let index = index.or_else(|| self.sent.iter().position(is_same))?;

@@ -50,6 +50,7 @@ use choreographer_core::protocol::{
 use choreographer_core::question;
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
 use choreographer_core::search::Kind;
+use choreographer_core::to_architect;
 use choreographer_core::usage::RunKind;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
@@ -650,6 +651,10 @@ impl State {
                     return Err(Error("the message is empty".into()));
                 }
                 let project = self.locate(&path)?;
+                if let Some(question) = to_architect::question(text) {
+                    let talk = Talk::Planner(project.id);
+                    return self.user_asks_architect(project.id, talk, question, &images);
+                }
                 let images = self.keep_images(project.id, &images)?;
                 let message = self.store.tell(project.id, text, &images)?;
                 self.publish(project.id, Event::Chat { message });
@@ -1235,6 +1240,7 @@ impl State {
             notifications: self.global.config.notifications,
             animations: self.global.config.animations,
             focus_mode: self.global.config.focus_mode,
+            has_architect: self.global.config.architect_agent().is_some(),
             models: self.global.config.offered_models().to_vec(),
             approach_first: self.global.config.approach_first,
             theme: self.global.config.theme.clone(),

@@ -1,10 +1,11 @@
 use super::*;
+use crate::app::Message;
 use crate::app::ideas::tests::{act, ideas, summary};
 use crate::app::tests::{NOW, event, opened, press, project, says};
 use crate::theme;
 use crate::view::tests::{button, cells, click_at, sized, texts};
 use choreographer_core::project::ProjectState;
-use choreographer_core::protocol::{Event, PlannerNow, Speaker};
+use choreographer_core::protocol::{Event, PlannerNow, Reply, Speaker};
 
 const SIZES: [(u16, u16); 3] = [(200, 50), (120, 40), (80, 24)];
 const SINCE: i64 = NOW - 72_000;
@@ -161,4 +162,100 @@ fn a_question_to_the_architect_says_who_asks_whom() {
     let title = place("Planner asks the architect");
     assert!(place("I ask for advice.") < title && title < place("Rails first?"));
     assert!(place("Rails first?") < place("Architect  "));
+}
+
+fn write(app: &mut App, text: &str) -> Vec<Action> {
+    press(app, 'm');
+    app.update(Message::Paste(text.into()));
+    app.update(Message::Key(KeyCode::Enter.into()))
+}
+
+#[test]
+fn the_box_shows_who_gets_the_message_while_the_user_writes() {
+    for (mut app, idea) in both() {
+        asks(&mut app, idea, ProjectState::Active, None);
+        let [invites, title] = match idea {
+            Some(_) => [
+                "Write about this idea or to @architect",
+                "Write about this idea ",
+            ],
+            None => ["Write to planner or @architect", "Write to the planner "],
+        };
+        assert!(!sized(&app, 200, 50).contains("@architect"));
+        app.has_architect = true;
+        assert!(sized(&app, 120, 40).contains(invites));
+        press(&mut app, 'm');
+        assert!(sized(&app, 120, 40).contains(invites));
+        app.update(Message::Paste("@architect".into()));
+        for size in SIZES {
+            let rows = cells(&app, size.0, size.1);
+            let lines = texts(&rows);
+            let found = lines.iter().enumerate();
+            let mut found =
+                found.filter_map(|(y, line)| Some((y, line.find("Ask the architect")?)));
+            let (y, x) = found.next().unwrap_or_else(|| panic!("{lines:#?}"));
+            let x = lines[y][..x].chars().count();
+            assert_eq!(rows[y][x].bg, theme::ARCHITECT);
+        }
+        press(&mut app, 's');
+        let screen = sized(&app, 200, 50);
+        assert!(!screen.contains("Ask the architect") && screen.contains(title));
+
+        // A paused project says who answers later.
+        app.form.as_mut().unwrap().replace("@architect Good?");
+        asks(&mut app, idea, ProjectState::Paused, None);
+        assert!(sized(&app, 200, 50).contains("You can write, and the architect"));
+    }
+}
+
+#[test]
+fn a_message_that_the_architect_cannot_get_stays_in_the_box() {
+    for (mut app, idea) in both() {
+        // Another question waits.
+        app.has_architect = true;
+        assert!(write(&mut app, "@architect Good?").is_empty());
+        assert!(
+            app.notice
+                .as_ref()
+                .unwrap()
+                .contains("still has a question")
+        );
+        asks(&mut app, idea, ProjectState::Active, None);
+        app.has_architect = false;
+        for size in SIZES {
+            let screen = sized(&app, size.0, size.1);
+            assert!(screen.contains("There is no architect"), "{screen}");
+            assert!(screen.contains("Good?"), "{screen}");
+        }
+        assert!(app.update(Message::Key(KeyCode::Enter.into())).is_empty());
+        let notice = app.notice.clone().unwrap();
+        assert!(notice.contains("[roles.architect]"), "{notice}");
+        assert_eq!(app.form.as_ref().unwrap().text(), "@architect Good?");
+        app.has_architect = true;
+        assert_eq!(app.update(Message::Key(KeyCode::Enter.into())).len(), 1);
+    }
+}
+
+#[test]
+fn a_question_of_the_user_has_a_title_and_nobody_goes_on_without_the_answer() {
+    let mut app = opened(ProjectState::Active, &[]);
+    app.has_architect = true;
+    assert_eq!(write(&mut app, "@architect Rails first?").len(), 1);
+    app.requested(Some(5));
+    let screen = sized(&app, 120, 40);
+    assert!(screen.contains("You ask the architect"), "{screen}");
+    assert!(!screen.contains("@architect Rails"), "{screen}");
+    let mut question = crate::app::ideas::tests::message(1, Speaker::User, "Rails first?");
+    question.for_architect = true;
+    event(&mut app, Event::Chat { message: question });
+    assert!(app.chat.sent.is_empty(), "it is the same message");
+    crate::app::tests::respond(&mut app, 5, Reply::Done);
+    asks(&mut app, None, ProjectState::Active, Some(SINCE));
+    let screen = sized(&app, 120, 40);
+    assert!(screen.contains("You ask the architect"), "{screen}");
+    assert!(screen.contains("The architect is thinking"), "{screen}");
+    press(&mut app, 'K');
+    let screen = sized(&app, 120, 40);
+    assert!(screen.contains("Stop the architect?"), "{screen}");
+    assert!(!screen.contains("goes on"), "{screen}");
 }

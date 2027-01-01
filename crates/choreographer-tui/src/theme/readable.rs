@@ -100,7 +100,10 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[ADDED_LINE, REMOVED_LINE], &code);
     add(&[ADDED_WORD, REMOVED_WORD], &code);
     add(&[BUTTON, TAB], &[TEXT, KEY]);
-    add(&[ACCENT, NEEDS_YOU, FAILED, DONE, WARNING], &[INVERSE]);
+    add(
+        &[ACCENT, ARCHITECT, NEEDS_YOU, FAILED, DONE, WARNING],
+        &[INVERSE],
+    );
     pairs
 }
 
