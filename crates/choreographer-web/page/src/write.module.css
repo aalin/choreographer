@@ -8,11 +8,35 @@
 }
 
 .write > p {
-  padding: 0 0.25rem;
+  /* With room for the title on the edge of the field. */
+  padding: 0 0.25rem 0.3rem;
   font-size: 0.9375rem;
 }
 
 .write > p:empty {
+  display: none;
+}
+
+.field {
+  position: relative;
+  min-width: 0;
+}
+
+/* Who gets the message, on the upper edge of the field. It must not take the tap. */
+.title {
+  position: absolute;
+  top: -0.65rem;
+  left: 1.1rem;
+  padding: 0 0.6rem;
+  border-radius: 999px;
+  color: var(--architect-text);
+  background: var(--architect);
+  box-shadow: 0 0 0 1px var(--architect-text);
+  font: 700 0.875rem/1.3rem var(--din);
+  pointer-events: none;
+}
+
+.title:empty {
   display: none;
 }
 
@@ -29,6 +53,10 @@
   color: var(--sheet);
   background: var(--planner-text);
   transition: transform 0.08s, opacity 0.08s, scale 0.08s, visibility 0.08s, background-color 0.08s;
+}
+
+.send.toArchitect {
+  background: var(--architect-text);
 }
 
 .send:disabled:not(.gone) {

@@ -22,6 +22,10 @@
   --color: var(--planner-text);
 }
 
+.architect {
+  --color: var(--architect-text);
+}
+
 /* Both layers are in it, so that they always scroll together. */
 .scroll {
   max-height: var(--highest, 40dvh);
@@ -95,9 +99,18 @@
   outline: 0;
 }
 
+/* The button only comes with the first letter, so a long hint can use its place. In one line, or the
+   field would be lower as soon as somebody writes. */
+.withButton .text:placeholder-shown {
+  padding-right: 1.1rem;
+}
+
 .text::placeholder {
   color: var(--quiet);
   opacity: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Its text can still be read and copied. */

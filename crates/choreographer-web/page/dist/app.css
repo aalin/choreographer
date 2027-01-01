@@ -827,6 +827,9 @@ ol.markdown_list {
 .text_field_planner {
   --color: var(--planner-text);
 }
+.text_field_architect {
+  --color: var(--architect-text);
+}
 .text_field_scroll {
   max-height: var(--highest, 40dvh);
   overflow: hidden auto;
@@ -886,9 +889,15 @@ ol.markdown_list {
 .text_field_text:focus {
   outline: 0;
 }
+.text_field_withButton .text_field_text:placeholder-shown {
+  padding-right: 1.1rem;
+}
 .text_field_text::placeholder {
   color: var(--quiet);
   opacity: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .text_field_frame.text_field_fixed,
 .text_field_frame.text_field_fixed:has(.text_field_text:focus) {
@@ -4093,10 +4102,29 @@ img.attach_image {
   --highest: 33dvh;
 }
 .write_write > p {
-  padding: 0 0.25rem;
+  padding: 0 0.25rem 0.3rem;
   font-size: 0.9375rem;
 }
 .write_write > p:empty {
+  display: none;
+}
+.write_field {
+  position: relative;
+  min-width: 0;
+}
+.write_title {
+  position: absolute;
+  top: -0.65rem;
+  left: 1.1rem;
+  padding: 0 0.6rem;
+  border-radius: 999px;
+  color: var(--architect-text);
+  background: var(--architect);
+  box-shadow: 0 0 0 1px var(--architect-text);
+  font: 700 0.875rem/1.3rem var(--din);
+  pointer-events: none;
+}
+.write_title:empty {
   display: none;
 }
 .write_send {
@@ -4116,6 +4144,9 @@ img.attach_image {
     scale 0.08s,
     visibility 0.08s,
     background-color 0.08s;
+}
+.write_send.write_toArchitect {
+  background: var(--architect-text);
 }
 .write_send:disabled:not(.write_gone) {
   color: var(--quiet);

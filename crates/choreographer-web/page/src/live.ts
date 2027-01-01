@@ -7,6 +7,7 @@ import { Conversation } from "./conversation";
 import type { Drafted } from "./drafted";
 import { keep, known } from "./known";
 import { colors } from "./theme";
+import type { Architect } from "./to-architect";
 import { tidy } from "./tidy";
 import { waiting } from "./waiting";
 import type {
@@ -58,6 +59,7 @@ export type Heard = {
   /** Which task is where on the board. For a moment, it can have others than the sections. */
   board?: Board;
   limits?: LimitWindow[];
+  architect?: Architect;
   /** In their order. */
   ideas?: ListedIdea[];
   /** What the agents of ideas do now. */
@@ -91,6 +93,8 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, ideas: message.ideas };
     case "idea_work":
       return { ...heard, ideaWork: message.working };
+    case "architect":
+      return { ...heard, architect: message };
     case "limits":
       return { ...heard, limits: message.windows };
     case "graph_mark":

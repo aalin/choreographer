@@ -1,6 +1,7 @@
 // Finds out which messages to the planner have arrived. This only compares, so that Node can test
 // it: `tests/images.mjs`.
 
+import { questionIn, saidIn } from "./to-architect.ts";
 import type { IdeaId, ListedIdea, Message } from "./types";
 import type { Unsent } from "./unsent";
 
@@ -32,17 +33,24 @@ export type Sorted = {
   arrived: [Told, Message][];
 };
 
+/** A question to the architect is stored without its prefix. */
+const contentOf = ({ text }: Told) => ({ said: saidIn(text), isQuestion: questionIn(text) !== undefined });
+
 export function sortOut(messages: Message[], told: Told[]): Sorted {
   let left = told;
   const arrived: Sorted["arrived"] = [];
-  const isSame = (one: Told, other: Told) => one.text === other.text && areSame(one.images, other.images);
+  const isSame = (one: Told, other: Told) => {
+    const [some, others] = [contentOf(one), contentOf(other)];
+    return some.said === others.said && some.isQuestion === others.isQuestion && areSame(one.images, other.images);
+  };
   // Of two with the same content, the one that nobody has refused is the one that has arrived.
   const order = [...told].sort((a, b) => Number(a.phase === "unknown") - Number(b.phase === "unknown"));
   for (const { key } of order) {
     const one = left.find((one) => one.key === key);
     if (!one || one.phase === "failed" || one.phase === "waiting") continue;
-    const found = messages.find(({ id, source, images }) =>
-      id > one.after && source === one.text && areSame(images, one.images));
+    const { said, isQuestion } = contentOf(one);
+    const found = messages.find(({ id, source, for_architect, images }) =>
+      id > one.after && source === said && !!for_architect === isQuestion && areSame(images, one.images));
     if (!found) continue;
     arrived.push([one, found]);
     // The same message is never two of them, also not later.
@@ -58,7 +66,7 @@ const TITLE = 80;
 
 /** The title that the daemon gives to an idea which begins with this message. */
 export function titleOf({ text, images }: Pick<Told, "text" | "images">): string {
-  const line = text.split("\n").map((line) => line.trim()).find(Boolean);
+  const line = saidIn(text).split("\n").map((line) => line.trim()).find(Boolean);
   if (!line) return images[0]?.name ?? "";
   const letters = [...line];
   return letters.length > TITLE ? `${letters.slice(0, TITLE).join("").trimEnd()}…` : line;

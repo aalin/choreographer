@@ -551,6 +551,15 @@ pub enum ToPage {
     Theme {
         theme: Theme,
     },
+    /// Whether the user can write to the architect, before everything else of an open project. And
+    /// why it does not get a message, in the words of the core, see
+    /// [`refusal`](choreographer_core::to_architect::refusal).
+    Architect {
+        is_there: bool,
+        not_set_up: String,
+        no_question: String,
+        still_asked: String,
+    },
     /// The server keeps an image for a while, for a message that names this token.
     Uploaded {
         token: String,

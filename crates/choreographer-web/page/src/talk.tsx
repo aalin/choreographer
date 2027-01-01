@@ -4,7 +4,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { ArchitectLine } from "./architect";
-import { notIn } from "./arrived";
+import { notIn, type Told } from "./arrived";
 import { placeImages } from "./between";
 import type { Conversation } from "./conversation";
 import { useCovered } from "./covered";
@@ -26,6 +26,7 @@ import * as styles from "./talk.module.css";
 import { focusEnd } from "./text-field";
 import type { Message, ProjectId, SeenPicture } from "./types";
 import { dayName, dayOf } from "./when";
+import { type Architect, questionIn } from "./to-architect";
 import { Write } from "./write";
 
 /** Where the conversation is. Images and questions open above it. */
@@ -51,6 +52,8 @@ type Props = {
   status: Status;
   conversation: Conversation;
   outbox: Outbox;
+  /** Nothing if nobody knows yet whether there is one. */
+  architect: Architect | undefined;
   bar: (bar: RefObject<HTMLElement | null>) => ComponentChildren;
   /** In the place of everything else, if the conversation is not shown. */
   missing?: ComponentChildren;
@@ -70,8 +73,10 @@ type Props = {
   unknown?: string;
   /** At the end, below what the agent does. */
   end?: ComponentChildren;
-  /** Why the agent does not answer now. */
-  why: string;
+  /** What to write in the empty field, if there is an architect. */
+  invitation: string;
+  /** Why the agent, or the architect, does not answer now. */
+  why: (isForArchitect: boolean) => string;
   /** In the place of the field, if nobody can write here. */
   closed?: ComponentChildren;
   /** The user sends a message. */
@@ -88,6 +93,9 @@ function isFirst(last: Message | undefined, from: string, at: number, who: strin
   return last?.from.type !== from || last.for_architect || last.who !== who || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
 }
 
+const isQuestion = ({ text }: Told) => questionIn(text) !== undefined;
+const isOnItsWay = ({ phase }: Told) => phase !== "failed" && phase !== "unknown";
+
 export function Talk(props: Props) {
   const { place, name, speaker, isActive, status, conversation, outbox, missing, isNew: isBegun, open, answer } = props;
   const { isReadUnknown, unknown, closed } = props;
@@ -95,6 +103,7 @@ export function Talk(props: Props) {
   useStore(outbox);
   const { messages, images, read, does, writing, architectSince } = conversation;
   const isCurrent = status[0] === "good";
+  const isByUser = messages?.filter((message) => message.for_architect).at(-1)?.from.type === "user";
   // What has just arrived is never there twice, not even for a moment.
   const told = useMemo(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
   // Before the browser draws, so that an image that was just sent stays in view.
@@ -163,7 +172,9 @@ export function Talk(props: Props) {
                   <OnItsWay
                     key={`told ${one.key}`}
                     told={one}
-                    isFirst={index === 0 && isFirst(last, "user", one.at)}
+                    isFirst={index === 0
+                      ? isFirst(last, "user", one.at) || isQuestion(one)
+                      : isQuestion(one) || isQuestion(told[index - 1]!)}
                     unknown={unknown}
                     onTakeBack={() => {
                       outbox.takeBack(one.key);
@@ -186,7 +197,7 @@ export function Talk(props: Props) {
               </p>
             )}
             {isShown && isCurrent && (
-              <ArchitectLine {...{ place, architectSince }} who={speaker.who} thinks={props.thinks} />
+              <ArchitectLine {...{ place, architectSince }} who={isByUser ? undefined : speaker.who} thinks={props.thinks} />
             )}
             {isShown && isCurrent && props.end}
           </div>
@@ -196,7 +207,11 @@ export function Talk(props: Props) {
       {isShown && (closed ?? (
         <Write
           {...{ place, outbox, field, page }}
-          label={isBegun ? "Describe your idea" : `Write to ${speaker.who}`}
+          label={props.architect?.is_there
+            ? props.invitation
+            : isBegun ? "Describe your idea" : `Write to ${speaker.who}`}
+          architect={props.architect}
+          isAsked={architectSince !== null || (!isBegun && told.some((one) => isOnItsWay(one) && isQuestion(one)))}
           why={props.why}
           isCurrent={isCurrent && (props.isReady ?? !!messages)}
           onSend={() => {
@@ -223,8 +238,9 @@ type MessagesProps = Pick<Props, "place" | "speaker" | "open" | "answer" | "isRe
 function Messages({ place, speaker, messages, images, open, answer, read, isReadUnknown, hasLater }: MessagesProps) {
   const lastOwn = messages.filter(({ from }) => from.type === "user").at(-1)?.id;
   /** For the older ones it is clear. */
-  const stateOf = ({ id, from }: Message) => {
-    if (from.type !== "user") return undefined;
+  const stateOf = ({ id, from, for_architect }: Message) => {
+    // The state is that of the agent, which gets a question to the architect later.
+    if (from.type !== "user" || for_architect) return undefined;
     if (isReadUnknown) return id === messages.at(-1)!.id && !hasLater ? "✓ Sent" : undefined;
     if (id > read) return "✓ Sent";
     return id === lastOwn && !hasLater ? "✓✓ Read" : undefined;

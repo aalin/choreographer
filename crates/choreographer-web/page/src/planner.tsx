@@ -14,6 +14,7 @@ import { useStore } from "./store";
 import { Talk } from "./talk";
 import * as styles from "./talk.module.css";
 import type { LimitWindow, OpenQuestion, Project, ProjectId } from "./types";
+import type { Architect } from "./to-architect";
 import { waitingFor } from "./write";
 
 type Props = {
@@ -24,12 +25,13 @@ type Props = {
   conversation: Conversation;
   questions: OpenQuestion[] | undefined;
   limits: LimitWindow[] | undefined;
+  architect: Architect | undefined;
   status: Status;
 };
 
 const PLANNER = { name: "Planner", who: "the planner" };
 
-export function PlannerPage({ id, project, isActive, conversation, questions, limits, status }: Props) {
+export function PlannerPage({ id, project, isActive, conversation, questions, limits, architect, status }: Props) {
   useStore(conversation);
   const { session } = conversation;
   const place = { project: id, isPlanner: true } as const;
@@ -42,7 +44,7 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
   );
   return (
     <Talk
-      {...{ place, isActive, status, conversation, open }}
+      {...{ place, isActive, status, conversation, open, architect }}
       name={`${id}`}
       speaker={PLANNER}
       thinks={!!project && startsRuns(project)}
@@ -71,7 +73,8 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
         <PageLink class={message.answer} to={{ ...place, question: { work: null, id: question } }}>Answer</PageLink>
       )}
       end={session?.type === "waits" && <p class={styles.waits} role="status">○ {session.words}</p>}
-      why={project ? waitingFor(project) : ""}
+      invitation="Write to planner or @architect"
+      why={(isForArchitect) => (project ? waitingFor(project, isForArchitect ? "architect" : undefined) : "")}
       // Without a project, nobody knows whether it takes messages.
       closed={project ? undefined : <></>}
     />

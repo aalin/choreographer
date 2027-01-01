@@ -1147,7 +1147,7 @@ session: SessionState | null,
  * When the question was asked that the architect has not answered yet, in milliseconds
  * since the Unix epoch.
  */
-architect_since: number | null, } | { "type": "theme", theme: Theme, } | { "type": "uploaded", token: string,
+architect_since: number | null, } | { "type": "theme", theme: Theme, } | { "type": "architect", is_there: boolean, not_set_up: string, no_question: string, still_asked: string, } | { "type": "uploaded", token: string,
 /**
  * How the conversation will call it.
  */

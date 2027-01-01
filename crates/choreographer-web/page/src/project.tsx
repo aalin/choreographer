@@ -193,6 +193,7 @@ export function ProjectPage(props: Props) {
             {...{ id, project, conversation, limits }}
             isActive={isOpen && !!isPlanner}
             questions={heard.questions}
+            architect={heard.architect}
             status={now}
           />
         </Paths.Provider>

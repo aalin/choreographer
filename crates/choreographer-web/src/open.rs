@@ -20,6 +20,7 @@ use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Event, Opened, Reply, ServerMessage};
 use choreographer_core::seen::{SeenImage, SeenIn};
+use choreographer_core::to_architect;
 use choreographer_core::usage::Spending;
 use jiff::Zoned;
 use std::borrow::Cow;
@@ -65,6 +66,8 @@ pub struct Now {
     chat: Option<Chat>,
     /// Which color theme the settings name. Nothing if nobody knows it now.
     pub theme: Option<Settings>,
+    /// Whether the settings have an architect, the same way.
+    has_architect: Option<bool>,
 }
 
 impl From<ToPage> for Now {
@@ -73,6 +76,7 @@ impl From<ToPage> for Now {
             shown: Arc::new(first.into()),
             chat: None,
             theme: None,
+            has_architect: None,
         }
     }
 }
@@ -94,14 +98,20 @@ impl Now {
         let had = last.and_then(|last| last.chat.as_ref());
         let chat = self.chat.as_ref().filter(|chat| had != Some(*chat));
         let chat = chat.map(|chat| Cow::Owned(chat.new_since(had)));
-        shown.map(Cow::Borrowed).chain(chat)
+        let has_architect = self.has_architect;
+        let new = has_architect.filter(|_| last.is_none_or(|l| l.has_architect != has_architect));
+        new.map(|is_there| Cow::Owned(architect(is_there)))
+            .into_iter()
+            .chain(shown.map(Cow::Borrowed))
+            .chain(chat)
     }
 
     /// Whether nothing else is new than the text that the planner writes.
     fn is_only_text(&self, last: Option<&Self>) -> bool {
-        let Some(last) =
-            last.filter(|last| (&last.shown, &last.theme) == (&self.shown, &self.theme))
-        else {
+        let Some(last) = last.filter(|last| {
+            (&last.shown, &last.theme, last.has_architect)
+                == (&self.shown, &self.theme, self.has_architect)
+        }) else {
             return false;
         };
         let (Some(now), Some(last)) = (&self.chat, &last.chat) else {
@@ -274,8 +284,12 @@ impl OpenProject {
         self.changed.notify_all();
     }
 
-    fn show_theme(&self, theme: Settings) {
-        self.now.lock().unwrap().theme = Some(theme);
+    fn show_settings(&self, theme: Settings, has_architect: bool) {
+        {
+            let mut now = self.now.lock().unwrap();
+            now.theme = Some(theme);
+            now.has_architect = Some(has_architect);
+        }
         self.changed.notify_all();
     }
 
@@ -318,6 +332,7 @@ impl OpenProject {
             project: opened.project.theme.clone(),
             global: opened.settings.theme.take(),
         };
+        let mut has_architect = opened.settings.has_architect;
         let mut kept = Kept::new(opened);
         if !kept.has_decisions() {
             let path = kept.project().path.clone();
@@ -332,6 +347,7 @@ impl OpenProject {
             shown,
             chat: chat.shown(),
             theme: Some(theme.clone()),
+            has_architect: Some(has_architect),
         });
         // This drops the events from before the reply, which are already part of it.
         let (sender, mut events) = client.split();
@@ -349,9 +365,10 @@ impl OpenProject {
             let is_chat_new = chat.apply(&event);
             match &*event {
                 Event::ProjectChanged { project } => theme.project.clone_from(&project.theme),
-                Event::SettingsChanged { settings } if settings.theme != theme.global => {
+                Event::SettingsChanged { settings } => {
+                    has_architect = settings.has_architect;
                     theme.global.clone_from(&settings.theme);
-                    self.show_theme(theme.clone());
+                    self.show_settings(theme.clone(), has_architect);
                 }
                 _ => {}
             }
@@ -360,6 +377,7 @@ impl OpenProject {
                     shown: Arc::new(new),
                     chat: chat.shown(),
                     theme: Some(theme.clone()),
+                    has_architect: Some(has_architect),
                 });
             } else if is_chat_new {
                 self.show_chat(chat.shown());
@@ -418,6 +436,15 @@ fn name_of(project: &Project) -> String {
     let path = &project.path;
     let name = path.file_name().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
+}
+
+fn architect(is_there: bool) -> ToPage {
+    ToPage::Architect {
+        is_there,
+        not_set_up: to_architect::NOT_SET_UP.into(),
+        no_question: to_architect::NO_QUESTION.into(),
+        still_asked: to_architect::STILL_ASKED.into(),
+    }
 }
 
 /// What the page shows of a project that is not open.
@@ -522,6 +549,7 @@ mod tests {
             shown: Arc::new(Kept::new(opened).shown()),
             chat: chat.shown(),
             theme: None,
+            has_architect: Some(false),
         };
         let project = OpenProject {
             now: Mutex::new(before.clone()),

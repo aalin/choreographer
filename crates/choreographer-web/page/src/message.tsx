@@ -11,10 +11,13 @@ import * as styles from "./message.module.css";
 import { Pictures, UnsentPictures } from "./picture";
 import { colorOf } from "./status";
 import type { TalkPlace } from "./talk";
+import { questionIn, saidIn } from "./to-architect";
 import type { Block, Icon, Message } from "./types";
 import { timeOf } from "./when";
 
 const NAMES = { user: "You", planner: "Planner", agent: "Connected agent", architect: "Architect" };
+
+const TO_ARCHITECT = "You ask the architect";
 
 /** The others look like the planner. */
 const LOOKS: Partial<Record<keyof typeof NAMES, string>> = { user: styles.you, architect: styles.architect };
@@ -74,7 +77,7 @@ export function Said({ place, agent, message, isFirst, answer, state }: SaidProp
     );
   }
   const name = message.for_architect
-    ? `${agent} asks the architect`
+    ? from.type === "user" ? TO_ARCHITECT : `${agent} asks the architect`
     : message.who ?? (from.type === "planner" ? agent : undefined);
   return (
     <Bubble from={from.type} name={name} at={at} isFirst={isFirst} foot={state}>
@@ -113,7 +116,7 @@ export function OnItsWay({ told, isFirst, unknown = UNKNOWN, onTakeBack }: {
 }) {
   const { phase, text, images, at, problem } = told;
   // Like the server, or it would jump when it arrives.
-  const blocks = useMemo(() => blocksOf(text), [text]);
+  const blocks = useMemo(() => blocksOf(saidIn(text)), [text]);
   const again = <button class={styles.again} type="button" onClick={onTakeBack}>Write again</button>;
   const foot = {
     waiting: "○ Sending",
@@ -130,7 +133,7 @@ export function OnItsWay({ told, isFirst, unknown = UNKNOWN, onTakeBack }: {
     ),
   };
   return (
-    <Bubble from="user" at={at} isFirst={isFirst} foot={foot[phase]}>
+    <Bubble from="user" name={questionIn(text) === undefined ? undefined : TO_ARCHITECT} at={at} isFirst={isFirst} foot={foot[phase]}>
       <UnsentPictures images={images} />
       {blocks.length > 0 && <Markdown blocks={blocks} />}
     </Bubble>

@@ -19,8 +19,8 @@ const LONG_ENOUGH = 10_000;
 
 type Props = {
   place: TalkPlace;
-  /** Who has asked, such as "the planner". */
-  who: string;
+  /** Which agent has asked, such as "the planner". Nothing if it was the user. */
+  who: string | undefined;
   /** When, or nothing if the architect is not asked. */
   architectSince: number | null;
   /** Otherwise, the question can wait until the project goes on. */
@@ -82,7 +82,7 @@ export function ArchitectLine({ place, who, architectSince: since, thinks }: Pro
       {stopping && step === "asks" && (
         <div ref={question} class={styles.question}>
           <p class={COLORS.bad} role="alert">
-            Stop the architect? Its answer is lost, and {who} goes on without the advice.
+            Stop the architect? Its answer is lost{who && `, and ${who} goes on without the advice`}.
           </p>
           <button class={keys.key} type="button" onClick={() => setStopping(undefined)}>No, wait for it</button>
           <button

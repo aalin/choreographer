@@ -811,9 +811,19 @@ fn a_page_gets_all_parts_and_what_changes() {
     server.watch().wait_for(has_theme(false));
     let mut settings = opened(ProjectState::Active).settings;
     settings.theme = Some(ThemeSetting::One("nord".into()));
-    let changed = Event::SettingsChanged { settings };
+    let changed = Event::SettingsChanged {
+        settings: settings.clone(),
+    };
     daemon.shared.publish(changed).unwrap();
     page.wait_for(has_theme(true));
+
+    // The user can write to an architect as soon as there is one.
+    let has_architect = |expected: bool| move |message: &ToPage| matches!(message, ToPage::Architect { is_there, .. } if *is_there == expected);
+    server.watch().wait_for(has_architect(false));
+    settings.has_architect = true;
+    let changed = Event::SettingsChanged { settings };
+    daemon.shared.publish(changed).unwrap();
+    page.wait_for(has_architect(true));
     daemon.end();
 }
 

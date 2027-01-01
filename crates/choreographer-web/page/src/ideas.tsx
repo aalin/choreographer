@@ -229,6 +229,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
         speaker={AGENT}
         thinks={!!project && startsRuns(project)}
         conversation={talk.conversation}
+        architect={heard.architect}
         open={open}
         outbox={outboxOf(id, idea)}
         bar={(bar) => (
@@ -269,7 +270,10 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
             <p>Write a message, and it tries once more.</p>
           </div>
         )}
-        why={project ? waitingFor(project, { id: one?.id, isWorking }) : ""}
+        invitation={isNew ? "Describe your idea or ask @architect" : "Write about this idea or to @architect"}
+        why={(isForArchitect) => (
+          project ? waitingFor(project, isForArchitect ? "architect" : { id: one?.id, isWorking }) : ""
+        )}
         closed={closed && one
           ? <Reopen project={id} idea={one.id} text={closed} isCurrent={status[0] === "good" && !isStopped} />
           : undefined}
