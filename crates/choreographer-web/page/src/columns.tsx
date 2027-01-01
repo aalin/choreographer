@@ -26,7 +26,6 @@ type Props = {
   /** Something is above them. */
   isCovered: boolean;
   /** Gets the element of the last column. */
-  newest: RefObject<HTMLDivElement | null>;
   onFolder: (folder: string) => void;
   onFile: (file: string) => void;
   /** Above the rows of the last column. */
@@ -36,7 +35,7 @@ type Props = {
 };
 
 export function Columns(props: Props) {
-  const { project, columns, file, isActive, isWide, isCovered, newest, onFolder, onFile, before, after } = props;
+  const { project, columns, file, isActive, isWide, isCovered, onFolder, onFile, before, after } = props;
   const list = useRef<HTMLDivElement>(null);
   const [, drawAgain] = useState(0);
   const goal = useRef<Goal>(undefined);
@@ -105,7 +104,6 @@ export function Columns(props: Props) {
         <ColumnPart
           key={`/${column.folder.path}`}
           {...{ project, column, goal }}
-          newest={column === last ? newest : undefined}
           comes={!isFirst && !isWide && isActive && mayMove()}
           isGone={column === gone}
           isBelow={!isWide && column !== last && column !== gone}
@@ -128,7 +126,6 @@ type PartProps = {
   project: ProjectId;
   column: Column;
   goal: RefObject<Goal | undefined>;
-  newest: RefObject<HTMLDivElement | null> | undefined;
   /** It slides in when it is new. */
   comes: boolean;
   /** It slides away. */
@@ -144,7 +141,7 @@ type PartProps = {
 };
 
 function ColumnPart(props: PartProps) {
-  const { project, column, goal, newest, isGone, isBelow, hasWayUp, onOpen, onLeave, onGone, before, after } = props;
+  const { project, column, goal, isGone, isBelow, hasWayUp, onOpen, onLeave, onGone, before, after } = props;
   const { folder, name, selected } = column;
   const [comes] = useState(props.comes);
   const scroller = useRef<HTMLDivElement>(null);
@@ -156,10 +153,6 @@ function ColumnPart(props: PartProps) {
   const found = rows.findIndex(({ key }) => key === stop.key);
   const stopAt = found >= 0 ? found : Math.max(0, selectedAt);
   const { height, near } = useNearRows(scroller, all, rows, stopAt);
-
-  useLayoutEffect(() => {
-    if (newest) newest.current = scroller.current;
-  }, [newest]);
 
   useLayoutEffect(() => {
     if (selectedAt < 0) return;

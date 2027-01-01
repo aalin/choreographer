@@ -4,6 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import * as headings from "./headings.module.css";
+import * as keys from "./keys.module.css";
 import * as styles from "./limits.module.css";
 import { PageLink } from "./links";
 import type { Route } from "./route";
@@ -70,7 +71,7 @@ function Button({ windows, place, isCurrent }: ButtonProps & { windows: LimitWin
   const now = useNow(windows);
   const label = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now)).join(", ")}` : "Usage";
   return (
-    <PageLink class={`${styles.button} ${isCurrent ? "" : states.old}`} to={{ ...place, usage: true }} label={label}>
+    <PageLink class={`${keys.small} ${styles.button} ${isCurrent ? "" : states.old}`} to={{ ...place, usage: true }} label={label}>
       {windows.length === 0 && "Usage"}
       {windows.map((one) => (
         <span key={one.name} class={styles.short}>

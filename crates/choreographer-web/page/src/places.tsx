@@ -47,8 +47,6 @@ export const GIVE = 0.12;
 /** The part of the finger's way that they follow at first. */
 const LOOSE = 0.35;
 
-/** The pill loses this part of its height for each place that it is longer. */
-const THINNER = 0.3;
 
 /** Where a finger that pulls beyond an end has it. */
 export const give = (over: number) => (GIVE * over) / (over + GIVE / LOOSE);
@@ -129,7 +127,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
         const half = isCalm() ? 0 : stretch.current(at);
         const place = at + [-half, half, 0][index]!;
         const width = index === 2 ? 2 * half : 1;
-        return { transform: `translateX(${place * 100}%) scale(${width}, ${1 - THINNER * 2 * half})` };
+        return { transform: `translateX(${place * 100}%) scaleX(${width})` };
       },
     ]);
 

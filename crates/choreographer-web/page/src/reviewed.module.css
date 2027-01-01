@@ -9,6 +9,6 @@
   min-height: 44px;
   margin: -0.5rem 0;
   color: var(--agent-text);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   text-align: left;
 }

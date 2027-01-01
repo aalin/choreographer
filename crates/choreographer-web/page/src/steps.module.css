@@ -11,7 +11,7 @@
   left: 0;
   width: 14px;
   height: 14px;
-  border: 3px solid var(--working-text);
+  border: 2px solid var(--working-text);
   border-radius: 50%;
   background: var(--sheet);
   content: "";
@@ -21,8 +21,8 @@
   position: absolute;
   top: 0.5rem;
   bottom: -0.5rem;
-  left: 5.5px;
-  width: 3px;
+  left: 6px;
+  width: 2px;
   background: var(--working-text);
   content: "";
 }
@@ -41,11 +41,11 @@
 
 .word {
   color: var(--quiet);
-  font-size: 0.875rem;
+  font-size: var(--size-detail);
   font-weight: 400;
 }
 
 .at .word {
   color: var(--working-text);
-  font-weight: 700;
+  font-weight: 600;
 }

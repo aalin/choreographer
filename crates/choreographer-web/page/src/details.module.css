@@ -9,7 +9,7 @@
 .milestone {
   overflow: hidden;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -31,7 +31,7 @@
 
 .suggestion > h3 {
   margin-bottom: 0.25rem;
-  font-size: 1rem;
+  font-size: var(--size-text);
   overflow-wrap: anywhere;
 }
 
@@ -44,12 +44,13 @@
   min-height: 48px;
   margin-bottom: 0.4rem;
   padding: 0.7rem 2.25rem 0.7rem 0.9rem;
-  border-radius: 12px;
+  border-radius: var(--corner);
   background: var(--raised);
+  border: 1px solid var(--rail);
 }
 
 .task > :first-child:not(:last-child) {
-  margin-top: 0.15rem;
+  margin-top: 0.35rem;
 }
 
 .other {
@@ -67,6 +68,6 @@
 }
 
 .decide {
-  color: var(--on-you);
+  color: var(--sign);
   background: var(--you);
 }

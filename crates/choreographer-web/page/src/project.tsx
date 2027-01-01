@@ -85,7 +85,7 @@ export function ProjectPage(props: Props) {
   const title = useRef<HTMLElement>(null);
   const map = useRef<HTMLDivElement>(null);
   const low = useRef<HTMLDivElement>(null);
-  useCovered({ page, list: map, title, low });
+  useCovered({ page, title, low });
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
@@ -150,7 +150,7 @@ export function ProjectPage(props: Props) {
             status={now}
             runs={project}
             limits={<LimitsButton windows={limits} place={{ project: id, view }} isCurrent={isCurrent} />}
-            behind="own"
+            hasOwnGround
           >
             {(hasSwitch || hasNew) && (
               <>
@@ -160,7 +160,7 @@ export function ProjectPage(props: Props) {
             )}
           </Bar>
           <div class={styles.list} inert={!!view} data-view>
-            <div class={`${bars.ground} ${bars.rising} ${styles.behind}`} />
+            <div class={`${bars.ground} ${styles.behind}`} />
             <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
               {project && (
                 <Content

@@ -39,7 +39,7 @@ fi
 cd "$page"
 node_modules/.bin/esbuild src/app.tsx --bundle --format=esm --target=es2022 --charset=utf8 \
 	--jsx=automatic --jsx-import-source=preact --log-level=warning \
-	--log-override:import-is-undefined=error --outfile="$out/app.js"
+	--log-override:import-is-undefined=error '--external:/*.woff2' --outfile="$out/app.js"
 node_modules/.bin/esbuild worker/worker.ts --bundle --format=iife --target=es2022 --charset=utf8 \
 	--log-level=warning --outfile="$out/worker.js"
 

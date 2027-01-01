@@ -45,7 +45,7 @@ function Board({ project, isStopped, heard, isCurrent }: BoardProps) {
   const shown = useMemo(() => shownOf(heard), [heard.sections, heard.overview]);
   const { list, inView, show, onScroll, release } = useColumns(project, hasCards ? board?.first : undefined);
   // The page itself never scrolls: only the height of the title with the row is needed.
-  useCovered({ page, list: page, title: top });
+  useCovered({ page, title: top });
   const text = isStopped
     ? "The project is stopped. Start it to see its tasks."
     : board
@@ -53,7 +53,7 @@ function Board({ project, isStopped, heard, isCurrent }: BoardProps) {
       : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
   return (
     <div ref={page} class={styles.page} onKeyDown={release}>
-      <div ref={top} class={`${bars.raised} ${styles.top}`}>
+      <div ref={top} class={`${bars.ground} ${styles.top}`}>
         {board && hasCards && <Row columns={board.columns} inView={inView} onShow={show} />}
       </div>
       <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>

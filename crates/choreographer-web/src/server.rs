@@ -61,7 +61,7 @@ const HEADERS: &[(&str, &str)] = &[
     (
         "Content-Security-Policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
-         img-src 'self' blob:; manifest-src 'self'; \
+         img-src 'self' blob:; font-src 'self'; manifest-src 'self'; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
          require-trusted-types-for 'script'; trusted-types worker",
     ),
@@ -77,6 +77,7 @@ const SCRIPT: &str = "text/javascript; charset=utf-8";
 const STYLE: &str = "text/css; charset=utf-8";
 const MANIFEST: &str = "application/manifest+json";
 const PNG: &str = "image/png";
+const FONT: &str = "font/woff2";
 
 /// Shows a copy of the page if we cannot be reached, see `page/worker/worker.ts`.
 const WORKER: &str = "/worker.js";
@@ -132,6 +133,26 @@ const FILES: &[(&str, &str, &[u8])] = &[
         "/apple-touch-icon.png",
         PNG,
         include_bytes!("../page/icons/apple-touch-icon.png"),
+    ),
+    (
+        "/inter-latin.woff2",
+        FONT,
+        include_bytes!("../page/fonts/inter-latin.woff2"),
+    ),
+    (
+        "/inter-latin-ext.woff2",
+        FONT,
+        include_bytes!("../page/fonts/inter-latin-ext.woff2"),
+    ),
+    (
+        "/jetbrains-mono-latin.woff2",
+        FONT,
+        include_bytes!("../page/fonts/jetbrains-mono-latin.woff2"),
+    ),
+    (
+        "/jetbrains-mono-latin-ext.woff2",
+        FONT,
+        include_bytes!("../page/fonts/jetbrains-mono-latin-ext.woff2"),
     ),
 ];
 

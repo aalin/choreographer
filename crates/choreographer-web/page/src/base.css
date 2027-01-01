@@ -1,5 +1,6 @@
-/* What is the same everywhere: colors, type and basic elements. The reference for the look is
-   `docs/design/phone/line.html`. The styles of one part are in the module next to its component. */
+/* What is the same everywhere: fonts, colors, sizes and basic elements. The reference for the look is
+   `docs/design/phone/prototype.html`: flat areas with thin lines, small corners and compact texts,
+   which are larger here. The styles of one part are in the module next to its component. */
 
 /* The colors here are the default theme. `theme.rs` has the values for all others, so a new color
    needs one there, too. What is mixed from others with `var()` follows by itself. */
@@ -7,65 +8,61 @@
   color-scheme: light dark;
   /* The text size that the user has set. A browser that zooms the page for it says 1 here. */
   font-size: calc(100% * env(preferred-text-scale, 1));
-  --ground: light-dark(#e9eefa, #16182a);
-  --sheet: light-dark(#ffffff, #212540);
-  --raised: light-dark(#e3e9f8, #30365a);
-  --text: light-dark(#1b2250, #d5dcff);
-  --quiet: light-dark(#515a86, #a5aedb);
-  --plate: light-dark(#28398f, #3d4c9e);
-  /* On the plate, which is dark in every theme: texts, links and what is quieter. */
-  --on-plate: #ffffff;
-  --plate-accent: #cdd6ff;
-  --plate-quiet: #d5dcff;
-  --edge: light-dark(#1b2250, #16182a);
-  --rail: light-dark(#a9b4d9, #485081);
-  --accent: light-dark(#2b46b8, #9db4ff);
+  /* The areas: the page, then bars, sheets and fields on it, then what lies on those, such as buttons,
+     headings and the chosen part of a switch. */
+  --ground: light-dark(#f2f3fa, #171825);
+  --sheet: light-dark(#ffffff, #1d1f30);
+  --raised: light-dark(#e9ebf5, #23253a);
+  /* What can be opened, such as a task on the board. Always with a line around it. */
+  --card: light-dark(#ffffff, #23253a);
+  /* The thin line around and between areas. */
+  --rail: light-dark(#cdd1e4, #323552);
+  --text: light-dark(#1b1d2f, #eef0ff);
+  /* Details, and what is not chosen. */
+  --quiet: light-dark(#565b7c, #9aa0c4);
+  /* What is chosen, and what leads somewhere: links, the current stop, the focus. */
+  --accent: light-dark(#00658c, #5bc0eb);
+  /* The background of code in a text. */
+  --code: color-mix(in srgb, var(--accent) 10%, transparent);
   --planner-text: light-dark(#6a35c2, #c9b0ff);
   /* Moves through it while the planner works, so it has to be as easy to read. */
   --planner-light: light-dark(#ad2a9c, #ffe3fa);
   /* What connected agents recommend and decide. */
   --agent-text: light-dark(#a01c66, #ffa3d6);
   /* The messages of the architect, and its name. */
-  --architect: light-dark(#f3f5d6, #2d2f19);
+  --architect: light-dark(#f3f5d6, #272917);
   --architect-text: light-dark(#575c00, #d3cf62);
-  --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
-  /* What content scrolls behind: nearly solid, so that `--quiet` and the texts about states stay
-     readable even in front of a plate. */
-  --clear-ground: color-mix(in srgb, var(--ground) 86%, transparent);
-  --clear-sheet: color-mix(in srgb, var(--sheet) 86%, transparent);
-  --blur: blur(14px);
-  /* The page behind a sheet. */
-  --blur-behind: blur(6px);
-  /* What is on top: cards, then bars and buttons above a list, then sheets. In the dark, a lighter
-     edge shows what the shadow cannot. */
-  --shadow: light-dark(color-mix(in srgb, var(--text) 24%, transparent), rgb(0 0 0 / 0.55));
-  --rim: light-dark(transparent, color-mix(in srgb, var(--text) 13%, transparent));
-  --shadow-low: 0 1px 4px -1px var(--shadow), 0 0 0 1px var(--rim);
-  --shadow-middle: 0 0 22px -4px var(--shadow), 0 0 0 1px var(--rim);
-  --shadow-high: 0 0 48px -4px var(--shadow), 0 0 0 1px var(--rim);
-  /* Areas have the same colors in light and dark, with dark signs and texts on them. */
-  --you: #ff9e64;
-  --on-you: #35170a;
-  --working: #5cc9f5;
-  --good: #86d08a;
-  --on-good: #0d2b12;
-  /* The button that goes on. */
-  --go: light-dark(#2f7d3b, #86d08a);
-  --on-go: light-dark(#ffffff, #0d2b12);
-  --bad: #ff8f9f;
-  /* The button that cannot be undone, such as Reject. */
-  --stop: light-dark(#ab1230, #ff8f9f);
-  --on-stop: light-dark(#ffffff, #1b1c3a);
-  --rest: #c3cae6;
-  --sign: #1b1c3a;
+  /* Darkens the page behind a sheet. */
+  --shade: light-dark(rgb(27 29 47 / 0.28), rgb(0 0 0 / 0.6));
+  --blur-behind: blur(2px);
+  /* The bars that content scrolls behind: nearly solid, so that all texts on them stay readable. */
+  --clear-sheet: color-mix(in srgb, var(--sheet) 94%, transparent);
+  --blur: blur(6px);
+  /* Only for what floats above the content, such as a menu or a button. It has a line as well. */
+  --shadow: 0 2px 12px light-dark(color-mix(in srgb, var(--text) 16%, transparent), rgb(0 0 0 / 0.4));
+  /* The states as areas: amber for what needs the user, cyan for work. The same in light and dark. */
+  --you: #f5a65b;
+  --working: #5bc0eb;
+  --good: #7ed98b;
+  --bad: #ff8b8b;
+  --rest: #b9bedb;
+  /* Signs and texts on these areas. */
+  --sign: #171825;
   /* The same states as texts. */
-  --you-text: light-dark(#a03c00, #ffb287);
-  --working-text: light-dark(#005f86, #7fd6fb);
-  --good-text: light-dark(#1d6a2a, #9fdca2);
-  --bad-text: light-dark(#ab1230, #ff96a6);
-  /* The numbers of tasks. */
-  --label: light-dark(#ccd5ee, #363d69);
-  --label-text: light-dark(#3a4374, #c3cbf0);
+  --you-text: light-dark(#8f4700, #f5a65b);
+  --working-text: light-dark(#00658c, #5bc0eb);
+  --good-text: light-dark(#1d6a2a, #7ed98b);
+  --bad-text: light-dark(#b0213a, #ff8b8b);
+  /* The background of a text or a sign about a state, which has the color from above. */
+  --you-tint: color-mix(in srgb, var(--you) 14%, var(--sheet));
+  --working-tint: color-mix(in srgb, var(--working) 14%, var(--sheet));
+  --good-tint: color-mix(in srgb, var(--good) 14%, var(--sheet));
+  --bad-tint: color-mix(in srgb, var(--bad) 14%, var(--sheet));
+  /* The main button, and the one for what cannot be undone, such as Reject. */
+  --go: light-dark(#2a7737, #7ed98b);
+  --on-go: light-dark(#ffffff, #171825);
+  --stop: light-dark(#b0213a, #ff8b8b);
+  --on-stop: light-dark(#ffffff, #171825);
   /* The parts of the graphs about usage, on the sheet. They mean the same as in the TUI. */
   --new-context: #3987e5;
   --output: #c98500;
@@ -79,11 +76,11 @@
   --kind-review: #8f9a1c;
   --kind-other: #7c86b3;
   /* Changed lines of code. */
-  --added: light-dark(#dcf3de, #1f4040);
-  --removed: light-dark(#fde0e3, #4c2845);
+  --added: light-dark(#dcf3de, #293538);
+  --removed: light-dark(#fde0e3, #382c3b);
   /* The words in them that changed. */
-  --added-word: light-dark(#b0e2b6, #29544a);
-  --removed-word: light-dark(#fabfc7, #6e3357);
+  --added-word: light-dark(#b0e2b6, #385349);
+  --removed-word: light-dark(#fabfc7, #5c3d4a);
   /* What code consists of. Readable on the sheet and on all four backgrounds above. */
   --code-keyword: light-dark(#6b2fb3, #d3b5ff);
   --code-literal: light-dark(#7a4300, #ffc79a);
@@ -91,9 +88,27 @@
   --code-type: light-dark(#00566f, #8adcf0);
   --code-name: light-dark(#2440ad, #aac4ff);
   /* Behind an image over the whole screen, in both themes, and what is on it. */
-  --dark: #0d0e18;
-  --on-dark: #e8ecff;
-  --din: "DIN Alternate", "Avenir Next", "Roboto", system-ui, sans-serif;
+  --dark: #0e0f18;
+  --on-dark: #eef0ff;
+  /* Texts, and then numbers, states and code. */
+  --sans: "Inter", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  /* The sizes of texts, which follow the phone. Text fields have 1rem instead, or iOS zooms in. */
+  /* What a page or a sheet is about. */
+  --size-head: 1.0625rem;
+  /* Sections, and the titles of tasks and cards. */
+  --size-title: 0.9375rem;
+  /* Longer texts and buttons. */
+  --size-text: 0.875rem;
+  /* What a title says about itself below it. */
+  --size-detail: 0.8125rem;
+  /* Numbers, labels and code. Nothing is smaller. */
+  --size-least: 0.75rem;
+  /* Signs and numbers, then buttons and fields, then cards, then the upper end of a sheet. */
+  --corner-small: 4px;
+  --corner: 6px;
+  --corner-large: 8px;
+  --corner-sheet: 12px;
   --ease: cubic-bezier(0.22, 0.9, 0.24, 1);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -106,7 +121,6 @@
 /* Solid instead. */
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   :root {
-    --clear-ground: var(--ground);
     --clear-sheet: var(--sheet);
     --blur: none;
     --blur-behind: none;
@@ -115,7 +129,6 @@
 
 @supports not (backdrop-filter: blur(1px)) {
   :root {
-    --clear-ground: var(--ground);
     --clear-sheet: var(--sheet);
   }
 }
@@ -145,7 +158,7 @@ body {
   overflow: hidden;
   color: var(--text);
   background: var(--ground);
-  font: 1rem/1.42 system-ui, sans-serif;
+  font: var(--size-text)/1.45 var(--sans);
   overflow-wrap: anywhere;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -169,9 +182,9 @@ h1,
 h2,
 h3,
 h4 {
-  font-family: var(--din);
-  font-weight: 700;
-  line-height: 1.12;
+  font-size: var(--size-title);
+  font-weight: 600;
+  line-height: 1.25;
 }
 
 ul,
@@ -221,10 +234,10 @@ button:disabled {
 input:where(:not([type="radio"], [type="checkbox"])) {
   display: block;
   width: 100%;
-  min-height: 52px;
-  padding: 0.75rem 0.9rem;
-  border: 2px solid var(--rail);
-  border-radius: 14px;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
   color: inherit;
   background: var(--sheet);
   font: inherit;
@@ -238,13 +251,13 @@ input:where(:not([type="radio"], [type="checkbox"])):focus {
 
 code {
   padding: 0.1em 0.32em;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  font: 0.88em/1 ui-monospace, Menlo, monospace;
+  border-radius: var(--corner-small);
+  background: var(--code);
+  font: 0.92em/1 var(--mono);
 }
 
 :focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

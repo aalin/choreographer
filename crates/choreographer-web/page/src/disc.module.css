@@ -1,39 +1,68 @@
+/* A small square with a tinted background. The margin is part of its room, 32px in all. */
 .disc {
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--edge);
-  border-radius: 50%;
-  color: var(--sign);
-  background: var(--rest);
+  width: 24px;
+  height: 24px;
+  margin: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--corner-small);
+}
+
+.disc svg {
+  width: 15px;
+  height: 15px;
 }
 
 /* Only its color. */
 .small {
-  width: 18px;
-  height: 18px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
 }
 
 .good {
+  color: var(--good-text);
+  background: var(--good-tint);
+}
+
+.good.small {
   background: var(--good);
 }
 
 .bad {
+  color: var(--bad-text);
+  background: var(--bad-tint);
+}
+
+.bad.small {
   background: var(--bad);
 }
 
 .working {
+  color: var(--working-text);
+  background: var(--working-tint);
+}
+
+.working.small {
   background: var(--working);
 }
 
+/* The only filled one, so that it is found at once. */
 .you {
+  color: var(--sign);
   background: var(--you);
 }
 
 .rest {
-  background: var(--rest);
+  border-color: var(--rail);
+  color: var(--quiet);
+  background: var(--raised);
+}
+
+.rest.small {
+  background: var(--quiet);
 }
 
 /* Closed, so not filled. */

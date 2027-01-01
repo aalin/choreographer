@@ -5,13 +5,13 @@
   gap: 0.6rem;
   align-items: baseline;
   padding: 0.15rem 1.25rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 /* In the middle of the first line. */
 .agent > span {
   align-self: flex-start;
-  margin-top: 0.1rem;
+  margin-top: 0.2rem;
 }
 
 .none {
@@ -53,10 +53,10 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.7rem 1rem;
-  border-radius: 10px;
-  color: var(--on-plate);
-  background: var(--plate);
-  font-size: 1.25rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-large);
+  background: var(--raised);
+  font-size: var(--size-title);
 }
 
 /* Never higher, because it covers the tasks. Screen readers still read all of it. */
@@ -69,14 +69,13 @@
 }
 
 .note {
-  font-family: system-ui, sans-serif;
-  font-size: 0.875rem;
-  font-weight: 600;
+  color: var(--quiet);
+  font: 500 var(--size-least)/1.4 var(--mono);
   white-space: nowrap;
 }
 
 .sketchedPlate {
-  border: 3px dashed var(--you-text);
+  border: 1px dashed var(--you-text);
   color: var(--you-text);
   background: var(--ground);
 }
@@ -156,8 +155,8 @@
 .heading::after {
   position: absolute;
   inset: 0;
-  border-radius: 50%;
-  box-shadow: 0 0 0 7px color-mix(in srgb, var(--you) 60%, transparent);
+  border-radius: var(--corner);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--you) 60%, transparent);
   opacity: 0;
   pointer-events: none;
   content: "";
@@ -165,11 +164,11 @@
 
 .heading::after {
   inset: 1px 0.75rem 0;
-  border-radius: 10px;
+  border-radius: var(--corner-large);
 }
 
 .title {
-  font-size: 1.0625rem;
+  font-size: var(--size-title);
   font-weight: 600;
   line-height: 1.32;
 }
@@ -186,8 +185,8 @@
 }
 
 .whole:focus-visible::after {
-  border-radius: 14px;
-  outline: 3px solid var(--accent);
+  border-radius: var(--corner);
+  outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
 
@@ -203,7 +202,7 @@
 
 .state {
   margin-top: 0.1rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 
@@ -226,10 +225,10 @@
   display: inline-block;
   margin-right: 0.15rem;
   padding: 0.25rem 0.45rem;
-  border-radius: 5px;
-  color: var(--sign);
-  background: var(--working);
-  font: 700 0.8125rem/1 var(--din);
+  border-radius: var(--corner-small);
+  color: var(--working-text);
+  background: var(--working-tint);
+  font: 600 var(--size-least)/1 var(--mono);
 }
 
 /* One part for each step, closer together if they are many. */
@@ -320,7 +319,7 @@ details[open] > .summary::after {
   justify-content: space-between;
   min-height: 44px;
   padding-block: 0.25rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .small > .disc {
@@ -330,7 +329,7 @@ details[open] > .summary::after {
 
 .small > .title {
   color: var(--quiet);
-  font-size: 1rem;
+  font-size: var(--size-text);
   font-weight: 400;
 }
 

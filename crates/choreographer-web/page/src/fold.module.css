@@ -1,7 +1,8 @@
 .fold {
   margin-top: 0.65rem;
-  border-radius: 12px;
+  border-radius: var(--corner);
   background: var(--raised);
+  border: 1px solid var(--rail);
 }
 
 .fold > summary {
@@ -41,7 +42,7 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

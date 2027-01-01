@@ -17,14 +17,15 @@
 
 .box {
   padding: 0.6rem 0.75rem;
-  border-radius: 10px;
+  border-radius: var(--corner);
   overflow: auto hidden;
   overscroll-behavior-x: contain;
   overflow-wrap: normal;
   background: var(--raised);
-  font: 0.8125rem/1.5 ui-monospace, Menlo, monospace;
+  font: var(--size-least)/1.5 var(--mono);
   tab-size: 4;
   white-space: pre;
+  border: 1px solid var(--rail);
 }
 
 .wrapped {

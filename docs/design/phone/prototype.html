@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Orchestrator — Mobile Redesign Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            base: '#171825',
+            surface: '#1d1f30',
+            elevated: '#23253a',
+            hover: '#2b2e47',
+            hairline: '#323552',
+            amber: {
+              accent: '#f5a65b',
+              dim: 'rgba(245, 166, 91, 0.14)',
+            },
+            cyan: {
+              accent: '#5bc0eb',
+              dim: 'rgba(91, 192, 235, 0.14)',
+            },
+            green: {
+              accent: '#7ed98b',
+              dim: 'rgba(126, 217, 139, 0.14)',
+            },
+            red: {
+              accent: '#ff8b8b',
+              dim: 'rgba(255, 139, 139, 0.14)',
+            },
+            muted: '#9aa0c4',
+          },
+          borderRadius: {
+            xs: '4px',
+            sm: '6px',
+            md: '8px',
+            sheet: '12px',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar for compact dev-tool look */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #323552; border-radius: 4px; }
+    
+    /* Smooth sheet animations */
+    .sheet-backdrop {
+      transition: opacity 0.2s ease;
+    }
+    .sheet-panel {
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .sheet-hidden .sheet-backdrop {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .sheet-hidden .sheet-panel {
+      transform: translateY(100%);
+    }
+    .sheet-hidden {
+      pointer-events: none;
+    }
+
+    /* Minimum 44px touch target helper */
+    .tap-target {
+      min-height: 44px;
+    }
+    .diff-add { background: rgba(126, 217, 139, 0.12); color: #d8f8dc; }
+    .diff-add-word { background: rgba(126, 217, 139, 0.28); border-radius: 2px; padding: 0 2px; }
+    .diff-del { background: rgba(255, 139, 139, 0.12); color: #ffd4d4; }
+    .diff-del-word { background: rgba(255, 139, 139, 0.28); border-radius: 2px; padding: 0 2px; }
+  </style>
+</head>
+<body class="bg-[#0e0f18] text-[#eef0ff] font-sans antialiased flex items-center justify-center min-h-screen p-0 sm:p-4">
+
+  <!-- Mobile Device Frame (Full width on mobile, crisp phone frame on desktop) -->
+  <div class="relative w-full sm:w-[390px] h-[100dvh] sm:h-[820px] bg-base sm:border sm:border-hairline sm:rounded-[20px] flex flex-col overflow-hidden shadow-2xl">
+
+    <!-- =========================================================
+         PHASE 1: GLOBAL TOP BAR (48px)
+    ========================================================== -->
+    <header class="h-[52px] shrink-0 bg-surface border-b border-hairline px-3 flex items-center justify-between gap-2 z-20">
+      <!-- Project Switcher Trigger -->
+      <button onclick="openSheet('projects-sheet')" class="tap-target flex items-center gap-2 px-2 -ml-1 rounded-sm hover:bg-hover active:bg-hover transition-colors text-left">
+        <div class="w-2 h-2 rounded-full bg-green-accent shrink-0"></div>
+        <div class="flex flex-col leading-tight">
+          <div class="flex items-center gap-1 text-[14px] font-semibold tracking-tight text-white">
+            <span id="current-project-name">shop</span>
+            <svg class="w-3.5 h-3.5 text-muted" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </div>
+          <span class="text-[11px] font-mono text-green-accent" id="current-project-state">3/4 workers</span>
+        </div>
+      </button>
+
+      <!-- Right Controls: Pause & Usage -->
+      <div class="flex items-center gap-1.5">
+        <button id="pause-btn" onclick="togglePause()" title="Pause orchestrator" class="w-9 h-9 rounded-sm bg-elevated border border-hairline flex items-center justify-center hover:bg-hover active:scale-95 transition-all">
+          <svg id="pause-icon" class="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24">
+            <rect x="6" y="5" width="4" height="14" rx="1"/>
+            <rect x="14" y="5" width="4" height="14" rx="1"/>
+          </svg>
+        </button>
+        <button onclick="openSheet('usage-sheet')" class="h-9 px-2.5 rounded-sm bg-elevated border border-hairline flex items-center gap-1.5 font-mono text-[11px] text-muted hover:text-white hover:bg-hover transition-colors">
+          <span>5h</span><span class="text-green-accent font-medium">57%</span>
+          <span class="opacity-40">·</span>
+          <span>7d</span><span class="text-amber-accent font-medium">30%</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- =========================================================
+         MAIN SCROLLABLE CONTENT AREA
+    ========================================================== -->
+    <main class="flex-1 overflow-y-auto relative">
+
+      <!-- VIEW 1: INBOX (NEEDS YOU) -->
+      <section id="view-inbox" class="view-section p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="inline-flex bg-surface border border-hairline rounded-sm p-0.5">
+            <button id="scope-all" onclick="setInboxScope('all')" class="px-2.5 py-1 text-[12px] font-medium rounded-xs bg-elevated text-white">All</button>
+            <button id="scope-shop" onclick="setInboxScope('shop')" class="px-2.5 py-1 text-[12px] font-medium rounded-xs text-muted hover:text-white">shop</button>
+          </div>
+          <span class="text-[11px] font-mono text-amber-accent font-semibold">3 waiting</span>
+        </div>
+
+        <button onclick="openSheet('review-sheet')" data-project="shop" class="inbox-card tap-target w-full text-left p-2.5 rounded-md bg-elevated border border-hairline border-l-[3px] border-l-amber-accent hover:bg-hover transition-colors">
+          <div class="flex items-center justify-between gap-2 mb-0.5">
+            <span class="text-[10px] font-mono uppercase tracking-wider text-amber-accent font-semibold">Review · shop</span>
+            <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">#4</span>
+          </div>
+          <div class="text-[13px] font-semibold text-white">Store orders in the database</div>
+          <div class="text-[11px] text-muted mt-0.5">4 files changed · checks passed</div>
+        </button>
+
+        <button onclick="openSheet('question-sheet')" data-project="shop" class="inbox-card tap-target w-full text-left p-2.5 rounded-md bg-elevated border border-hairline border-l-[3px] border-l-cyan-accent hover:bg-hover transition-colors">
+          <div class="flex items-center justify-between gap-2 mb-0.5">
+            <span class="text-[10px] font-mono uppercase tracking-wider text-cyan-accent font-semibold">Question · shop</span>
+            <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">#11</span>
+          </div>
+          <div class="text-[13px] font-semibold text-white">Log in with a password</div>
+          <div class="text-[11px] text-muted mt-0.5">May I add argon2 dependency?</div>
+        </button>
+
+        <button onclick="openSheet('review-sheet')" data-project="svall" class="inbox-card tap-target w-full text-left p-2.5 rounded-md bg-elevated border border-hairline border-l-[3px] border-l-amber-accent hover:bg-hover transition-colors">
+          <div class="flex items-center justify-between gap-2 mb-0.5">
+            <span class="text-[10px] font-mono uppercase tracking-wider text-amber-accent font-semibold">Approach · svall</span>
+            <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">#256</span>
+          </div>
+          <div class="text-[13px] font-semibold text-white">Write envelopes, LFO and smoothing units</div>
+          <div class="text-[11px] text-muted mt-0.5">3 open questions in approach</div>
+        </button>
+      </section>
+
+      <!-- VIEW 2: PLAN (List / Board / Graph) -->
+      <section id="view-plan" class="view-section hidden">
+        <!-- Segmented Switch: List / Board / Graph -->
+        <div class="sticky top-0 z-10 bg-base/95 backdrop-blur-sm border-b border-hairline px-3 py-2">
+          <div class="grid grid-cols-3 bg-surface border border-hairline rounded-sm p-0.5">
+            <button id="plan-btn-list" onclick="switchPlanMode('list')" class="h-8 text-[12px] font-semibold rounded-xs bg-elevated text-white border border-hairline/70 flex items-center justify-center gap-1.5">
+              <span>List</span>
+            </button>
+            <button id="plan-btn-board" onclick="switchPlanMode('board')" class="h-8 text-[12px] font-medium rounded-xs text-muted hover:text-white flex items-center justify-center gap-1.5">
+              <span>Board</span>
+            </button>
+            <button id="plan-btn-graph" onclick="switchPlanMode('graph')" class="h-8 text-[12px] font-medium rounded-xs text-muted hover:text-white flex items-center justify-center gap-1.5">
+              <span>Graph</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- PLAN: LIST -->
+        <div id="plan-mode-list" class="p-3 space-y-3">
+          <!-- Milestone Card: Checkout -->
+          <div class="bg-surface border border-hairline rounded-md overflow-hidden">
+            <!-- Milestone Header -->
+            <div class="px-3 py-2 bg-elevated border-b border-hairline flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-[13px] font-semibold text-white">Checkout</span>
+                <span class="text-[11px] font-mono text-muted">4/10 done</span>
+              </div>
+              <div class="w-16 h-1.5 bg-base rounded-xs overflow-hidden">
+                <div class="h-full bg-cyan-accent w-[40%]"></div>
+              </div>
+            </div>
+
+            <!-- Task Rows (Compact visual, 44px+ min tap height) -->
+            <div class="divide-y divide-hairline/70">
+              <!-- Finished collapsed -->
+              <button onclick="showToast('4 finished tasks expanded')" class="tap-target w-full px-3 py-2 flex items-center justify-between hover:bg-hover text-left">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-5 h-5 rounded-xs bg-green-dim text-green-accent flex items-center justify-center text-[11px] font-bold">✓</span>
+                  <span class="text-[12px] font-medium text-green-accent">4 finished tasks</span>
+                </div>
+                <svg class="w-3.5 h-3.5 text-muted" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              </button>
+
+              <!-- Task 4: Needs Review -->
+              <button onclick="openSheet('review-sheet')" class="tap-target w-full px-3 py-2.5 flex items-center gap-2.5 bg-amber-dim/40 hover:bg-amber-dim transition-colors text-left">
+                <span class="w-5 h-5 rounded-xs bg-amber-accent text-base flex items-center justify-center shrink-0">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                </span>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">4</span>
+                    <span class="text-[13px] font-semibold text-white truncate">Store orders in the database</span>
+                  </div>
+                  <div class="text-[11px] text-amber-accent font-medium">Needs your review · Tap to open</div>
+                </div>
+                <svg class="w-4 h-4 text-amber-accent shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              </button>
+
+              <!-- Task 6: Working -->
+              <button onclick="openSheet('task-sheet')" class="tap-target w-full px-3 py-2.5 flex items-center gap-2.5 hover:bg-hover transition-colors text-left">
+                <span class="w-5 h-5 rounded-xs bg-cyan-dim text-cyan-accent flex items-center justify-center shrink-0">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                </span>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">505</span>
+                    <span class="text-[13px] font-medium text-white truncate">Emit Strings as WebAssembly</span>
+                  </div>
+                  <div class="flex items-center gap-2 mt-0.5">
+                    <span class="text-[10px] font-mono font-semibold text-cyan-accent">fixing check</span>
+                    <span class="text-[11px] text-muted truncate">Playground · Try generated Wasm</span>
+                  </div>
+                </div>
+              </button>
+
+              <!-- Task 7: Waiting -->
+              <div class="tap-target w-full px-3 py-2 flex items-center gap-2.5 text-left opacity-80">
+                <span class="w-5 h-5 rounded-xs bg-elevated border border-hairline text-muted flex items-center justify-center text-[10px] font-mono shrink-0">↳</span>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">7</span>
+                    <span class="text-[13px] font-medium text-white/90 truncate">Refund an order</span>
+                  </div>
+                  <div class="text-[11px] font-mono text-muted">after #4, #6</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PLAN: BOARD (Compact horizontal column pills + task cards) -->
+        <div id="plan-mode-board" class="hidden">
+          <div class="flex items-center border-b border-hairline bg-surface px-2 overflow-x-auto">
+            <button onclick="showToast('On hold (52)')" class="shrink-0 px-3 py-2.5 text-[11px] font-medium text-muted border-b-2 border-transparent">
+              <div class="font-mono text-[12px] text-white/80">52</div>On hold
+            </button>
+            <button onclick="showToast('Next (7)')" class="shrink-0 px-3 py-2.5 text-[11px] font-medium text-muted border-b-2 border-transparent">
+              <div class="font-mono text-[12px] text-white/80">7</div>Next
+            </button>
+            <button class="shrink-0 px-3 py-2.5 text-[11px] font-semibold text-cyan-accent border-b-2 border-cyan-accent">
+              <div class="font-mono text-[12px]">3</div>Working
+            </button>
+            <button onclick="switchTab('inbox')" class="shrink-0 px-3 py-2.5 text-[11px] font-medium text-amber-accent border-b-2 border-transparent">
+              <div class="font-mono text-[12px]">1</div>Needs you
+            </button>
+            <button onclick="showToast('Done (122)')" class="shrink-0 px-3 py-2.5 text-[11px] font-medium text-green-accent border-b-2 border-transparent">
+              <div class="font-mono text-[12px]">122</div>Done
+            </button>
+          </div>
+          <div class="p-3 space-y-2">
+            <button onclick="openSheet('task-sheet')" class="w-full text-left p-2.5 rounded-md bg-elevated border border-hairline hover:border-cyan-accent/60 transition-colors">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">505</span>
+                <span class="text-[13px] font-semibold text-white truncate">Emit Strings as WebAssembly</span>
+              </div>
+              <div class="text-[11px] text-muted truncate">Playground · Try generated WebAssembly</div>
+              <div class="mt-1.5 text-[11px] font-mono text-cyan-accent">fixing a failed check</div>
+            </button>
+            <button onclick="openSheet('task-sheet')" class="w-full text-left p-2.5 rounded-md bg-elevated border border-hairline hover:border-cyan-accent/60 transition-colors">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">497</span>
+                <span class="text-[13px] font-semibold text-white truncate">Mute and bypass nodes during playback</span>
+              </div>
+              <div class="text-[11px] text-muted truncate">M4 · Route controls and observe the processor</div>
+              <div class="mt-1.5 text-[11px] font-mono text-cyan-accent">resolving conflicts: 5/6 Measure times</div>
+            </button>
+            <button onclick="openSheet('task-sheet')" class="w-full text-left p-2.5 rounded-md bg-elevated border border-hairline hover:border-cyan-accent/60 transition-colors">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-1 py-0 rounded-xs bg-base border border-hairline font-mono text-[10px] text-muted">520</span>
+                <span class="text-[13px] font-semibold text-white truncate">Find out why min, max, clamp and floor are slow</span>
+              </div>
+              <div class="text-[11px] text-muted truncate">M8 · Optimize and qualify v0.1</div>
+              <div class="mt-1.5 text-[11px] font-mono text-cyan-accent">2/4 Write versions without branches</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- PLAN: GRAPH (Sharp compact dependency nodes) -->
+        <div id="plan-mode-graph" class="hidden p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-mono text-muted">Dependencies · Zoom 100%</span>
+            <button onclick="showToast('Showing 111 finished nodes')" class="px-2.5 py-1 rounded-xs bg-surface border border-hairline text-[11px] font-medium text-white hover:bg-hover">Show 111 finished</button>
+          </div>
+          <div class="relative bg-surface border border-hairline rounded-md p-3 overflow-x-auto">
+            <div class="grid grid-cols-2 gap-4 min-w-[330px]">
+              <div class="space-y-2">
+                <button onclick="openSheet('review-sheet')" class="w-full text-left rounded-xs bg-elevated border border-hairline flex overflow-hidden hover:border-amber-accent/70">
+                  <div class="w-1 bg-amber-accent shrink-0"></div>
+                  <div class="p-2 min-w-0">
+                    <div class="font-mono text-[10px] text-muted">256</div>
+                    <div class="text-[11px] font-semibold text-white leading-tight">Write envelopes, LFO &amp; smoothing</div>
+                  </div>
+                </button>
+                <button onclick="openSheet('task-sheet')" class="w-full text-left rounded-xs bg-elevated border border-hairline flex overflow-hidden hover:border-cyan-accent/70">
+                  <div class="w-1 bg-cyan-accent shrink-0"></div>
+                  <div class="p-2 min-w-0">
+                    <div class="font-mono text-[10px] text-muted">505</div>
+                    <div class="text-[11px] font-semibold text-white leading-tight">Emit Strings as WebAssembly</div>
+                  </div>
+                </button>
+                <button onclick="openSheet('task-sheet')" class="w-full text-left rounded-xs bg-elevated border border-hairline flex overflow-hidden hover:border-cyan-accent/70">
+                  <div class="w-1 bg-cyan-accent shrink-0"></div>
+                  <div class="p-2 min-w-0">
+                    <div class="font-mono text-[10px] text-muted">497</div>
+                    <div class="text-[11px] font-semibold text-white leading-tight">Mute and bypass nodes</div>
+                  </div>
+                </button>
+              </div>
+              <div class="space-y-2 pt-4">
+                <div class="w-full text-left rounded-xs bg-base border border-hairline flex overflow-hidden opacity-85">
+                  <div class="w-1 bg-hairline shrink-0"></div>
+                  <div class="p-2 min-w-0">
+                    <div class="font-mono text-[10px] text-muted">266 · after 256</div>
+                    <div class="text-[11px] font-medium text-white leading-tight">Play layered zones on one voice</div>
+                  </div>
+                </div>
+                <div class="w-full text-left rounded-xs bg-base border border-hairline flex overflow-hidden opacity-85">
+                  <div class="w-1 bg-hairline shrink-0"></div>
+                  <div class="p-2 min-w-0">
+                    <div class="font-mono text-[10px] text-muted">506 · after 505</div>
+                    <div class="text-[11px] font-medium text-white leading-tight">Play generated Wasm behind UI</div>
+                  </div>
+                </div>
+                <div class="w-full text-left rounded-xs bg-base border border-hairline flex overflow-hidden opacity-85">
+                  <div class="w-1 bg-hairline shrink-0"></div>
+                  <div class="p-2 min-w-0">
+                    <div class="font-mono text-[10px] text-muted">499 · after 497</div>
+                    <div class="text-[11px] font-medium text-white leading-tight">Add solo, mute and bypass to graph</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: CHAT (formerly Planner) -->
+      <section id="view-chat" class="view-section hidden flex flex-col min-h-full">
+        <div class="p-3 space-y-2.5 flex-1">
+          <!-- System inline log -->
+          <div class="flex items-start justify-between gap-2 text-[11px] text-muted px-1">
+            <span><span class="text-green-accent font-bold">✓</span> Task 475 (Allow wider balance tolerance) is merged.</span>
+            <span class="font-mono shrink-0">02:54</span>
+          </div>
+
+          <!-- User message -->
+          <div class="ml-8 p-2.5 rounded-md bg-elevated border border-hairline text-[13px] text-white">
+            <div class="flex items-center justify-between text-[10px] font-mono text-muted mb-1">
+              <span class="text-white font-semibold">You</span><span>02:49</span>
+            </div>
+            I think I'll wait for those tasks and ask Codex to implement something with them.
+          </div>
+
+          <!-- Agent response -->
+          <div class="mr-3 p-2.5 rounded-md bg-surface border border-hairline text-[13px] text-white/95 space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] font-mono text-muted">
+              <span class="text-cyan-accent font-semibold">Planner</span><span>02:49</span>
+            </div>
+            <p class="leading-snug">Good idea, I've withdrawn the question and won't plan a demo.</p>
+            <p class="text-[12px] text-muted leading-snug"><strong class="text-white">Wait for oscillators (#255) and filters (#257)</strong> if Codex should build something like the acid bass.</p>
+            <div class="flex flex-wrap gap-1 pt-0.5 font-mono text-[10px]">
+              <span class="px-1.5 py-0.5 rounded-xs bg-elevated border border-hairline text-white">AUTHORING.md</span>
+              <span class="px-1.5 py-0.5 rounded-xs bg-elevated border border-hairline text-white">web/page.js</span>
+              <span class="px-1.5 py-0.5 rounded-xs bg-elevated border border-hairline text-white">check.mjs</span>
+            </div>
+          </div>
+        </div>
+        <!-- Compact Composer -->
+        <div class="sticky bottom-0 p-2.5 bg-base/95 border-t border-hairline flex items-center gap-2">
+          <input type="text" placeholder="Write to planner or @architect..." class="flex-1 h-[40px] px-3 rounded-sm bg-surface border border-hairline text-[13px] text-white placeholder-muted focus:outline-none focus:border-cyan-accent" />
+          <button onclick="showToast('Message sent')" class="h-[40px] px-3.5 rounded-sm bg-cyan-accent text-base font-semibold text-[12px]">Send</button>
+        </div>
+      </section>
+
+      <!-- VIEW 4: IDEAS -->
+      <section id="view-ideas" class="view-section hidden p-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-mono uppercase tracking-wider text-muted font-semibold">Ideas</span>
+          <button onclick="showToast('New idea composer')" class="px-2.5 py-1 rounded-xs bg-elevated border border-hairline text-[11px] font-medium text-white">+ New idea</button>
+        </div>
+        <button onclick="showToast('Opening Idea: Typed event system')" class="w-full text-left p-2.5 rounded-md bg-elevated border border-hairline hover:border-cyan-accent/60 transition-colors">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[13px] font-semibold text-white truncate">Design Svall's typed event system</span>
+            <span class="px-1.5 py-0.5 rounded-xs bg-green-dim text-green-accent font-mono text-[10px] font-semibold shrink-0">In plan</span>
+          </div>
+          <div class="flex items-center gap-1.5 font-mono text-[10px]">
+            <span class="px-1.5 py-0.5 rounded-xs bg-surface border border-hairline text-muted">Decisions 17</span>
+            <span class="px-1.5 py-0.5 rounded-xs bg-surface border border-hairline text-cyan-accent">In the plan 3</span>
+          </div>
+        </button>
+      </section>
+
+      <!-- VIEW 5: FILES (Tree / Columns) -->
+      <section id="view-files" class="view-section hidden p-3 space-y-2.5">
+        <div class="flex items-center gap-2">
+          <div class="inline-flex bg-surface border border-hairline rounded-sm p-0.5 shrink-0">
+            <button class="px-2 py-1 text-[11px] font-medium rounded-xs bg-elevated text-white">Tree</button>
+            <button onclick="showToast('Columns view')" class="px-2 py-1 text-[11px] font-medium rounded-xs text-muted hover:text-white">Cols</button>
+          </div>
+          <input type="text" placeholder="Find files..." class="flex-1 h-[34px] px-2.5 rounded-sm bg-surface border border-hairline text-[12px] text-white placeholder-muted focus:outline-none focus:border-cyan-accent" />
+        </div>
+        <div class="bg-surface border border-hairline rounded-md divide-y divide-hairline/60 font-mono text-[12px]">
+          <div class="px-2.5 py-2 text-muted flex items-center gap-2"><span>▸</span><span>abi</span></div>
+          <div class="px-2.5 py-2 text-white flex items-center gap-2"><span>▾</span><span>crates/svall-cli/src</span></div>
+          <button onclick="showToast('Opened main.rs · Ask in Chat')" class="tap-target w-full px-6 py-1.5 text-left text-white/90 hover:bg-hover flex items-center gap-2"><span>📄</span><span>main.rs</span></button>
+          <button onclick="showToast('Opened measure.rs · Ask in Chat')" class="tap-target w-full px-6 py-1.5 text-left text-white/90 hover:bg-hover flex items-center gap-2"><span>📄</span><span>measure.rs</span></button>
+          <button onclick="showToast('Opened render.rs · Ask in Chat')" class="tap-target w-full px-6 py-1.5 text-left text-white/90 hover:bg-hover flex items-center gap-2"><span>📄</span><span>render.rs</span></button>
+          <button onclick="showToast('Opened signal.rs · Ask in Chat')" class="tap-target w-full px-6 py-1.5 text-left text-white/90 hover:bg-hover flex items-center gap-2"><span>📄</span><span>signal.rs</span></button>
+        </div>
+      </section>
+    </main>
+
+    <!-- =========================================================
+         BOTTOM TAB BAR (56px, Flat 5-Tab Navigation)
+    ========================================================== -->
+    <nav class="h-[56px] shrink-0 bg-surface border-t border-hairline grid grid-cols-5 z-20">
+      <button id="tab-inbox" onclick="switchTab('inbox')" class="nav-tab relative flex flex-col items-center justify-center gap-0.5 text-white">
+        <span class="tab-indicator absolute top-0 left-2 right-2 h-[2px] bg-amber-accent"></span>
+        <div class="relative">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>
+          <span class="absolute -top-1 -right-2 px-1 rounded-xs bg-amber-accent text-base font-mono text-[9px] font-bold leading-tight">3</span>
+        </div>
+        <span class="text-[10px] font-medium">Inbox</span>
+      </button>
+
+      <button id="tab-plan" onclick="switchTab('plan')" class="nav-tab relative flex flex-col items-center justify-center gap-0.5 text-muted hover:text-white">
+        <span class="tab-indicator hidden absolute top-0 left-2 right-2 h-[2px] bg-cyan-accent"></span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+        <span class="text-[10px] font-medium">Plan</span>
+      </button>
+
+      <button id="tab-chat" onclick="switchTab('chat')" class="nav-tab relative flex flex-col items-center justify-center gap-0.5 text-muted hover:text-white">
+        <span class="tab-indicator hidden absolute top-0 left-2 right-2 h-[2px] bg-cyan-accent"></span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+        <span class="text-[10px] font-medium">Chat</span>
+      </button>
+
+      <button id="tab-ideas" onclick="switchTab('ideas')" class="nav-tab relative flex flex-col items-center justify-center gap-0.5 text-muted hover:text-white">
+        <span class="tab-indicator hidden absolute top-0 left-2 right-2 h-[2px] bg-cyan-accent"></span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+        <span class="text-[10px] font-medium">Ideas</span>
+      </button>
+
+      <button id="tab-files" onclick="switchTab('files')" class="nav-tab relative flex flex-col items-center justify-center gap-0.5 text-muted hover:text-white">
+        <span class="tab-indicator hidden absolute top-0 left-2 right-2 h-[2px] bg-cyan-accent"></span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+        <span class="text-[10px] font-medium">Files</span>
+      </button>
+    </nav>
+
+    <!-- =========================================================
+         SHEET 1: PROJECTS SWITCHER
+    ========================================================== -->
+    <div id="projects-sheet" class="sheet-hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('projects-sheet')" class="sheet-backdrop absolute inset-0 bg-black/70 backdrop-blur-[2px]"></div>
+      <div class="sheet-panel relative bg-base border-t border-hairline rounded-t-sheet max-h-[75%] flex flex-col">
+        <div class="w-9 h-1 bg-hairline rounded-xs mx-auto mt-2 shrink-0"></div>
+        <div class="px-3.5 py-2.5 border-b border-hairline flex items-center justify-between shrink-0">
+          <span class="text-[15px] font-semibold text-white">Projects</span>
+          <button onclick="closeSheet('projects-sheet')" class="w-9 h-9 rounded-sm bg-elevated border border-hairline flex items-center justify-center text-muted hover:text-white">✕</button>
+        </div>
+        <div class="p-3 space-y-2 overflow-y-auto">
+          <button onclick="selectProject('shop', '3/4 workers')" class="tap-target w-full text-left p-2.5 rounded-md bg-elevated border border-cyan-accent/60 hover:bg-hover">
+            <div class="flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-white">shop</span>
+              <span class="text-[11px] font-mono text-amber-accent">2 needs you</span>
+            </div>
+            <div class="text-[11px] font-mono text-green-accent mt-0.5">active, 3 of 4 workers</div>
+            <div class="text-[10px] font-mono text-muted truncate mt-0.5">/Users/andreas/Projects/shop</div>
+          </button>
+          <button onclick="selectProject('svall', '3/3 workers')" class="tap-target w-full text-left p-2.5 rounded-md bg-surface border border-hairline hover:bg-hover">
+            <div class="flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-white">svall</span>
+              <span class="text-[11px] font-mono text-amber-accent">1 needs you</span>
+            </div>
+            <div class="text-[11px] font-mono text-green-accent mt-0.5">active, 3 of 3 workers</div>
+            <div class="text-[10px] font-mono text-muted truncate mt-0.5">/Users/andreas/Projects/svall</div>
+          </button>
+          <button onclick="selectProject('choreographer', '1/3 workers')" class="tap-target w-full text-left p-2.5 rounded-md bg-surface border border-hairline hover:bg-hover">
+            <div class="flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-white">choreographer</span>
+              <span class="text-[11px] font-mono text-muted">0</span>
+            </div>
+            <div class="text-[11px] font-mono text-green-accent mt-0.5">active, 1 of 3 workers</div>
+            <div class="text-[10px] font-mono text-muted truncate mt-0.5">/Users/andreas/Projects/choreographer</div>
+          </button>
+          <button onclick="selectProject('sqlited', 'idle')" class="tap-target w-full text-left p-2.5 rounded-md bg-surface border border-hairline hover:bg-hover">
+            <div class="flex items-center justify-between">
+              <span class="text-[13px] font-semibold text-white">sqlited</span>
+              <span class="text-[11px] font-mono text-muted">0</span>
+            </div>
+            <div class="text-[11px] font-mono text-muted mt-0.5">idle, 0 of 3 workers</div>
+            <div class="text-[10px] font-mono text-muted truncate mt-0.5">/Users/andreas/Projects/sqlited</div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         SHEET 2: REVIEW SHEET
+    ========================================================== -->
+    <div id="review-sheet" class="sheet-hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('review-sheet')" class="sheet-backdrop absolute inset-0 bg-black/70 backdrop-blur-[2px]"></div>
+      <div class="sheet-panel relative bg-base border-t border-hairline rounded-t-sheet h-[88%] flex flex-col">
+        <div class="w-9 h-1 bg-hairline rounded-xs mx-auto mt-2 shrink-0"></div>
+        <div class="px-3.5 py-2.5 border-b border-hairline flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="px-1.5 py-0.5 rounded-xs bg-amber-dim text-amber-accent font-mono text-[10px] font-semibold">#4</span>
+            <span class="text-[14px] font-semibold text-white truncate">Store orders in the database</span>
+          </div>
+          <button onclick="closeSheet('review-sheet')" class="w-9 h-9 rounded-sm bg-elevated border border-hairline flex items-center justify-center text-muted hover:text-white shrink-0">✕</button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-3.5 space-y-3 text-[13px]">
+          <p class="text-white/90 leading-snug">Orders are stored in <strong>SQLite</strong> and survive a restart. Backups copy the database file.</p>
+          <div class="px-2.5 py-1.5 rounded-sm bg-green-dim border border-green-accent/30 font-mono text-[11px] text-green-accent">✓ passed: ./check</div>
+          <div class="border border-hairline rounded-sm overflow-hidden font-mono text-[11px]">
+            <div class="px-2.5 py-1.5 bg-elevated border-b border-hairline flex justify-between text-white">
+              <span>scripts/backup</span>
+              <span><span class="text-green-accent">+5</span> <span class="text-red-accent">-3</span></span>
+            </div>
+            <div class="diff-del px-2.5 py-0.5">- cp orders.txt "backup/orders.txt"</div>
+            <div class="diff-add px-2.5 py-0.5">+ target="backup/$(date +%F).db"</div>
+            <div class="diff-add px-2.5 py-0.5">+ sqlite3 data/shop.db ".backup '$target'"</div>
+          </div>
+        </div>
+        <div class="p-3 border-t border-hairline bg-surface grid grid-cols-3 gap-2 shrink-0">
+          <button onclick="closeSheet('review-sheet'); showToast('Review rejected')" class="h-[44px] rounded-sm bg-red-accent text-base font-semibold text-[12px]">Reject</button>
+          <button onclick="closeSheet('review-sheet'); showToast('Changes requested')" class="h-[44px] rounded-sm bg-elevated border border-hairline text-white font-semibold text-[12px]">Changes</button>
+          <button onclick="closeSheet('review-sheet'); showToast('Review approved')" class="h-[44px] rounded-sm bg-green-accent text-base font-semibold text-[12px]">Approve</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         SHEET 3: QUESTION SHEET
+    ========================================================== -->
+    <div id="question-sheet" class="sheet-hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('question-sheet')" class="sheet-backdrop absolute inset-0 bg-black/70 backdrop-blur-[2px]"></div>
+      <div class="sheet-panel relative bg-base border-t border-hairline rounded-t-sheet h-[84%] flex flex-col">
+        <div class="w-9 h-1 bg-hairline rounded-xs mx-auto mt-2 shrink-0"></div>
+        <div class="px-3.5 py-2.5 border-b border-hairline flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="px-1.5 py-0.5 rounded-xs bg-cyan-dim text-cyan-accent font-mono text-[10px] font-semibold">#11</span>
+            <span class="text-[14px] font-semibold text-white truncate">Log in with a password</span>
+          </div>
+          <button onclick="closeSheet('question-sheet')" class="w-9 h-9 rounded-sm bg-elevated border border-hairline flex items-center justify-center text-muted hover:text-white shrink-0">✕</button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+          <p class="text-[13px] text-white/90">May I add <code class="px-1 py-0.5 rounded-xs bg-elevated font-mono text-[11px]">argon2</code> for password hashing?</p>
+
+          <button id="opt-1" onclick="selectOption(1)" class="q-option w-full text-left p-2.5 rounded-md bg-elevated border border-cyan-accent flex gap-2.5">
+            <span class="opt-dot mt-1 w-4 h-4 rounded-full border-2 border-cyan-accent flex items-center justify-center shrink-0"><span class="w-2 h-2 rounded-full bg-cyan-accent"></span></span>
+            <div>
+              <div class="text-[13px] font-semibold text-white">Take argon2</div>
+              <div class="text-[11px] text-green-accent font-medium mt-0.5">★ Worker recommends</div>
+              <div class="text-[11px] text-muted mt-0.5">Resists GPU attacks. Adds one dependency to maintain.</div>
+            </div>
+          </button>
+
+          <button id="opt-2" onclick="selectOption(2)" class="q-option w-full text-left p-2.5 rounded-md bg-surface border border-hairline flex gap-2.5">
+            <span class="opt-dot mt-1 w-4 h-4 rounded-full border-2 border-muted flex items-center justify-center shrink-0"></span>
+            <div>
+              <div class="text-[13px] font-semibold text-white">Stay with bcrypt</div>
+              <div class="text-[11px] text-green-accent font-medium mt-0.5">★ Planner recommends</div>
+              <div class="text-[11px] text-muted mt-0.5">Nothing new to maintain. Already installed.</div>
+            </div>
+          </button>
+
+          <input type="text" placeholder="Write my own answer..." class="w-full h-[44px] px-3 rounded-sm bg-surface border border-hairline text-[13px] text-white placeholder-muted focus:outline-none focus:border-cyan-accent" />
+        </div>
+        <div class="p-3 border-t border-hairline bg-surface shrink-0">
+          <button onclick="closeSheet('question-sheet'); showToast('Answer sent')" class="w-full h-[44px] rounded-sm bg-cyan-accent text-base font-semibold text-[13px]">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         SHEET 4: TASK SHEET (Overview / Work / Instructions)
+    ========================================================== -->
+    <div id="task-sheet" class="sheet-hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('task-sheet')" class="sheet-backdrop absolute inset-0 bg-black/70 backdrop-blur-[2px]"></div>
+      <div class="sheet-panel relative bg-base border-t border-hairline rounded-t-sheet h-[88%] flex flex-col">
+        <div class="w-9 h-1 bg-hairline rounded-xs mx-auto mt-2 shrink-0"></div>
+        <div class="px-3.5 py-2.5 border-b border-hairline flex items-center justify-between shrink-0">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded-xs bg-cyan-dim text-cyan-accent font-mono text-[10px] font-semibold">505</span>
+              <span class="text-[14px] font-semibold text-white truncate">Emit Strings as WebAssembly</span>
+            </div>
+            <div class="text-[11px] font-mono text-cyan-accent mt-0.5">fixing a failed check</div>
+          </div>
+          <button onclick="closeSheet('task-sheet')" class="w-9 h-9 rounded-sm bg-elevated border border-hairline flex items-center justify-center text-muted hover:text-white shrink-0">✕</button>
+        </div>
+        <div class="grid grid-cols-3 border-b border-hairline bg-surface shrink-0 text-[12px]">
+          <button class="py-2 text-muted font-medium">Overview</button>
+          <button class="py-2 text-white font-semibold border-b-2 border-cyan-accent">Work</button>
+          <button class="py-2 text-muted font-medium">Instructions</button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-3 space-y-2 font-mono text-[11px]">
+          <div class="p-2 rounded-xs bg-surface border border-hairline flex items-center justify-between gap-2">
+            <span class="text-green-accent truncate">● Runs CARGO_INCREMENTAL=0</span>
+            <span class="text-muted shrink-0">ok: 48</span>
+          </div>
+          <div class="p-2 rounded-xs bg-surface border border-hairline flex items-center justify-between gap-2">
+            <span class="text-green-accent truncate">● Runs timeout 550 cargo test</span>
+            <span class="text-muted shrink-0">ok: 6</span>
+          </div>
+          <div class="p-2 rounded-xs bg-elevated border border-cyan-accent/40 text-cyan-accent">
+            ● Running cargo clippy --workspace --all-targets
+          </div>
+          <p class="font-sans text-[12px] text-muted px-1 pt-1">The failure reproduces here. Next I'll build the same source without the incremental cache.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         SHEET 5: USAGE SHEET (Limits & Breakdown)
+    ========================================================== -->
+    <div id="usage-sheet" class="sheet-hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('usage-sheet')" class="sheet-backdrop absolute inset-0 bg-black/70 backdrop-blur-[2px]"></div>
+      <div class="sheet-panel relative bg-base border-t border-hairline rounded-t-sheet h-[78%] flex flex-col">
+        <div class="w-9 h-1 bg-hairline rounded-xs mx-auto mt-2 shrink-0"></div>
+        <div class="px-3.5 py-2.5 border-b border-hairline flex items-center justify-between shrink-0">
+          <span class="text-[15px] font-semibold text-white">Usage</span>
+          <button onclick="closeSheet('usage-sheet')" class="w-9 h-9 rounded-sm bg-elevated border border-hairline flex items-center justify-center text-muted hover:text-white">✕</button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+          <div class="space-y-2.5">
+            <div>
+              <div class="flex justify-between text-[12px] mb-1"><span class="text-white font-medium">5-hour limit</span><span class="font-mono text-green-accent">57% left</span></div>
+              <div class="h-2 bg-surface border border-hairline rounded-xs overflow-hidden"><div class="h-full bg-green-accent w-[57%]"></div></div>
+              <div class="text-[10px] font-mono text-muted mt-0.5">Resets at 18:20</div>
+            </div>
+            <div>
+              <div class="flex justify-between text-[12px] mb-1"><span class="text-white font-medium">7-day limit</span><span class="font-mono text-amber-accent">30% left</span></div>
+              <div class="h-2 bg-surface border border-hairline rounded-xs overflow-hidden"><div class="h-full bg-amber-accent w-[30%]"></div></div>
+              <div class="text-[10px] font-mono text-muted mt-0.5">Resets Mon 4 Jan at 17:00</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            <div class="p-2 rounded-sm bg-surface border border-hairline">
+              <div class="text-[10px] text-muted">New context</div>
+              <div class="font-mono text-[14px] font-semibold text-white">≥33M</div>
+            </div>
+            <div class="p-2 rounded-sm bg-surface border border-hairline">
+              <div class="text-[10px] text-muted">Output</div>
+              <div class="font-mono text-[14px] font-semibold text-white">≥7.3M</div>
+            </div>
+            <div class="p-2 rounded-sm bg-surface border border-hairline">
+              <div class="text-[10px] text-muted">Runs</div>
+              <div class="font-mono text-[14px] font-semibold text-white">503</div>
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] font-semibold text-muted uppercase tracking-wider mb-1.5">By kind</div>
+            <div class="h-2.5 rounded-xs overflow-hidden flex border border-hairline">
+              <div class="bg-cyan-accent w-[84%]" title="Work 84%"></div>
+              <div class="bg-red-accent w-[2%]" title="Conflicts 2%"></div>
+              <div class="bg-amber-accent w-[14%]" title="Planning & Reviews"></div>
+            </div>
+            <div class="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[11px] font-mono text-muted">
+              <span><span class="text-cyan-accent">●</span> Work 84%</span>
+              <span><span class="text-red-accent">●</span> Conflicts 2%</span>
+              <span><span class="text-amber-accent">●</span> Planning 13%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOAST FEEDBACK (Replaces alert()) -->
+    <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-[72px] left-1/2 -translate-x-1/2 z-[60] px-3 py-2 rounded-sm bg-elevated border border-hairline shadow-lg text-[12px] font-medium text-white whitespace-nowrap">
+      Action completed
+    </div>
+  </div>
+
+  <script>
+    let isPaused = false;
+    let toastTimer = null;
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+      document.getElementById('view-' + tabName).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.classList.remove('text-white');
+        btn.classList.add('text-muted');
+        btn.querySelector('.tab-indicator').classList.add('hidden');
+      });
+
+      const activeBtn = document.getElementById('tab-' + tabName);
+      activeBtn.classList.remove('text-muted');
+      activeBtn.classList.add('text-white');
+      activeBtn.querySelector('.tab-indicator').classList.remove('hidden');
+    }
+
+    function openSheet(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('sheet-hidden');
+    }
+
+    function closeSheet(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('sheet-hidden');
+    }
+
+    function closeSheet(id) {
+      document.getElementById(id).classList.add('sheet-hidden');
+    }
+
+    function selectProject(name, state) {
+      document.getElementById('current-project-name').textContent = name;
+      document.getElementById('current-project-state').textContent = state;
+      closeSheet('projects-sheet');
+      showToast('Switched to ' + name);
+    }
+
+    function setInboxScope(scope) {
+      const allBtn = document.getElementById('scope-all');
+      const shopBtn = document.getElementById('scope-shop');
+      if (scope === 'all') {
+        allBtn.className = 'px-2.5 py-1 text-[12px] font-medium rounded-xs bg-elevated text-white';
+        shopBtn.className = 'px-2.5 py-1 text-[12px] font-medium rounded-xs text-muted hover:text-white';
+      } else {
+        shopBtn.className = 'px-2.5 py-1 text-[12px] font-medium rounded-xs bg-elevated text-white';
+        allBtn.className = 'px-2.5 py-1 text-[12px] font-medium rounded-xs text-muted hover:text-white';
+      }
+      document.querySelectorAll('.inbox-card').forEach(card => {
+        if (scope === 'all' || card.dataset.project === 'shop') {
+          card.classList.remove('hidden');
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+    }
+
+    function selectOption(num) {
+      document.querySelectorAll('.q-option').forEach(opt => {
+        opt.classList.remove('bg-elevated', 'border-cyan-accent');
+        opt.classList.add('bg-surface', 'border-hairline');
+        const dot = opt.querySelector('.opt-dot');
+        dot.classList.remove('border-cyan-accent');
+        dot.classList.add('border-muted');
+        dot.innerHTML = '';
+      });
+      const active = document.getElementById('opt-' + num);
+      active.classList.remove('bg-surface', 'border-hairline');
+      active.classList.add('bg-elevated', 'border-cyan-accent');
+      const dot = active.querySelector('.opt-dot');
+      dot.classList.remove('border-muted');
+      dot.classList.add('border-cyan-accent');
+      dot.innerHTML = '<span class="w-2 h-2 rounded-full bg-cyan-accent"></span>';
+    }
+
+    function togglePause() {
+      isPaused = !isPaused;
+      const icon = document.getElementById('pause-icon');
+      if (isPaused) {
+        icon.innerHTML = '<path d="M8 5v14l11-7z"/>';
+        showToast('Orchestrator paused');
+      } else {
+        icon.innerHTML = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+        showToast('Orchestrator resumed');
+      }
+    }
+
+    function switchPlanMode(mode) {
+      ['list', 'board', 'graph'].forEach(m => {
+        document.getElementById('plan-mode-' + m).classList.toggle('hidden', m !== mode);
+        const btn = document.getElementById('plan-btn-' + m);
+        if (m === mode) {
+          btn.className = 'h-8 text-[12px] font-semibold rounded-xs bg-elevated text-white border border-hairline/70 flex items-center justify-center gap-1.5';
+        } else {
+          btn.className = 'h-8 text-[12px] font-medium rounded-xs text-muted hover:text-white flex items-center justify-center gap-1.5';
+        }
+      });
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0');
+      }, 2000);
+    }
+  </script>
+</body>
+</html>

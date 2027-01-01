@@ -13,8 +13,9 @@
   max-height: 24dvh;
   overflow-y: auto;
   padding: 0.8rem 1rem;
-  border-radius: 14px;
+  border-radius: var(--corner);
   background: var(--raised);
+  border: 1px solid var(--rail);
 }
 
 .unsent h2 {
@@ -32,9 +33,9 @@
   min-height: 44px;
   padding: 0.6rem 0.9rem;
   border-left: 4px solid var(--you);
-  border-radius: 4px 12px 12px 4px;
+  border-radius: 4px var(--corner) var(--corner) 4px;
   background: var(--raised);
-  font: 1rem/1.42 system-ui, sans-serif;
+  font: var(--size-text)/1.42 var(--sans);
   white-space: pre-wrap;
 }
 
@@ -45,7 +46,7 @@
 .place {
   display: block;
   color: var(--you-text);
-  font-size: 0.875rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 

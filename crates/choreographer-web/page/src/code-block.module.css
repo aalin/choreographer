@@ -7,8 +7,9 @@
 .box {
   display: flex;
   align-items: flex-start;
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--raised);
+  border: 1px solid var(--rail);
 }
 
 .code {
@@ -22,7 +23,7 @@
 .code code {
   padding: 0;
   background: none;
-  font-size: 0.875rem;
+  font-size: var(--size-detail);
   line-height: 1.5;
 }
 
@@ -34,7 +35,7 @@
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: 10px;
+  border-radius: var(--corner);
   color: var(--quiet);
   user-select: none;
   -webkit-user-select: none;
@@ -58,7 +59,7 @@
 .problem {
   margin: 0.35rem 0 0;
   color: var(--bad-text);
-  font-size: 0.875rem;
+  font-size: var(--size-detail);
 }
 
 .problem:empty {

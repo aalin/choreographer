@@ -6,10 +6,11 @@
   gap: 0.45rem;
   min-height: 44px;
   margin-top: 0.375rem;
-  border-radius: 13px;
+  border-radius: var(--corner);
   color: var(--agent-text);
   background: var(--raised);
-  font: 700 1.0625rem/1.1 var(--din);
+  font: 600 var(--size-title)/1.1 var(--sans);
+  border: 1px solid var(--rail);
 }
 
 /* The last line of the list of tasks. */
@@ -34,7 +35,7 @@
 }
 
 .entry + .entry {
-  border-top: 1px solid var(--raised);
+  border-top: 1px solid var(--rail);
 }
 
 .list > .entry:first-child {
@@ -43,8 +44,8 @@
 
 .who {
   color: var(--agent-text);
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: var(--size-detail);
+  font-weight: 600;
 }
 
 .who time {
@@ -90,17 +91,18 @@
 
 .text > h2 {
   margin-bottom: 0.1rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .read {
   min-height: 44px;
   margin-top: 0.65rem;
   padding: 0 0.9rem;
-  border-radius: 12px;
-  color: var(--accent);
+  border-radius: var(--corner);
   background: var(--raised);
   font-weight: 600;
+  border: 1px solid var(--rail);
+  color: var(--text);
 }
 
 .read:disabled {
@@ -121,5 +123,5 @@
 
 .short {
   margin-top: 0.65rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }

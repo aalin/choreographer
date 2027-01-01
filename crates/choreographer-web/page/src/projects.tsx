@@ -34,7 +34,7 @@ export function Projects({ isShown, onList, onNotPaired }: Props) {
   }, [last]);
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLElement>(null);
-  useCovered({ page, list: page, title });
+  useCovered({ page, title });
   useKeptScroll(page, "projects");
   const now = status(connection, heard);
   const [kind] = now;

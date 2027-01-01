@@ -1,6 +1,7 @@
 import { type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
+import "./fonts.css";
 import "./base.css";
 import { isPaired } from "./api";
 import { useKeptState } from "./kept";

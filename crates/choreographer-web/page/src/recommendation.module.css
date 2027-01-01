@@ -1,6 +1,6 @@
 .recommendation {
   margin-top: 0.35rem;
   color: var(--good-text);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }

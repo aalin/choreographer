@@ -16,8 +16,8 @@
   position: absolute;
   z-index: 1;
   inset: 6px 6px calc(var(--safe-bottom) + 6px);
-  border: 3px dashed var(--planner-text);
-  border-radius: 20px;
+  border: 2px dashed var(--planner-text);
+  border-radius: var(--corner-large);
   pointer-events: none;
   content: "";
 }
@@ -73,15 +73,14 @@
   margin-top: 1rem;
   padding: 0 1rem;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .day::before,
 .day::after {
   flex: 1;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--raised);
+  height: 1px;
+  background: var(--rail);
   content: "";
 }
 
@@ -91,7 +90,7 @@
   gap: 0.6rem;
   padding: 0.9rem 1rem 0;
   color: var(--planner-text);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 
@@ -107,7 +106,7 @@
 .waits {
   padding: 0.5rem 1rem 0;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .newest {
@@ -116,11 +115,12 @@
   left: 50%;
   min-height: 44px;
   padding: 0 1.1rem;
-  border-radius: 22px;
-  color: var(--on-plate);
-  background: var(--plate);
-  box-shadow: var(--shadow-middle);
-  font: 700 1rem/1.1 var(--din);
+  font: 600 var(--size-text)/1.1 var(--sans);
   white-space: nowrap;
   translate: -50% 0;
+  border: 1px solid var(--rail);
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  border-radius: var(--corner);
 }

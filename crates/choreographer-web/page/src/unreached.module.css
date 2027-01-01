@@ -12,15 +12,16 @@
 }
 
 .page h1 {
-  font-size: 1.875rem;
+  font-size: 1.375rem;
   text-wrap: balance;
 }
 
 .checks {
   margin-top: 0.6rem;
   padding: 1.1rem;
-  border-radius: 22px;
+  border-radius: var(--corner-large);
   background: var(--sheet);
+  border: 1px solid var(--rail);
 }
 
 /* Stops on a line. */
@@ -37,7 +38,7 @@
   z-index: 1;
   width: 16px;
   height: 16px;
-  border: 3px solid var(--edge);
+  border: 2px solid var(--sheet);
   border-radius: 50%;
   background: var(--rest);
   content: "";
@@ -47,8 +48,8 @@
   position: absolute;
   top: 0.8rem;
   bottom: -1.7rem;
-  left: 5px;
-  width: 6px;
+  left: 7px;
+  width: 2px;
   background: var(--rail);
   content: "";
 }

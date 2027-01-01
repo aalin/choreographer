@@ -387,7 +387,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
           })}
         </div>
       </div>
-      <div ref={behind} class={`${bars.raised} ${styles.behind}`} />
+      <div ref={behind} class={`${bars.ground} ${styles.behind}`} />
       <div ref={top} class={styles.top}>
         {!!count && graph && (
           <button
@@ -519,14 +519,14 @@ function follow(view: View, last: Arrangement, next: Arrangement, selected: Task
 }
 
 /** The size of a title in the plan, and of its lines, see `map.module.css`. */
-const TITLE = 1.0625;
+const TITLE = 0.9375;
 const LINE = 1.32;
 /** From this scale on, a box is like a stop in the plan. */
 const READABLE = 0.62;
 /** Nobody can read less, in pixels. */
 const LEAST = 8;
 /** The size of the name of the milestone, as a part of the title's, and of its line. */
-const NAME = 0.7;
+const NAME = 0.8;
 const NAME_LINE = 1.15;
 
 /** Puts the boxes into their places, and chooses what they show. Texts only grow up to `TITLE`. */

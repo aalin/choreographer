@@ -1,9 +1,9 @@
 .box {
   margin: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
   padding: 0.35rem 1.1rem 1rem;
-  border-radius: 22px;
-  background: var(--sheet);
-  box-shadow: var(--shadow-low);
+  border-radius: var(--corner-large);
+  background: var(--card);
+  border: 1px solid var(--rail);
 }
 
 .switch {
@@ -14,7 +14,7 @@
   width: 100%;
   min-height: 48px;
   color: var(--text);
-  font: 700 1.125rem/1.1 var(--din);
+  font: 600 var(--size-title)/1.1 var(--sans);
   text-align: left;
 }
 
@@ -25,18 +25,18 @@
 /* The border keeps it visible, whatever the colors of the theme are. */
 .track {
   flex: none;
-  width: 52px;
-  height: 30px;
-  padding: 3px;
+  width: 44px;
+  height: 24px;
+  padding: 2px;
   border: 2px solid var(--quiet);
-  border-radius: 15px;
+  border-radius: var(--corner);
 }
 
 .knob {
   display: block;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
   background: var(--quiet);
   transition: transform 160ms var(--ease);
 }
@@ -48,7 +48,7 @@
 
 .switch[aria-checked="true"] .knob {
   background: var(--on-go);
-  transform: translateX(22px);
+  transform: translateX(20px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -59,7 +59,7 @@
 
 .text,
 .test p {
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .test {
@@ -72,5 +72,5 @@
 
 .button {
   min-height: 44px;
-  font-size: 1rem;
+  font-size: var(--size-text);
 }

@@ -14,7 +14,7 @@
   grid-auto-flow: column;
 }
 
-/* Its line. The shadow is for what is scrolled below it. */
+/* Its line. */
 .list::before {
   position: absolute;
   inset: auto 0 0;
@@ -25,16 +25,17 @@
 
 /* A large text size must not make a name wider than its part of the screen. */
 .tab {
-  min-height: 46px;
+  min-height: 44px;
   padding: 0.4rem 0;
   color: var(--quiet);
-  font: 700 min(1rem, 4.8vw) / 1.2 var(--din);
+  font: 500 min(var(--size-detail), 4.8vw) / 1.2 var(--sans);
   text-align: center;
   white-space: nowrap;
 }
 
 .tab[aria-selected="true"] {
   color: var(--text);
+  font-weight: 600;
 }
 
 .tab:focus-visible,
@@ -52,14 +53,13 @@
   position: absolute;
   bottom: 0;
   left: 0;
-  height: 4px;
+  height: 2px;
   pointer-events: none;
 }
 
 .marker::before {
   position: absolute;
-  inset: 0 0.75rem;
-  border-radius: 4px 4px 0 0;
+  inset: 0;
   background: var(--accent);
   content: "";
 }

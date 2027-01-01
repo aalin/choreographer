@@ -3,13 +3,12 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import * as bars from "./bar.module.css";
-import { markScrolled } from "./covered";
 import { Disc } from "./disc";
 import { follow } from "./finger";
 import { CrossIcon, type Sign } from "./icons";
 import { useKeptScroll } from "./kept";
 import { useKeyboard } from "./keyboard";
+import * as keys from "./keys.module.css";
 import { Movement } from "./motion";
 import { Notice } from "./notice";
 import { addressOf, goUpTo, mayMove, type Route } from "./route";
@@ -90,7 +89,7 @@ type Props = {
   actions?: ComponentChildren;
   /** What stays above the content while that scrolls. */
   top?: ComponentChildren;
-  /** The content fills the sheet and scrolls inside, such as `Tabs`, which then calls `markScrolled`. */
+  /** The content fills the sheet and scrolls inside, such as `Tabs`. */
   isFilled?: boolean;
   /** Coming back from what is below it in the history leads to the same lines. Opening it again does not. */
   isPlaceKept?: boolean;
@@ -138,8 +137,6 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, isPlaceKept, 
     if (!mayMove()) return onGone();
     void movement.current!.to(GONE).then((hasArrived) => hasArrived && onGone());
   }, [isOpen]);
-
-  useLayoutEffect(() => (isFilled ? undefined : markScrolled(dialog.current!, content.current!)), [isFilled]);
 
   const wasOpen = useRef(isOpen);
   wasOpen.current = isOpen;
@@ -197,10 +194,10 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, isPlaceKept, 
     >
       <div ref={shade} class={styles.shade} onClick={onLeave} />
       <div ref={sheet} class={styles.sheet}>
-        <div class={`${styles.above} ${bars.rising}`}>
+        <div class={styles.above}>
           <header ref={head} class={styles.head}>
             <p class={styles.name}><Disc icon={icon} />{name}</p>
-            <button class={styles.close} type="button" aria-label="Close" onClick={onLeave}>
+            <button class={`${keys.small} ${styles.close}`} type="button" aria-label="Close" onClick={onLeave}>
               <CrossIcon />
             </button>
           </header>

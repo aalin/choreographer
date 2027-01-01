@@ -1,7 +1,4 @@
 /* Only its sign, for the bar at the top. */
 .button {
   width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border-radius: 12px;
 }

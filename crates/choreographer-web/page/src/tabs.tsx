@@ -4,8 +4,6 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useRef } from "preact/hooks";
-import * as bars from "./bar.module.css";
-import { markScrolled } from "./covered";
 import { follow } from "./finger";
 import { useKeptScroll, useKeptState } from "./kept";
 import { Movement, type Part } from "./motion";
@@ -90,12 +88,6 @@ export function Tabs({ label, name, tabs, first }: Props) {
     next.focus({ preventScroll: true });
   }, [tabs[current]!.key]);
 
-  // The shadow is that of the sheet, if there is no list.
-  useLayoutEffect(
-    () => markScrolled(all.current!.closest("dialog")!, panels.current!.children[current] as HTMLElement),
-    [tabs[current]!.key],
-  );
-
   useLayoutEffect(() => {
     const element = panels.current!;
     let from = 0;
@@ -140,7 +132,7 @@ export function Tabs({ label, name, tabs, first }: Props) {
   return (
     <div ref={all} class={styles.all}>
       {hasTabs && (
-        <div key="list" ref={list} class={`${styles.list} ${bars.rising}`} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+        <div key="list" ref={list} class={styles.list} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
           {tabs.map((tab, index) => (
             <button
               key={tab.key}

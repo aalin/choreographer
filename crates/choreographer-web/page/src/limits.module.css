@@ -1,25 +1,14 @@
 .button {
-  display: flex;
   flex-direction: var(--limits-direction, row);
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0.2rem 0.7rem;
-  border-radius: 12px;
-  color: var(--accent);
-  background: var(--raised);
-  font: 700 1rem/1.15 var(--din);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.short {
+  padding: 0.2rem 0.75rem;
   color: var(--quiet);
+  font: 500 var(--size-least)/1.25 var(--mono);
+  white-space: nowrap;
 }
 
 .short + .short::before {
   display: var(--limits-dot, inline);
-  margin: 0 0.35rem;
+  margin: 0 0.3rem;
   content: "·";
 }
 
@@ -28,37 +17,36 @@
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 0.75rem;
   align-items: baseline;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1rem;
 }
 
 .left {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font: 600 var(--size-detail)/1.45 var(--mono);
 }
 
 /* What is left, so it gets shorter. */
 .bar {
   grid-column: 1 / -1;
-  height: 12px;
-  margin-bottom: 0.4rem;
-  border-radius: 6px;
+  height: 8px;
+  margin-bottom: 0.3rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-small);
   overflow: clip;
   background: var(--raised);
 }
 
 .bar > div {
   height: 100%;
-  border-radius: 6px;
   background: currentColor;
 }
 
 .reset {
   grid-column: 1 / -1;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .report {
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }

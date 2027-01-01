@@ -29,13 +29,11 @@ type Props = {
   /** The project that the button pauses or starts. Without it, there is no button. */
   runs?: Project | undefined;
   limits?: ComponentChildren;
-  /** What is behind the bar: what scrolls, something at any time, or the place draws it itself. */
-  behind?: "scrolls" | "always" | "own";
+  /** The place draws what is behind the bar itself. */
+  hasOwnGround?: boolean;
   /** The row below. */
   children?: ComponentChildren;
 };
-
-const GROUNDS = { scrolls: `${styles.ground} ${styles.rising}`, always: styles.raised, own: "" };
 
 export function Bar(props: Props) {
   const { bar, title, canSelect, state, stateColor = COLORS.quiet, status, hasLogo, back, own, runs, limits, children } = props;
@@ -44,7 +42,7 @@ export function Bar(props: Props) {
     ? <p class={COLORS.quiet}>{run.running}</p>
     : status[0] === "quiet" ? <p class={COLORS.quiet}>{status[1]}</p> : <p class={stateColor}>{state}</p>;
   return (
-    <header ref={bar} class={`${styles.bar} ${GROUNDS[props.behind ?? "scrolls"]}`}>
+    <header ref={bar} class={`${styles.bar} ${props.hasOwnGround ? "" : styles.ground}`}>
       <div class={`${styles.parts} ${children ? styles.withRow : ""}`}>
         {hasLogo && <img class={styles.logo} src="/icon-192.png" alt="" width="40" height="40" />}
         {back && (
@@ -57,7 +55,7 @@ export function Bar(props: Props) {
         <div class={styles.buttons}>
           {own && (
             <button
-              class={`${keys.key} ${signs.button}`}
+              class={`${keys.small} ${signs.button}`}
               type="button"
               aria-label={own.label}
               title={own.label}

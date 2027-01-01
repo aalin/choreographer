@@ -13,15 +13,17 @@
   gap: 0.4rem;
   min-height: 44px;
   padding: 0 0.9rem;
-  border-radius: 14px;
-  color: var(--accent);
+  border-radius: var(--corner);
   background: var(--raised);
-  font: 700 1.0625rem/1.1 var(--din);
+  font: 600 var(--size-title)/1.1 var(--sans);
+  border: 1px solid var(--rail);
+  color: var(--text);
 }
 
 .asks {
-  color: var(--on-you);
+  color: var(--sign);
   background: var(--you);
+  border-color: var(--you);
 }
 
 .question + .question {
@@ -34,10 +36,10 @@
   justify-content: center;
   min-height: 48px;
   margin-top: 0.75rem;
-  border-radius: 14px;
-  color: var(--on-you);
+  border-radius: var(--corner);
+  color: var(--sign);
   background: var(--you);
-  font: 700 1.0625rem/1.1 var(--din);
+  font: 600 var(--size-title)/1.1 var(--sans);
 }
 
 .decision {
@@ -49,13 +51,13 @@
 .tick {
   position: absolute;
   left: 0;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .small {
   margin-top: 0.15rem;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .misfit {
@@ -78,12 +80,12 @@
   left: 0;
   min-width: 1.4rem;
   color: var(--quiet);
-  font: 700 1.125rem/1.35 var(--din);
+  font: 600 var(--size-detail)/1.45 var(--mono);
 }
 
 .part h3 {
   overflow-wrap: anywhere;
-  font-size: 1.0625rem;
+  font-size: var(--size-title);
 }
 
 .text {
@@ -91,7 +93,7 @@
 }
 
 .mark {
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -109,7 +111,7 @@
   padding: 0.6rem 0.35rem;
   margin: -0.35rem -0.35rem;
   color: var(--accent);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .planned {
@@ -119,9 +121,10 @@
   min-height: 48px;
   margin-bottom: 0.5rem;
   padding: 0.5rem 0.9rem;
-  border-radius: 14px;
+  border-radius: var(--corner);
   background: var(--raised);
   overflow-wrap: anywhere;
+  border: 1px solid var(--rail);
 }
 
 .planned > b {

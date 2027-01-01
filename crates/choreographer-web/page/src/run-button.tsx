@@ -88,7 +88,7 @@ export function useRun(project: Project | undefined, isCurrent: boolean): Run {
 export function RunButton({ run: { action, canPress, press } }: { run: Run }) {
   return (
     <button
-      class={`${action === START ? keys.go : keys.key} ${styles.button}`}
+      class={`${keys.small} ${action === START ? keys.main : ""} ${styles.button}`}
       type="button"
       aria-label={action.name}
       title={action.name}

@@ -14,15 +14,15 @@
 
 .heading {
   margin: 0.9rem 0 0.35rem;
-  font-size: 1.125rem;
+  font-size: var(--size-title);
 }
 
 .first {
-  font-size: 1.625rem;
+  font-size: 1.125rem;
 }
 
 .second {
-  font-size: 1.375rem;
+  font-size: var(--size-head);
 }
 
 /* It only got the focus because a link leads to it. */
@@ -99,7 +99,7 @@ ol.list {
 .link {
   padding: 0.7rem 0;
   color: var(--accent);
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

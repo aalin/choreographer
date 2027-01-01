@@ -12,7 +12,7 @@
 
 .card {
   padding: 1.5rem 1.1rem;
-  border-radius: 22px;
+  border-radius: var(--corner-large);
   background: var(--sheet);
 }
 
@@ -24,7 +24,7 @@
 .plate {
   height: 48px;
   margin: 1.25rem 0.75rem 0;
-  border-radius: 10px;
+  border-radius: var(--corner);
   background: var(--raised);
 }
 
@@ -56,9 +56,10 @@
 }
 
 .disc {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  margin: 4px;
+  border-radius: var(--corner-small);
   background: var(--raised);
 }
 
@@ -76,7 +77,7 @@
 .bubble {
   width: 78%;
   padding: 1rem;
-  border-radius: 18px;
+  border-radius: var(--corner-large);
   background: var(--sheet);
 }
 
@@ -106,7 +107,7 @@
 .kinds {
   height: 18px;
   margin: 3.2rem 0 6.5rem;
-  border-radius: 6px;
+  border-radius: var(--corner);
   background: var(--raised);
 }
 

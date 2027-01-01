@@ -20,8 +20,7 @@
   top: 0.75rem;
   bottom: 0;
   left: 13px;
-  width: 6px;
-  border-radius: 3px;
+  width: 2px;
   background: var(--kind);
   content: "";
 }
@@ -46,14 +45,14 @@
 
 .kind {
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 
 .line {
   margin-top: 0.35rem;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .text {

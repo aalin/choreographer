@@ -1,11 +1,12 @@
 .number {
   display: inline-block;
-  min-width: 1.6em;
-  padding: 0.2em 0.4em 0.16em;
-  border-radius: 0.35em;
-  color: var(--label-text);
-  background: var(--label);
-  font: 700 max(0.8125rem, 0.78em) / 1 var(--din);
+  min-width: 1.75em;
+  padding: 0.15em 0.35em;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-small);
+  color: var(--quiet);
+  background: var(--ground);
+  font: 500 var(--size-least)/1.1 var(--mono);
   text-align: center;
   vertical-align: 0.08em;
 }
@@ -20,17 +21,17 @@
   /* A space is between two of them, too. */
   margin: 8px 2px;
   padding: 0 0.5rem;
-  border: 2px solid currentColor;
-  border-radius: 14px;
+  border: 1px solid currentColor;
+  border-radius: var(--corner-small);
   color: var(--accent);
   background: var(--sheet);
-  font: 700 0.9375rem/1 var(--din);
+  font: 500 var(--size-detail)/1 var(--mono);
   vertical-align: middle;
 }
 
-/* Inside of the border, so it begins 2px further in. */
+/* Inside of the border, so it begins 1px further in. */
 .link::after {
   position: absolute;
-  inset: -10px -6px;
+  inset: -9px -5px;
   content: "";
 }

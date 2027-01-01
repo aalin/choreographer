@@ -76,7 +76,7 @@ export function IdeasPage(props: Props) {
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  useCovered({ page, list, title });
+  useCovered({ page, title });
   useKeptScroll(list, `ideas ${id}`, undefined, true);
   const isCurrent = status[0] === "good";
   const isStopped = project?.state === "stopped";

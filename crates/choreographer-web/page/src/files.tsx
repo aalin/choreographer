@@ -94,7 +94,6 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   );
   /** The columns are side by side, and the file is beside them. */
   const isBeside = !!columns && isWide;
-  const newest = useRef<HTMLDivElement>(null);
   const [text, setText] = useKeptState(`search ${id}`, () => "", true);
   const canSearch = !isStopped && !hasNoBranch;
   const isSearching = canSearch && wordsIn(text).length > 0;
@@ -105,17 +104,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   const opened = `${path}:${line ?? ""}-${lastLine ?? ""} ${openings}`;
   /** The file is above all else. */
   const isAbove = hasFile && !isBeside;
-  useCovered({
-    page,
-    title,
-    list: isAbove ? content : isSearching ? results : columns ? newest : tree,
-    scrolls: isAbove
-      ? opened
-      : isSearching
-        // No path begins like this.
-        ? `//${inColumns ? "columns" : "tree"}`
-        : columns ? `columns /${columns.at(-1)!.folder.path}` : "",
-  });
+  useCovered({ page, title });
   useKeptScroll(tree, `files ${id}`, undefined, true);
   useKeptScroll(results, `found ${id}`, undefined, true);
 
@@ -196,7 +185,6 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
         own={isAbove && onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : undefined}
         runs={isStopped || project?.state === "paused" ? project : undefined}
         limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={isCurrent} />}
-        behind={isBeside ? "always" : "scrolls"}
       >
         {isAbove ? note : !isStopped && (
           <div class={`${styles.tools} ${canSearch ? styles.withField : ""}`}>
@@ -217,7 +205,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
           <div class={`${isBeside ? styles.beside : ""} ${old}`}>
             {columns && (
               <Columns
-                {...{ columns, newest }}
+                columns={columns}
                 isActive={isActive && !isSearching}
                 project={id}
                 file={path}

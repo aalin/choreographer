@@ -6,8 +6,8 @@
   align-content: end;
   min-width: 0;
   overflow: clip;
-  border: 2px solid var(--rail);
-  border-radius: 27px;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-large);
   background: var(--sheet);
   font-size: 1rem;
   font-weight: 400;
@@ -73,8 +73,8 @@
 
 /* Nothing here may have a width of its own. */
 .code {
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: var(--corner-small);
+  background: var(--code);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -116,6 +116,6 @@
 /* Its text can still be read and copied. */
 .frame.fixed,
 .frame.fixed:has(.text:focus) {
-  border-color: transparent;
+  border-color: var(--rail);
   background: var(--raised);
 }

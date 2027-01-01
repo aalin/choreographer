@@ -19,29 +19,28 @@
   min-width: 0;
   max-width: 100%;
   padding: 0.6rem 0.95rem 0.7rem;
-  border-radius: 18px 18px 18px 4px;
+  border-radius: var(--corner-large);
   background: var(--sheet);
+  border: 1px solid var(--rail);
 }
 
 .architect > .bubble {
   background: var(--architect);
 }
 
-/* The plate is dark in all themes, and so is everything on it. */
 .you > .bubble {
-  --accent: var(--plate-accent);
-  --quiet: var(--plate-quiet);
-  --raised: rgb(0 0 0 / 0.25);
-  --rail: rgb(255 255 255 / 0.4);
-  border-radius: 18px 18px 4px 18px;
-  color: var(--on-plate);
-  background: var(--plate);
+  background: var(--raised);
+}
+
+/* What is usually raised has to differ from its bubble. */
+.you > .bubble > * {
+  --raised: var(--ground);
 }
 
 .name {
   margin-bottom: 0.2rem;
   color: var(--planner-text);
-  font: 700 0.9375rem/1.3 var(--din);
+  font: 600 var(--size-detail)/1.3 var(--sans);
 }
 
 .architect .name {
@@ -61,7 +60,7 @@
 .foot {
   padding: 0.15rem 0.25rem 0;
   color: var(--quiet);
-  font-size: 0.875rem;
+  font-size: var(--size-detail);
   text-align: right;
 }
 
@@ -73,19 +72,19 @@
   min-height: 44px;
   padding: 0 0.5rem;
   color: var(--accent);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .about {
   margin-bottom: 0.35rem;
   color: var(--quiet);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .unfinished {
   margin-top: 0.35rem;
   color: var(--you-text);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 
@@ -105,12 +104,12 @@
 
 .options > li::marker {
   color: var(--planner-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .star {
   color: var(--good-text);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 
@@ -121,10 +120,10 @@
   min-height: 48px;
   margin-top: 0.75rem;
   padding: 0 1.1rem;
-  border-radius: 14px;
-  color: var(--on-you);
+  border-radius: var(--corner);
+  color: var(--sign);
   background: var(--you);
-  font: 700 1.0625rem/1.1 var(--din);
+  font: 600 var(--size-title)/1.1 var(--sans);
 }
 
 /* One quiet line, and no bubble. */
@@ -133,7 +132,7 @@
   gap: 0.4rem;
   padding: 0.6rem 1rem 0;
   color: var(--quiet);
-  font-size: 0.875rem;
+  font-size: var(--size-detail);
 }
 
 .report > :nth-child(2) {

@@ -26,11 +26,11 @@
   inset: auto;
   margin: 0;
   padding: 0.35rem;
-  border: 0;
-  border-radius: 18px;
+  border-radius: var(--corner-large);
   color: var(--text);
   background: var(--sheet);
-  box-shadow: 0 0 0 1px var(--raised), var(--shadow-high);
+  border: 1px solid var(--rail);
+  box-shadow: var(--shadow);
 }
 
 .menu > button {
@@ -41,8 +41,8 @@
   min-width: 10rem;
   min-height: 48px;
   padding: 0 1rem;
-  border-radius: 14px;
-  font: 700 1.0625rem/1.1 var(--din);
+  border-radius: var(--corner);
+  font: 600 var(--size-title)/1.1 var(--sans);
 }
 
 .menu svg {
@@ -67,7 +67,7 @@
 
 .open {
   display: block;
-  border-radius: 15px;
+  border-radius: var(--corner);
 }
 
 /* The row would cut off the outline of the focus. */
@@ -81,10 +81,10 @@
   height: 84px;
   padding: 0.3rem;
   overflow: hidden;
-  border-radius: 15px;
+  border-radius: var(--corner);
   color: var(--quiet);
   background: var(--raised);
-  font-size: 0.75rem;
+  font-size: var(--size-least);
   object-fit: cover;
 }
 

@@ -1,7 +1,7 @@
 // Shows our page if the computer cannot be reached. The browser runs this apart from the page, and
 // asks it before each request.
 //
-// It keeps a copy of the files of the page and of its logo, and nothing else. The server adds a line with their
+// It keeps a copy of the files of the page, of its logo and of its fonts, and nothing else. The server adds a line with their
 // hash, so new files make this a new worker, which copies them again. What comes from the copy has
 // `?copy` in its address. So files of two versions never meet, and the page knows what it is.
 
@@ -17,6 +17,11 @@ const COPY = "?copy";
 const FILES = ["/app.js", "/app.css"];
 /** At the top of the projects. The page asks for it without `?copy`, so it comes from the server if that answers. */
 const LOGO = "/icon-192.png";
+/**
+ * They come from the copy whenever it has them, because they never change and a phone should not load them each time.
+ * Without the two for rare letters, which are then those of the system.
+ */
+const FONTS = ["/inter-latin.woff2", "/jetbrains-mono-latin.woff2"];
 /** Until there is an answer. The page tries again, so a slow connection only takes longer. `unreached.tsx` waits for less. */
 const PATIENCE = 6_000;
 /** Tailscale answers with these if our server does not run. We never send them ourselves. */
@@ -37,6 +42,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(load(event.request, "/"));
   } else if (pathname === LOGO && search === "") {
     event.respondWith(load(event.request, LOGO));
+  } else if (FONTS.includes(pathname) && search === "") {
+    event.respondWith(copyOf(pathname).then((copy) => copy ?? fetch(event.request)));
   } else if (search === COPY && FILES.includes(pathname)) {
     event.respondWith(copyOf(pathname + COPY).then((copy) => copy ?? Response.error()));
   }
@@ -140,10 +147,10 @@ function placeIn(target: unknown): string {
 
 async function copyFiles() {
   const copies = await Promise.all(
-    ["/", LOGO, ...FILES].map(async (path) => {
+    ["/", LOGO, ...FONTS, ...FILES].map(async (path) => {
       const response = await fetch(path, { cache: "no-store" });
       if (!response.ok) throw new Error(`the server answered ${response.status}`);
-      if (path === LOGO) return [path, response] as const;
+      if (path === LOGO || FONTS.includes(path)) return [path, response] as const;
       if (path !== "/") return [path + COPY, response] as const;
       const page = FILES.reduce(
         (page, file) => page.replace(`"${file}"`, `"${file}${COPY}"`),

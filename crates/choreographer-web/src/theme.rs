@@ -16,13 +16,15 @@ const AIM: f64 = 4.6;
 const DIFFERENT: f64 = 42.0;
 /// How much a color changes at once.
 const STEP: f32 = 0.02;
-/// How much of what is behind `--clear-ground` and `--clear-sheet` shines through.
-const CLEAR: f32 = 0.14;
+/// How much of what is behind `--clear-sheet` shines through.
+const CLEAR: f32 = 0.06;
 
 /// The contrast of the parts of a graph with the sheet. The guidelines want 3.
 const VISIBLE: f64 = 3.1;
-/// How much of the accent is in the background of code in a text, see `base.css`.
-const CODE: f32 = 0.16;
+/// How much of the accent is in the background of code in a text, see `--code` in `base.css`.
+const CODE: f32 = 0.1;
+/// How much of a state is in its background, see `--you-tint` in `base.css`.
+const TINT: f32 = 0.14;
 
 /// What the settings say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -177,11 +179,7 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         (mix(lightest, WHITE, 0.5), BLACK),
     ];
     let colored = signs.map(|(sign, away)| {
-        areas.map(|area| {
-            move_until(area, away, |area| {
-                is_readable(sign, &[area, number_on(area, sign)], AIM)
-            })
-        })
+        areas.map(|area| move_until(area, away, |area| contrast(sign, area) >= AIM))
     });
     let change = |now: &[u32; 5]| -> f64 {
         let each = areas.iter().zip(now);
@@ -192,20 +190,17 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
     let sign = signs[index].0;
     let [you, working, good, bad, rest] = colored[index];
 
-    // Always dark with light texts, because the page darkens what is on it.
-    let on_plate = move_until(lightest, WHITE, |text| contrast(text, BLACK) >= 14.0);
-    let plate_accent = mix(on_plate, blue, 0.1);
-    let plate = if palette.is_light {
-        blue
-    } else {
-        mix(sheet, blue, 0.4)
-    };
-    let plate = move_until(plate, BLACK, |plate| {
-        let code = mix(plate, plate_accent, CODE);
-        is_readable(on_plate, &[plate, code], AIM) && is_readable(plate_accent, &[plate, code], AIM)
-    });
     // Around an image over the whole screen. It has a little of the theme.
-    let dark = mix(plate, BLACK, 0.8);
+    let dark = mix(
+        if palette.is_light {
+            palette.text
+        } else {
+            ground
+        },
+        BLACK,
+        0.5,
+    );
+    let on_dark = move_until(lightest, WHITE, |text| contrast(text, dark) >= AIM);
     let (go, on_go) = match palette.is_light {
         true => (
             move_until(palette.green, BLACK, |go| contrast(sheet, go) >= AIM),
@@ -229,20 +224,16 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
     let removed = tint(palette.red, 0.26);
     let added_word = tint(palette.green, 0.42);
     let removed_word = tint(palette.red, 0.45);
-    let label = mix(raised, blue, 0.15);
 
     let places = Places {
         ground,
         sheet,
         raised,
-        plate,
-        you,
     };
     let everywhere = places.all();
-    let accent = move_until(blue, strong, |accent| {
-        // Not on code in a chosen option: that is rare, and would take the color from all links.
-        is_readable(accent, &places.solid(), AIM)
-            && is_readable(accent, &places.code(accent)[..3], AIM)
+    // The color of work, as in the default theme.
+    let accent = move_until(palette.sky, strong, |accent| {
+        is_readable(accent, &places.solid(), AIM) && is_readable(accent, &places.code(accent), AIM)
     });
     let for_texts = [&everywhere[..], &places.code(accent), &[added, removed]].concat();
     let checked = mix(sheet, accent, CODE);
@@ -250,9 +241,20 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
     let on = |color, backgrounds: &[u32]| {
         move_until(color, strong, |text| is_readable(text, backgrounds, AIM))
     };
+    // A text about a state is everywhere, and on the tint of its area.
+    let state = |color, area, more: &[u32]| {
+        on(
+            color,
+            &[&everywhere[..], &[mix(sheet, area, TINT)], more].concat(),
+        )
+    };
     let part = |color| move_until(color, strong, |part| contrast(part, sheet) >= VISIBLE);
     let text = on(palette.text, &[&for_texts[..], &lines].concat());
-    let quiet = on(palette.quiet, &for_texts);
+    let working_text = state(palette.sky, working, &[]);
+    // Some themes have a bluish gray close to their color of work.
+    let quiet = move_until(palette.quiet, strong, |quiet| {
+        is_readable(quiet, &for_texts, AIM) && distance(quiet, working_text) >= DIFFERENT
+    });
     // The messages of the architect. Everything that is readable on the sheet has to be so here.
     let olive = mix(palette.yellow, palette.green, 0.5);
     let architect = move_until(tint(olive, 0.3), sheet, |message| {
@@ -268,15 +270,12 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("ground", ground),
         ("sheet", sheet),
         ("raised", raised),
+        // All texts are readable on both.
+        ("card", if palette.is_light { sheet } else { raised }),
         ("text", text),
         ("quiet", quiet),
-        ("plate", plate),
-        ("on-plate", on_plate),
-        ("plate-accent", plate_accent),
-        ("plate-quiet", plate_accent),
         ("dark", dark),
-        ("on-dark", on_plate),
-        ("edge", if palette.is_light { text } else { ground }),
+        ("on-dark", on_dark),
         ("rail", palette.line),
         ("accent", accent),
         ("planner-text", on(palette.purple, &everywhere)),
@@ -289,10 +288,8 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ),
         ("shade", if palette.is_light { text } else { BLACK }),
         ("you", you),
-        ("on-you", sign),
         ("working", working),
         ("good", good),
-        ("on-good", sign),
         ("go", go),
         ("on-go", on_go),
         ("bad", bad),
@@ -300,24 +297,10 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("on-stop", on_stop),
         ("rest", rest),
         ("sign", sign),
-        ("you-text", on(orange, &everywhere)),
-        ("working-text", on(palette.sky, &everywhere)),
-        (
-            "good-text",
-            on(
-                palette.green,
-                &[&everywhere[..], &[added, checked]].concat(),
-            ),
-        ),
-        (
-            "bad-text",
-            on(
-                palette.red,
-                &[&everywhere[..], &[removed, checked]].concat(),
-            ),
-        ),
-        ("label", label),
-        ("label-text", on(palette.secondary, &[label])),
+        ("you-text", state(orange, you, &[])),
+        ("working-text", working_text),
+        ("good-text", state(palette.green, good, &[added, checked])),
+        ("bad-text", state(palette.red, bad, &[removed, checked])),
         ("new-context", part(blue)),
         ("output", part(palette.yellow)),
         ("cost", part(palette.green)),
@@ -342,41 +325,28 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
     ])
 }
 
-/// The background of a task number on an area, see `needs.module.css`.
-fn number_on(area: u32, sign: u32) -> u32 {
-    mix(area, sign, 0.16)
-}
-
 /// What texts of all kinds are on.
 struct Places {
     ground: u32,
     sheet: u32,
     raised: u32,
-    plate: u32,
-    you: u32,
 }
 
 impl Places {
-    /// Where formatted texts are, with links. The last one is a chosen option.
-    fn solid(&self) -> [u32; 4] {
-        let option = mix(self.sheet, self.you, 0.22);
-        [self.ground, self.sheet, self.raised, option]
+    /// Where formatted texts are, with links.
+    fn solid(&self) -> [u32; 3] {
+        [self.ground, self.sheet, self.raised]
     }
 
     /// Code in these texts.
-    fn code(&self, accent: u32) -> [u32; 4] {
+    fn code(&self, accent: u32) -> [u32; 3] {
         self.solid().map(|background| mix(background, accent, CODE))
     }
 
     fn all(&self) -> Vec<u32> {
         let mut all = self.solid().to_vec();
-        // A card that can only be read.
-        all.push(mix(self.sheet, self.you, 0.2));
         // The titles and bars that content scrolls behind.
-        for clear in [self.ground, self.sheet] {
-            let behind = [self.ground, self.sheet, self.raised, self.plate, self.you];
-            all.extend(behind.map(|behind| mix(clear, behind, CLEAR)));
-        }
+        all.extend(self.solid().map(|behind| mix(self.sheet, behind, CLEAR)));
         all
     }
 }
@@ -407,8 +377,6 @@ mod tests {
             ground: color("ground"),
             sheet: color("sheet"),
             raised: color("raised"),
-            plate: color("plate"),
-            you: color("you"),
         };
         let everywhere = places.all();
         let readable = |name: &str, backgrounds: &[u32]| {
@@ -431,12 +399,17 @@ mod tests {
             readable(name, &everywhere);
         }
         check_architect(id, &color);
-        for name in ["you-text", "working-text", "good-text", "bad-text"] {
-            readable(name, &everywhere);
+        for state in ["you", "working", "good", "bad"] {
+            let name = format!("{state}-text");
+            readable(&name, &everywhere);
+            let tint = mix(color("sheet"), color(state), TINT);
+            readable(&name, &[tint]);
+            // A notice, and the sign of a state.
+            readable("text", &[tint]);
         }
         readable("accent", &places.solid());
         let code = places.code(color("accent"));
-        readable("accent", &code[..3]);
+        readable("accent", &code);
         readable("text", &code);
         readable("quiet", &code);
         for name in ["good-text", "bad-text"] {
@@ -454,16 +427,10 @@ mod tests {
         for area in ["you", "working", "good", "bad", "rest"] {
             readable("sign", &[color(area)]);
         }
-        let number = |area| number_on(color(area), color("on-you"));
-        readable("on-you", &[color("you"), number("you"), number("good")]);
-        readable("on-good", &[color("good")]);
         readable("on-go", &[color("go")]);
         readable("on-stop", &[color("stop")]);
-        readable("label-text", &[color("label")]);
-        let plate = color("plate");
-        let plates = [plate, mix(plate, color("plate-accent"), CODE)];
-        for name in ["on-plate", "plate-quiet", "plate-accent"] {
-            readable(name, &plates);
+        for name in ["text", "quiet", "you-text", "good-text"] {
+            readable(name, &[color("card")]);
         }
         readable("on-dark", &[color("dark")]);
 
@@ -526,18 +493,35 @@ mod tests {
         }
     }
 
+    /// The colors of the styles for light, 0, or dark, 1. Without the shade, which no text is on.
+    fn defaults(scheme: usize) -> Colors {
+        let names = variables().into_iter().filter(|name| *name != "shade");
+        let colors = names.map(|name| {
+            let (_, rest) = STYLES.split_once(&format!("\n  --{name}: ")).unwrap();
+            let (value, _) = rest.split_once(';').unwrap();
+            let colors: Vec<_> = value.split('#').skip(1).collect();
+            let color = colors.get(scheme).unwrap_or(&colors[0]);
+            (name, u32::from_str_radix(&color[..6], 16).unwrap())
+        });
+        colors.collect()
+    }
+
     #[test]
-    fn graphs_and_the_architect_are_visible_in_the_default_theme() {
-        for scheme in 0..2 {
-            let color = |name: &str| {
-                let (_, rest) = STYLES.split_once(&format!("\n  --{name}: ")).unwrap();
-                let (value, _) = rest.split_once(';').unwrap();
-                let colors: Vec<_> = value.split('#').skip(1).collect();
-                let color = colors.get(scheme).unwrap_or(&colors[0]);
-                u32::from_str_radix(&color[..6], 16).unwrap()
-            };
-            check_graphs("default", &color);
-            check_architect("default", &color);
+    fn the_default_theme_is_readable_and_its_states_differ() {
+        check("default, light", &defaults(0));
+        check("default, dark", &defaults(1));
+    }
+
+    #[test]
+    fn what_the_styles_mix_is_what_is_checked_here() {
+        for (name, color, part, on) in [
+            ("code", "accent", CODE, "transparent"),
+            ("you-tint", "you", TINT, "var(--sheet)"),
+            ("clear-sheet", "sheet", 1.0 - CLEAR, "transparent"),
+        ] {
+            let part = (part * 100.0).round();
+            let line = format!("--{name}: color-mix(in srgb, var(--{color}) {part}%, {on});");
+            assert!(STYLES.contains(&line), "{line}");
         }
     }
 

@@ -1,10 +1,10 @@
 .version {
   margin: -0.25rem 0 0.9rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .questions {
   margin-top: 1.75rem;
   padding-top: 1.25rem;
-  border-top: 2px solid var(--raised);
+  border-top: 1px solid var(--rail);
 }

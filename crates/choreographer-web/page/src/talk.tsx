@@ -115,7 +115,7 @@ export function Talk(props: Props) {
   const content = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   useKeyboard(page);
-  useCovered({ page, list, title });
+  useCovered({ page, title });
   // At once and not after the movement, because a phone opens its keyboard only for a tap.
   useLayoutEffect(() => {
     if (!isActive || !outbox.wantsFocus || !field.current) return;

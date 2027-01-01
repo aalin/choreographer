@@ -51,10 +51,11 @@
   gap: 0.45rem;
   min-height: 48px;
   margin-bottom: 0.75rem;
-  border-radius: 14px;
-  color: var(--accent);
+  border-radius: var(--corner);
   background: var(--raised);
-  font: 700 1.125rem/1.1 var(--din);
+  font: 600 var(--size-title)/1.1 var(--sans);
+  border: 1px solid var(--rail);
+  color: var(--text);
 }
 
 .new svg {
@@ -69,7 +70,7 @@
 .heading {
   padding: 1.25rem 0.5rem 0.5rem;
   color: var(--quiet);
-  font: 700 0.9375rem/1.2 var(--din);
+  font: 600 var(--size-detail)/1.2 var(--sans);
 }
 
 .rows {
@@ -81,9 +82,9 @@
   display: grid;
   gap: 0.2rem;
   padding: 0.75rem 1rem;
-  border-radius: 16px;
-  background: var(--sheet);
-  box-shadow: var(--shadow-low);
+  border-radius: var(--corner-large);
+  background: var(--card);
+  border: 1px solid var(--rail);
 }
 
 .name {
@@ -94,7 +95,7 @@
 .line {
   display: flex;
   gap: 0.35rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   white-space: nowrap;
 }
 
@@ -125,7 +126,7 @@
 .unsent {
   flex: none;
   margin-left: auto;
-  font: 600 0.9375rem/1.4 system-ui, sans-serif;
+  font: 600 var(--size-detail)/1.4 var(--sans);
 }
 
 .new .unsent {
@@ -136,7 +137,7 @@
   display: grid;
   gap: 0.25rem;
   padding: 0.9rem 1rem 0;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 /* In the place of the text field. */

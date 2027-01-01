@@ -4,7 +4,7 @@
   padding-left: 0.65rem;
   border-left: 2px solid currentColor;
   color: var(--agent-text);
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 
@@ -14,5 +14,5 @@
 
 .all > p {
   margin-top: 0.5rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }

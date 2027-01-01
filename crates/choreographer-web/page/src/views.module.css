@@ -1,34 +1,56 @@
-/* Three equal parts, so nothing moves when another one is the current. */
+/* Equal parts, so nothing moves when another one is the current. */
 .switch {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  padding: 3px;
-  border-radius: 16px;
-  background: var(--raised);
+  padding: 2px;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
+  background: var(--ground);
 }
 
 .link {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
-  min-height: 44px;
+  gap: 0.4rem;
+  min-height: 38px;
   padding: 0 0.5rem;
-  border: 2px solid transparent;
-  border-radius: 13px;
+  border: 1px solid transparent;
+  border-radius: var(--corner-small);
   color: var(--quiet);
-  font: 700 1.0625rem/1.1 var(--din);
+  font: 500 var(--size-detail)/1.2 var(--sans);
   white-space: nowrap;
 }
 
-/* It lies on the others. */
+/* A finger hits it up to the edge of the switch: 44px. */
+.link::after {
+  position: absolute;
+  inset: -4px -1px;
+  content: "";
+}
+
+.link svg {
+  width: 16px;
+  height: 16px;
+}
+
 .link[aria-current],
 .link[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--sheet);
-  box-shadow: var(--shadow-low);
+  border-color: var(--rail);
+  color: var(--text);
+  background: var(--raised);
+  font-weight: 600;
+}
+
+/* All borders have the same color there, also those that are transparent otherwise. */
+@media (forced-colors: active) {
+  .link[aria-current],
+  .link[aria-pressed="true"] {
+    border-color: Highlight;
+    outline: 1px solid Highlight;
+  }
 }
 
 /* Very large texts: the names need all the room. */

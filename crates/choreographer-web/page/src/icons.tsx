@@ -11,7 +11,7 @@ const draw = (path: string, isFilled = false) => () => (
     height="18"
     fill={isFilled ? "currentColor" : "none"}
     stroke="currentColor"
-    stroke-width="3"
+    stroke-width="2.2"
     stroke-linecap="round"
     stroke-linejoin="round"
     aria-hidden="true"

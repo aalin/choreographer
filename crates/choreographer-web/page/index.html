@@ -4,14 +4,17 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#e9eefa" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#16182a" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f2f3fa" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#171825" media="(prefers-color-scheme: dark)">
     <meta name="version" content="">
     <title>Choreographer</title>
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/favicon-16.png" type="image/png" sizes="16x16">
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <!-- At once, and not only when the styles name them, so that texts rarely change their font. -->
+    <link rel="preload" href="/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/app.css">
     <!-- Nothing is drawn before it has set the colors of the theme. -->
     <script type="module" blocking="render" src="/app.js"></script>

@@ -21,20 +21,20 @@
   position: relative;
   display: block;
   padding: 1.1rem 1.1rem 1.15rem;
-  border-radius: 22px;
-  background: var(--sheet);
-  box-shadow: var(--shadow-low);
+  border-radius: var(--corner-large);
+  background: var(--card);
+  border: 1px solid var(--rail);
 }
 
 .project h2 {
   /* The room of `.needs` is always free, so that nothing moves when it comes. */
   padding-right: 6.5rem;
-  font-size: 1.75rem;
+  font-size: var(--size-head);
 }
 
 .state {
   margin-top: 0.15rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
   font-weight: 600;
 }
 
@@ -42,14 +42,14 @@
   position: absolute;
   top: 1.55rem;
   right: 1.1rem;
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: var(--size-detail);
+  font-weight: 600;
 }
 
 .path,
 .problem {
   margin-top: 0.4rem;
-  font-size: 0.9375rem;
+  font-size: var(--size-detail);
 }
 
 .empty {
