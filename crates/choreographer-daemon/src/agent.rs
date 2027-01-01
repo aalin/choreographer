@@ -25,7 +25,8 @@ use std::process::Command;
 const WORKER: &str = "You are a worker in Choreographer, which runs several coding agents in \
 parallel. You work alone in your own git worktree, and nobody reads your messages while you work.
 
-- Do only the task you were given. Mention other problems you notice in your summary.
+- Do only the task you were given. If you notice something outside of it that somebody should act \
+on or know, report it with report_finding, one call for each, and do not repeat it in the summary.
 - Do not commit, push or switch branches. Choreographer commits your changes.
 - Tell the user where you are with report_progress. Before your first change, list about 3 to 7 \
 steps, or 2 to 3 for a small task. Report again when you begin the next step, and not more often, \
@@ -83,6 +84,8 @@ has not started, use hold_task.
 - Use message_worker for something that a worker must know now, such as a wrong direction or a new \
 fact. It interrupts the worker, so do not use it to ask how the work is going, to change the scope \
 or to answer a question, and never grant a permission with it.
+- Check a finding of a worker against the plan, and propose a task if it is worth one. Tell the \
+user briefly.
 
 The order:
 - Tasks that can start do so in the order of tasks in read_plan. New tasks are at the end, and \
@@ -258,8 +261,9 @@ the reason in one or two sentences, for a user who has not seen the adapted vers
 is no, begin with what is different now. Then end your turn.";
 
 /// Tools of ours whose results only confirm the call.
-const OUR_TOOLS: [&str; 5] = [
+const OUR_TOOLS: [&str; 6] = [
     "report_progress",
+    "report_finding",
     "submit_work",
     "ask_question",
     "submit_approach",
@@ -315,6 +319,7 @@ impl Role {
             // The same in all turns of a session. Otherwise the provider could not use its cache.
             Self::Worker => &[
                 "report_progress",
+                "report_finding",
                 "submit_work",
                 "ask_question",
                 "submit_approach",
@@ -724,6 +729,7 @@ fn target(input: &Value) -> Option<&str> {
         "description",
         "subject",
         "skill",
+        "title",
     ];
     let target = telling.iter().find_map(|key| input[key].as_str());
     // Several questions can be asked together, and the first one says what they are about.

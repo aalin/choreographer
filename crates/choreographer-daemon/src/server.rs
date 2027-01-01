@@ -33,6 +33,7 @@ use choreographer_core::assignment::{
     Adapted, Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
     TaskResult, check_results,
 };
+use choreographer_core::finding::FindingReport;
 use choreographer_core::graph::{Author, TaskId, listed};
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
@@ -1861,6 +1862,9 @@ impl State {
             (Owner::Assignment(id), AgentCall::Progress(report)) if active.role == Role::Worker => {
                 self.progress(id, report)
             }
+            (Owner::Assignment(id), AgentCall::Finding(report)) if active.role == Role::Worker => {
+                self.finding(id, run, report)
+            }
             (Owner::Assignment(_), AgentCall::Review(verdict)) if active.role.is_judge() => {
                 let is_comparer = active.role == Role::Comparer;
                 if verdict.comment.trim().is_empty() && (is_comparer || !verdict.approved) {
@@ -1958,6 +1962,25 @@ impl State {
         Ok(Reply::Text {
             text: "Noted. Go on with your work.".into(),
         })
+    }
+
+    /// Keeps what a worker noticed outside of its task, until the planner gets it. The run goes on.
+    fn finding(&mut self, id: AssignmentId, run: RunId, report: FindingReport) -> Result<Reply> {
+        let owner = Owner::Assignment(id);
+        self.reacted(owner);
+        let report = FindingReport {
+            title: text::clean(&report.title),
+            details: text::clean(&report.details),
+            ..report
+        };
+        let report = report.checked().map_err(Error)?;
+        self.store.add_finding(id, run, &report)?;
+        // Unlike progress, it still matters after the work was handed in.
+        let text = match self.runs[&owner].report.is_some() {
+            true => "Noted. You already ended your work in this turn, so end your turn now.",
+            false => "Noted. The planner gets it. Go on with your task.",
+        };
+        Ok(Reply::Text { text: text.into() })
     }
 
     /// What the last agent did for an assignment, and what we did after that. A run that goes on is

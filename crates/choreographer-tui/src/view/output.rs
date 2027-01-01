@@ -445,7 +445,10 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
     let progress = format!("{} of {} done", done.count(), call.steps.len());
     let mut title = Title {
         state: call.state,
-        name: call.name.clone(),
+        name: match call.name.as_str() {
+            "report_finding" => "Finding".into(),
+            name => name.to_owned(),
+        },
         target: &target,
         is_alone: false,
     };
