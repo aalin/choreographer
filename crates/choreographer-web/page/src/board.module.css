@@ -49,23 +49,22 @@
 }
 
 .name {
-  color: var(--quiet);
   font-size: var(--size-least);
   font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
 }
 
-.stop[aria-current] .name {
+.stop[aria-current].plain {
   color: var(--text);
 }
 
 /* The one in view. */
 .stop::after {
   position: absolute;
-  right: 0.4rem;
+  right: 0;
   bottom: 0;
-  left: 0.4rem;
+  left: 0;
   height: 2px;
   background: var(--accent);
   opacity: 0;
@@ -124,19 +123,31 @@
 .cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 
 .card {
   display: flex;
-  gap: 0.75rem;
-  padding: 0.75rem 0.9rem 0.8rem 0.75rem;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem 0.6rem 0.5rem;
+  border: 1px solid var(--rail);
   border-radius: var(--corner-large);
+}
+
+/* Other work cannot be opened, so it has only the line. */
+.link {
   background: var(--card);
 }
 
-.link {
-  border: 1px solid var(--rail);
+/* What needs the user. The line takes its room from the padding, so the texts stay in place. */
+.you,
+.bad {
+  padding-left: calc(0.5rem - 2px);
+  border-left: 3px solid var(--you);
+}
+
+.bad {
+  border-left-color: var(--bad);
 }
 
 .link[data-touched] {
@@ -179,14 +190,15 @@
   display: flex;
   flex-wrap: wrap;
   max-height: 2lh;
+  margin-top: 0.15rem;
   overflow: hidden;
+  font: 500 var(--size-least)/1.45 var(--mono);
 }
 
 .state {
   display: -webkit-box;
   max-width: 100%;
   overflow: hidden;
-  font-weight: 600;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
@@ -220,8 +232,8 @@
 
 .small .card {
   align-items: center;
-  min-height: 46px;
-  padding-block: 0.3rem;
+  min-height: 44px;
+  padding-block: 0.25rem;
   border-radius: var(--corner);
 }
 
@@ -282,22 +294,27 @@
   }
 
   .heading {
-    display: block;
-    padding: 0.8rem 1rem 0.2rem;
-    font-size: var(--size-title);
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--rail);
+    font-size: var(--size-detail);
   }
 
   .number {
-    margin-left: 0.3rem;
-    color: var(--quiet);
     font-family: var(--mono);
+    font-weight: 500;
   }
 
   .scroller {
     padding: 0.6rem 0.6rem 0.75rem;
   }
+}
 
-  .card {
-    padding: 0.65rem 0.75rem 0.7rem 0.6rem;
+@media (forced-colors: active) {
+  .stop::after {
+    background: Highlight;
   }
 }

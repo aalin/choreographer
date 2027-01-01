@@ -1,6 +1,6 @@
 // The graph of the tasks: boxes from left to right, and lines to what waits for them. The server
-// arranges it. The boxes are elements, so they look like the plan and the browser breaks their
-// texts. The lines are on a canvas behind them that is only as large as the screen.
+// arranges it. The boxes are elements, so they look like the cards of the board and the browser
+// breaks their texts. The lines are on a canvas behind them that is only as large as the screen.
 //
 // Nothing is rendered while the graph moves: `draw` puts everything in its place.
 
@@ -391,7 +391,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
       <div ref={top} class={styles.top}>
         {!!count && graph && (
           <button
-            class={`${styles.pill} ${styles.finished}`}
+            class={`${keys.small} ${styles.control} ${styles.finished}`}
             type="button"
             disabled={!isCurrent || isReading}
             onClick={() => setFinished(!finished)}
@@ -424,7 +424,17 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
 }
 
 function Round({ name, onClick, children }: { name: string; onClick: () => void; children: ComponentChildren }) {
-  return <button class={styles.round} type="button" aria-label={name} title={name} onClick={onClick}>{children}</button>;
+  return (
+    <button
+      class={`${keys.small} ${styles.control}`}
+      type="button"
+      aria-label={name}
+      title={name}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
 }
 
 const LOOKS: Record<Look, string> = {
@@ -475,8 +485,8 @@ function Chosen({ project, task, item, section, icon, state }: Shown & { project
       <Disc icon={item.icon} />
       <span class={styles.about}>
         <b><TaskNumbers tasks={[task]} />{item.title}</b>
-        {milestone && <span class={`${styles.whole} ${COLORS.quiet}`}>{milestone}</span>}
-        <span class={colorOf(icon)}>{state}</span>
+        {milestone && <span class={COLORS.quiet}>{milestone}</span>}
+        <span class={`${styles.does} ${colorOf(icon)}`}>{state}</span>
         <span class={styles.more}>Details ›</span>
       </span>
     </PageLink>
@@ -518,14 +528,14 @@ function follow(view: View, last: Arrangement, next: Arrangement, selected: Task
   };
 }
 
-/** The size of a title in the plan, and of its lines, see `map.module.css`. */
+/** The size of a title, as `--size-title` in `base.css`, and of its lines. */
 const TITLE = 0.9375;
 const LINE = 1.32;
-/** From this scale on, a box is like a row in the plan. */
+/** From this scale on, a box has all its texts. */
 const READABLE = 0.62;
 /** Nobody can read less, in pixels. */
 const LEAST = 8;
-/** The size of the name of the milestone, as a part of the title's, and of its line. */
+/** The size of the state and of the name of the milestone, as a part of the title's, and of its line. */
 const NAME = 0.8;
 const NAME_LINE = 1.15;
 
@@ -616,7 +626,7 @@ function drawWays(canvas: HTMLCanvasElement, graph: Arrangement, view: View, sel
   // What belongs to the selected task is above the others.
   for (const isStrong of [false, true]) {
     context.strokeStyle = context.fillStyle = isStrong ? screen.related : screen.line;
-    context.lineWidth = (isStrong ? 4 : 2.5) * thick;
+    context.lineWidth = (isStrong ? 3.5 : 2) * thick;
     context.globalAlpha = selected !== undefined && !isStrong ? 0.3 : 1;
     context.beginPath();
     const arrows = new Path2D();

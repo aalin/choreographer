@@ -8,6 +8,7 @@ import { useCovered } from "./covered";
 import { Disc } from "./disc";
 import { ElapsedTime } from "./elapsed";
 import { Gliding } from "./gliding";
+import { SIGNS } from "./icons";
 import { useKeptScroll, useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
@@ -147,7 +148,7 @@ function Row({ columns, inView, onShow }: RowProps) {
         {columns.map(({ column, name, cards }) => (
           <li key={column}>
             <button
-              class={`${styles.stop} ${LOOKS[column]}`}
+              class={`${styles.stop} ${lookOf(column, cards)}`}
               type="button"
               aria-current={column === inView ? "true" : undefined}
               aria-label={`${name}, ${cards.length}`}
@@ -163,13 +164,17 @@ function Row({ columns, inView, onShow }: RowProps) {
   );
 }
 
+const QUIET = `${states.rest} ${styles.plain}`;
 const LOOKS: Record<Column, string> = {
-  on_hold: states.rest,
-  next: states.rest,
+  on_hold: QUIET,
+  next: QUIET,
   working: states.working,
   needs_you: states.you,
   done: states.good,
 };
+
+/** An empty column has nothing to say. */
+const lookOf = (column: Column, cards: BoardCard[]) => (cards.length > 0 ? LOOKS[column] : QUIET);
 
 /** So many finished tasks are there at first. */
 const NEWEST = 20;
@@ -183,7 +188,7 @@ function ColumnOf({ project, column: { column, name, nothing, cards }, shown }: 
   const isCut = column === "done" && !isAll && cards.length > NEWEST;
   return (
     <section class={styles.column} data-column={column} aria-label={name}>
-      <h2 class={`${styles.heading} ${LOOKS[column]}`}>{name} <span class={styles.number}>{cards.length}</span></h2>
+      <h2 class={`${styles.heading} ${lookOf(column, cards)}`}>{name} <span class={styles.number}>{cards.length}</span></h2>
       <div ref={list} class={styles.scroller} data-list>
         {cards.length === 0 && <p class={COLORS.quiet}>{nothing}</p>}
         <ul class={`${styles.cards} ${column === "done" ? styles.small : ""}`}>
@@ -234,7 +239,11 @@ function Card({ project, column, card, item, section, icon, state, after, time }
   );
   // Other work has no details.
   if (task === null) return <div class={styles.card}>{content}</div>;
-  return <PageLink class={`${styles.card} ${styles.link}`} to={{ project, view: "board", task }}>{content}</PageLink>;
+  const [look] = SIGNS[item.icon];
+  const line = look === "you" ? styles.you : look === "bad" ? styles.bad : "";
+  return (
+    <PageLink class={`${styles.card} ${styles.link} ${line}`} to={{ project, view: "board", task }}>{content}</PageLink>
+  );
 }
 
 /** The group of a task, and its milestone. */

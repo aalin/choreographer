@@ -1905,14 +1905,14 @@ function isFree(from, all6) {
 }
 function Places({ stops: stops2, current: current3, card: card6, onArrive, children }) {
   const all6 = _2(null);
-  const pill3 = _2(null);
+  const pill2 = _2(null);
   const stretch = _2(pulled(current3, 0));
   const moving2 = _2(void 0);
   const goal = _2(current3);
   const shownCard = _2(card6);
   const isKeyboardOpen = useIsKeyboardOpen();
   const elements = () => [...all6.current.querySelectorAll(":scope > [data-place]")];
-  const pillParts = () => [...pill3.current?.children ?? []].map((element, index) => [
+  const pillParts = () => [...pill2.current?.children ?? []].map((element, index) => [
     element,
     (at4) => {
       const half = isCalm() ? 0 : stretch.current(at4);
@@ -2009,7 +2009,7 @@ function Places({ stops: stops2, current: current3, card: card6, onArrive, child
     /* @__PURE__ */ a3("div", { ref: all6, class: `${places} ${isKeyboardOpen ? withoutBar : ""}`, children }),
     stops2.length > 1 && /* @__PURE__ */ a3("nav", { class: bar, "aria-label": "Places", hidden: isKeyboardOpen, children: /* @__PURE__ */ a3("ul", { class: stops, children: stops2.map((stop5, index) => /* @__PURE__ */ a3("li", { class: stop, children: [
       /* @__PURE__ */ a3(StopLink, { stop: stop5, isCurrent: index === current3, onOpen: () => goTo2(index, void 0, index === current3) }),
-      index === 0 && /* @__PURE__ */ a3("span", { ref: pill3, class: pill, "aria-hidden": "true", children: [
+      index === 0 && /* @__PURE__ */ a3("span", { ref: pill2, class: pill, "aria-hidden": "true", children: [
         /* @__PURE__ */ a3("i", {}),
         /* @__PURE__ */ a3("i", {}),
         /* @__PURE__ */ a3("i", {})
@@ -2295,8 +2295,8 @@ function fileAt(path3, { paths, names: names4, roots }) {
   return own3 !== void 0 && paths.has(own3) ? own3 : void 0;
 }
 function targetOf(text14, known3) {
-  const whole6 = fileAt(text14, known3);
-  if (whole6 !== void 0) return { file: whole6 };
+  const whole5 = fileAt(text14, known3);
+  if (whole5 !== void 0) return { file: whole5 };
   const [, path3, first3, last2] = /^(.+?):(\d{1,7})(?:[-–](\d{1,7})|:\d{1,7})?$/.exec(text14) ?? [];
   const file3 = path3 === void 0 ? void 0 : fileAt(path3, known3);
   const line8 = Number(first3);
@@ -2573,10 +2573,10 @@ function partsOf2(source) {
   let fence;
   let isApart = false;
   let next3 = 0;
-  for (const whole6 of source.split("\n")) {
+  for (const whole5 of source.split("\n")) {
     let start2 = next3;
-    let text14 = whole6;
-    const end3 = start2 + whole6.length;
+    let text14 = whole5;
+    const end3 = start2 + whole5.length;
     next3 = end3 + 1;
     const skip = (count6) => {
       start2 += count6;
@@ -2760,7 +2760,7 @@ function blocksOf(text14) {
     if (isApart) finish();
     if (content5.length > 0) add3("\n");
     let at4 = range[0] === 0 ? 0 : source.lastIndexOf("\n", range[0] - 1) + 1;
-    const plain = (end3) => {
+    const plain2 = (end3) => {
       const text15 = source.slice(at4, end3).replace(ESCAPED, "$1");
       if (isInside) return add3(text15);
       const isStart = at4 === 0 || source[at4 - 1] === "\n";
@@ -2771,11 +2771,11 @@ function blocksOf(text14) {
       add3(lines5.join("\n"));
     };
     for (const span of spansOf(lines4)) {
-      plain(span.range[0]);
+      plain2(span.range[0]);
       content5.push({ type: "code", text: span.text });
       at4 = span.range[1];
     }
-    plain(range[1]);
+    plain2(range[1]);
   }
   finish();
   return blocks;
@@ -3755,6 +3755,7 @@ var row3 = "board_row";
 var stop3 = "board_stop";
 var count3 = "board_count";
 var name2 = "board_name";
+var plain = "board_plain";
 var content2 = "board_content";
 var columns = "board_columns";
 var column = "board_column";
@@ -3763,6 +3764,8 @@ var scroller = "board_scroller";
 var cards = "board_cards";
 var card = "board_card";
 var link4 = "board_link";
+var you3 = "board_you";
+var bad5 = "board_bad";
 var text4 = "board_text";
 var title4 = "board_title";
 var place5 = "board_place";
@@ -4168,7 +4171,7 @@ function Row({ columns: columns3, inView, onShow }) {
   return /* @__PURE__ */ a3("nav", { class: row3, "aria-label": "Columns", children: /* @__PURE__ */ a3("ul", { ref: row11, children: columns3.map(({ column: column4, name: name8, cards: cards3 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
     "button",
     {
-      class: `${stop3} ${LOOKS[column4]}`,
+      class: `${stop3} ${lookOf(column4, cards3)}`,
       type: "button",
       "aria-current": column4 === inView ? "true" : void 0,
       "aria-label": `${name8}, ${cards3.length}`,
@@ -4180,13 +4183,15 @@ function Row({ columns: columns3, inView, onShow }) {
     }
   ) }, column4)) }) });
 }
+var QUIET2 = `${rest} ${plain}`;
 var LOOKS = {
-  on_hold: rest,
-  next: rest,
+  on_hold: QUIET2,
+  next: QUIET2,
   working,
   needs_you: you,
   done: good
 };
+var lookOf = (column4, cards3) => cards3.length > 0 ? LOOKS[column4] : QUIET2;
 var NEWEST = 20;
 function ColumnOf({ project: project2, column: { column: column4, name: name8, nothing: nothing2, cards: cards3 }, shown }) {
   const [isAll, setAll] = useKeptState(`board ${project2} ${column4} all`, () => false, true);
@@ -4194,7 +4199,7 @@ function ColumnOf({ project: project2, column: { column: column4, name: name8, n
   useKeptScroll(list10, `board ${project2} ${column4}`, () => true, true);
   const isCut = column4 === "done" && !isAll && cards3.length > NEWEST;
   return /* @__PURE__ */ a3("section", { class: column, "data-column": column4, "aria-label": name8, children: [
-    /* @__PURE__ */ a3("h2", { class: `${heading2} ${LOOKS[column4]}`, children: [
+    /* @__PURE__ */ a3("h2", { class: `${heading2} ${lookOf(column4, cards3)}`, children: [
       name8,
       " ",
       /* @__PURE__ */ a3("span", { class: number2, children: cards3.length })
@@ -4240,7 +4245,9 @@ function Card({ project: project2, column: column4, card: card6, item: item3, se
     ] })
   ] });
   if (task3 === null) return /* @__PURE__ */ a3("div", { class: card, children: content5 });
-  return /* @__PURE__ */ a3(PageLink, { class: `${card} ${link4}`, to: { project: project2, view: "board", task: task3 }, children: content5 });
+  const [look] = SIGNS[item3.icon];
+  const line8 = look === "you" ? you3 : look === "bad" ? bad5 : "";
+  return /* @__PURE__ */ a3(PageLink, { class: `${card} ${link4} ${line8}`, to: { project: project2, view: "board", task: task3 }, children: content5 });
 }
 function aboutOf({ task: task3, with: others }, section3) {
   if (task3 === null) return "Not in the plan";
@@ -4920,25 +4927,25 @@ function Steps({ steps: steps2 }) {
 }
 
 // src/opened.tsx
-function WholeEntry({ whole: whole6, version: version2 }) {
-  return /* @__PURE__ */ a3("div", { class: whole, children: /* @__PURE__ */ a3(Content, { whole: whole6, version: version2 }) });
+function WholeEntry({ whole: whole5, version: version2 }) {
+  return /* @__PURE__ */ a3("div", { class: whole, children: /* @__PURE__ */ a3(Content, { whole: whole5, version: version2 }) });
 }
-function Content({ whole: whole6, version: version2 }) {
-  switch (whole6.type) {
+function Content({ whole: whole5, version: version2 }) {
+  switch (whole5.type) {
     case "text":
-      return /* @__PURE__ */ a3(Markdown, { blocks: whole6.text });
+      return /* @__PURE__ */ a3(Markdown, { blocks: whole5.text });
     case "plain":
-      return /* @__PURE__ */ a3("p", { class: `can-select ${text5}`, children: whole6.text });
+      return /* @__PURE__ */ a3("p", { class: `can-select ${text5}`, children: whole5.text });
     case "ended":
       return /* @__PURE__ */ a3($, { children: [
-        whole6.error && /* @__PURE__ */ a3("p", { class: `can-select ${text5} ${COLORS.bad}`, children: whole6.error }),
-        whole6.denied.length > 0 && /* @__PURE__ */ a3($, { children: [
+        whole5.error && /* @__PURE__ */ a3("p", { class: `can-select ${text5} ${COLORS.bad}`, children: whole5.error }),
+        whole5.denied.length > 0 && /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3("p", { children: "Not allowed:" }),
-          whole6.denied.map((text14, index) => /* @__PURE__ */ a3(Box, { name: "Not allowed", text: text14, isWrapped: true }, index))
+          whole5.denied.map((text14, index) => /* @__PURE__ */ a3(Box, { name: "Not allowed", text: text14, isWrapped: true }, index))
         ] })
       ] });
     case "call":
-      return /* @__PURE__ */ a3(Call, { call: whole6, version: version2 });
+      return /* @__PURE__ */ a3(Call, { call: whole5, version: version2 });
   }
 }
 function Call({ call: call2, version: version2 }) {
@@ -5047,12 +5054,12 @@ function useWhole(source, entry3, isOpen2, version2) {
         const asked = wanted2.current;
         return ask({ type: "read_entry", project: project2, work: work2, entry: entry3 }, (answer3) => {
           if (answer3?.type !== "entry") return goOn();
-          const { whole: whole6, version: version3 } = answer3;
-          if (whole6 || !wholes.has(entry3)) wholes.set(entry3, { whole: whole6, version: version3 });
+          const { whole: whole5, version: version3 } = answer3;
+          if (whole5 || !wholes.has(entry3)) wholes.set(entry3, { whole: whole5, version: version3 });
           stop5?.();
           stop5 = void 0;
           setCount((last2) => last2 + 1);
-          if (whole6 && wanted2.current !== asked) start2.current();
+          if (whole5 && wanted2.current !== asked) start2.current();
         });
       });
     };
@@ -5193,11 +5200,11 @@ var CALLS = {
   unfinished: [unfinished, "not finished"]
 };
 function Line({ above: above5, entry: { id, said: said2, version: version2 }, isOpen: isOpen2, source, onToggle }) {
-  const whole6 = useWhole(source, id, isOpen2, version2);
-  const notice5 = isOpen2 && !whole6 && /* @__PURE__ */ a3("p", { class: `${notice4} ${COLORS.quiet}`, children: whole6 === null ? "This entry is not kept any more." : source.canRead ? "Reading..." : "This cannot be read now." });
+  const whole5 = useWhole(source, id, isOpen2, version2);
+  const notice5 = isOpen2 && !whole5 && /* @__PURE__ */ a3("p", { class: `${notice4} ${COLORS.quiet}`, children: whole5 === null ? "This entry is not kept any more." : source.canRead ? "Reading..." : "This cannot be read now." });
   if (said2.type === "text") {
     return /* @__PURE__ */ a3("li", { class: said, "data-entry": true, children: [
-      /* @__PURE__ */ a3(Markdown, { blocks: isOpen2 && whole6?.type === "text" ? whole6.text : said2.text }),
+      /* @__PURE__ */ a3(Markdown, { blocks: isOpen2 && whole5?.type === "text" ? whole5.text : said2.text }),
       notice5,
       version2 !== void 0 && /* @__PURE__ */ a3("button", { class: more2, type: "button", "aria-expanded": isOpen2, onClick: onToggle, children: isOpen2 ? "− Show less" : "+ Show all of it" })
     ] });
@@ -5211,7 +5218,7 @@ function Line({ above: above5, entry: { id, said: said2, version: version2 }, is
   return /* @__PURE__ */ a3("li", { "data-entry": true, children: [
     version2 === void 0 ? /* @__PURE__ */ a3("div", { class: `can-select ${call} ${look}`, children: content5 }) : /* @__PURE__ */ a3("button", { class: `${call} ${opens} ${look}`, type: "button", "aria-expanded": isOpen2, onClick: onToggle, children: content5 }),
     notice5,
-    isOpen2 && whole6 && /* @__PURE__ */ a3(WholeEntry, { whole: whole6, version: version2 }),
+    isOpen2 && whole5 && /* @__PURE__ */ a3(WholeEntry, { whole: whole5, version: version2 }),
     said2.images.length > 0 && /* @__PURE__ */ a3("div", { class: images2, children: /* @__PURE__ */ a3(SeenPictures, { above: above5, images: said2.images.map((file3) => ({ key: file3, file: file3 })), by: "the agent" }) })
   ] });
 }
@@ -7799,12 +7806,12 @@ var ways = "graph_ways";
 var world = "graph_world";
 var box4 = "graph_box";
 var good3 = "graph_good";
-var bad5 = "graph_bad";
+var bad6 = "graph_bad";
 var working5 = "graph_working";
-var you3 = "graph_you";
+var you4 = "graph_you";
+var rest3 = "graph_rest";
 var hold3 = "graph_hold";
 var strip = "graph_strip";
-var rest3 = "graph_rest";
 var text8 = "graph_text";
 var title7 = "graph_title";
 var state4 = "graph_state";
@@ -7820,15 +7827,14 @@ var behind = "graph_behind";
 var top3 = "graph_top";
 var zoom2 = "graph_zoom";
 var bottom = "graph_bottom";
-var pill2 = "graph_pill";
-var round = "graph_round";
-var finished2 = "graph_finished";
+var control = "graph_control";
 var problem5 = "graph_problem";
+var card4 = "graph_card";
+var finished2 = "graph_finished";
 var empty2 = "graph_empty";
 var low = "graph_low";
-var card4 = "graph_card";
 var about5 = "graph_about";
-var whole3 = "graph_whole";
+var does = "graph_does";
 var more3 = "graph_more";
 
 // src/pinch.ts
@@ -8255,7 +8261,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
       !!count6 && graph && /* @__PURE__ */ a3(
         "button",
         {
-          class: `${pill2} ${finished2}`,
+          class: `${small} ${control} ${finished2}`,
           type: "button",
           disabled: !isCurrent || isReading,
           onClick: () => setFinished(!finished3),
@@ -8287,13 +8293,23 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
   ] });
 }
 function Round({ name: name8, onClick, children }) {
-  return /* @__PURE__ */ a3("button", { class: round, type: "button", "aria-label": name8, title: name8, onClick, children });
+  return /* @__PURE__ */ a3(
+    "button",
+    {
+      class: `${small} ${control}`,
+      type: "button",
+      "aria-label": name8,
+      title: name8,
+      onClick,
+      children
+    }
+  );
 }
 var LOOKS4 = {
   good: good3,
-  bad: bad5,
+  bad: bad6,
   working: working5,
-  you: you3,
+  you: you4,
   rest: rest3,
   hold: hold3
 };
@@ -8337,8 +8353,8 @@ function Chosen({ project: project2, task: task3, item: item3, section: section3
         /* @__PURE__ */ a3(TaskNumbers, { tasks: [task3] }),
         item3.title
       ] }),
-      milestone4 && /* @__PURE__ */ a3("span", { class: `${whole3} ${COLORS.quiet}`, children: milestone4 }),
-      /* @__PURE__ */ a3("span", { class: colorOf(icon2), children: state8 }),
+      milestone4 && /* @__PURE__ */ a3("span", { class: COLORS.quiet, children: milestone4 }),
+      /* @__PURE__ */ a3("span", { class: `${does} ${colorOf(icon2)}`, children: state8 }),
       /* @__PURE__ */ a3("span", { class: more3, children: "Details ›" })
     ] })
   ] });
@@ -8437,7 +8453,7 @@ function drawWays(canvas, graph, view, selected2, screen) {
   const isRelated = ({ from, to }) => selected2 !== void 0 && (from === selected2 || to.includes(selected2));
   for (const isStrong of [false, true]) {
     context.strokeStyle = context.fillStyle = isStrong ? screen.related : screen.line;
-    context.lineWidth = (isStrong ? 4 : 2.5) * thick;
+    context.lineWidth = (isStrong ? 3.5 : 2) * thick;
     context.globalAlpha = selected2 !== void 0 && !isStrong ? 0.3 : 1;
     context.beginPath();
     const arrows = new Path2D();
@@ -8818,7 +8834,7 @@ var closed = "ideas_closed";
 // src/message.module.css
 var message = "message_message";
 var first2 = "message_first";
-var you4 = "message_you";
+var you5 = "message_you";
 var bubble2 = "message_bubble";
 var architect4 = "message_architect";
 var name7 = "message_name";
@@ -8950,7 +8966,7 @@ function placeImages(messages, images4) {
 // src/message.tsx
 var NAMES = { user: "You", planner: "Planner", agent: "Connected agent", architect: "Architect" };
 var TO_ARCHITECT = "You ask the architect";
-var LOOKS5 = { user: you4, architect: architect4 };
+var LOOKS5 = { user: you5, architect: architect4 };
 function Bubble({ from, name: name8, at: at4, isFirst: isFirst2, foot: foot2, children }) {
   return /* @__PURE__ */ a3("div", { class: `${message} ${LOOKS5[from] ?? ""} ${isFirst2 ? first2 : ""}`, children: [
     /* @__PURE__ */ a3("div", { class: bubble2, children: [
@@ -9045,7 +9061,7 @@ var talk2 = "talk_talk";
 var images3 = "talk_images";
 var hint4 = "talk_hint";
 var day = "talk_day";
-var does = "talk_does";
+var does2 = "talk_does";
 var waits = "talk_waits";
 var newest2 = "talk_newest";
 
@@ -9304,7 +9320,7 @@ function Talk(props) {
   const { isReadUnknown, unknown: unknown2, closed: closed2 } = props;
   useStore(conversation);
   useStore(outbox);
-  const { messages, images: images4, read: read4, does: does2, writing, architectSince } = conversation;
+  const { messages, images: images4, read: read4, does: does3, writing, architectSince } = conversation;
   const isCurrent = status2[0] === "good";
   const isByUser = messages?.filter((message2) => message2.for_architect).at(-1)?.from.type === "user";
   const told = A2(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
@@ -9353,7 +9369,7 @@ function Talk(props) {
       /* @__PURE__ */ a3("div", { ref: list10, class: `${list6} ${isCurrent ? "" : old}`, children: /* @__PURE__ */ a3("div", { ref: content5, class: content4, children: [
         missing,
         isShown && !messages && !isBegun && (isCurrent || status2[0] === "quiet") && /* @__PURE__ */ a3(TalkShape, {}),
-        isShown && isEmpty2 && !does2 && /* @__PURE__ */ a3("p", { class: hint4, children: props.hint }),
+        isShown && isEmpty2 && !does3 && /* @__PURE__ */ a3("p", { class: hint4, children: props.hint }),
         isShown && /* @__PURE__ */ a3("div", { ref: talk3, class: talk2, children: [
           said2,
           told.map((one, index) => /* @__PURE__ */ a3(
@@ -9378,9 +9394,9 @@ function Talk(props) {
             isFirst: told.length > 0 || isFirst(last2, "planner", Date.now())
           }
         ),
-        isShown && isCurrent && does2 && /* @__PURE__ */ a3("p", { class: `${does} ${working3}`, role: "status", children: [
+        isShown && isCurrent && does3 && /* @__PURE__ */ a3("p", { class: `${does2} ${working3}`, role: "status", children: [
           /* @__PURE__ */ a3(Dots, {}),
-          /* @__PURE__ */ a3("span", { class: text, children: does2 })
+          /* @__PURE__ */ a3("span", { class: text, children: does3 })
         ] }),
         isShown && isCurrent && /* @__PURE__ */ a3(ArchitectLine, { ...{ place: place8, architectSince }, who: isByUser ? void 0 : speaker.who, thinks: props.thinks }),
         isShown && isCurrent && props.end
@@ -9681,7 +9697,7 @@ var Conversation = class extends Store {
   session = null;
   /** When the question was asked that the architect has not answered yet. */
   architectSince = null;
-  hear({ messages, seen: seen2, is_all, read: read4, does: does2, writing, session, architect_since }) {
+  hear({ messages, seen: seen2, is_all, read: read4, does: does3, writing, session, architect_since }) {
     if (is_all || !this.messages) {
       this.messages = messages;
       this.images = [];
@@ -9696,7 +9712,7 @@ var Conversation = class extends Store {
     }
     if (seen2.length > 0) this.images = [...this.images, ...seen2];
     this.read = read4;
-    this.does = does2;
+    this.does = does3;
     this.session = session;
     this.architectSince = architect_since;
     this.writing = [...this.writing.slice(0, writing.keep), ...writing.blocks];
@@ -10097,8 +10113,8 @@ var row9 = "map_row";
 var body = "map_body";
 var disc3 = "map_disc";
 var title9 = "map_title";
-var whole4 = "map_whole";
-var you5 = "map_you";
+var whole3 = "map_whole";
+var you6 = "map_you";
 var state6 = "map_state";
 var hold4 = "map_hold";
 var now = "map_now";
@@ -10314,7 +10330,7 @@ function Title({ task: task3, title: title12, project: project2 }) {
     task3 !== null && /* @__PURE__ */ a3(TaskNumbers, { tasks: [task3] }),
     title12
   ] });
-  return /* @__PURE__ */ a3("p", { class: title9, children: project2 !== void 0 && task3 !== null ? /* @__PURE__ */ a3(PageLink, { class: whole4, to: { project: project2, task: task3 }, children: content5 }) : content5 });
+  return /* @__PURE__ */ a3("p", { class: title9, children: project2 !== void 0 && task3 !== null ? /* @__PURE__ */ a3(PageLink, { class: whole3, to: { project: project2, task: task3 }, children: content5 }) : content5 });
 }
 function Row3({ project: project2, item: item3, agent: agent2, isCurrent, canShow, onShow }) {
   const { icon: icon2, work: work2, task: task3, title: title12, words, time: time3 } = item3;
@@ -10324,7 +10340,7 @@ function Row3({ project: project2, item: item3, agent: agent2, isCurrent, canSho
   const isMoving = useIsVisible(row11, isWorking) && isWorking;
   const isFirst2 = agent2?.task === task3;
   const needsUser = look === "you" || icon2 === "failed";
-  const looks = [look === "hold" && hold4, needsUser && you5, isMoving && moving];
+  const looks = [look === "hold" && hold4, needsUser && you6, isMoving && moving];
   const links = (tasks2) => /* @__PURE__ */ a3(TaskLinks, { ...{ tasks: tasks2, canShow, onShow } });
   return /* @__PURE__ */ a3(
     "li",
@@ -10357,11 +10373,11 @@ function Row3({ project: project2, item: item3, agent: agent2, isCurrent, canSho
   );
 }
 function StepBar({ steps: { number: number5, count: count6 } }) {
-  const lookOf = (step2) => {
+  const lookOf2 = (step2) => {
     if (step2 < number5) return full;
     return step2 === number5 ? at3 : "";
   };
-  return /* @__PURE__ */ a3("div", { class: steps, "aria-hidden": "true", children: Array.from({ length: count6 }, (_3, index) => /* @__PURE__ */ a3("i", { class: lookOf(index + 1) }, index)) });
+  return /* @__PURE__ */ a3("div", { class: steps, "aria-hidden": "true", children: Array.from({ length: count6 }, (_3, index) => /* @__PURE__ */ a3("i", { class: lookOf2(index + 1) }, index)) });
 }
 function Finished({ project: project2, section: section3, onClose }) {
   const { finished: finished3 } = section3;
@@ -11132,8 +11148,8 @@ ${one.text}`),
     if (hasComment) {
       return ["warning", comments === 1 ? "You have an unsent comment. Send it, or remove it to approve." : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
     }
-    const whole6 = isNew ? "Approve means all changes, also those that are not shown here." : "";
-    return failed7 > 0 ? ["bad", `${failure} ${whole6}`.trim()] : ["quiet", whole6];
+    const whole5 = isNew ? "Approve means all changes, also those that are not shown here." : "";
+    return failed7 > 0 ? ["bad", `${failure} ${whole5}`.trim()] : ["quiet", whole5];
   })();
   const back2 = /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setStep("look"), children: "Back" }, "back");
   const buttons2 = () => {
@@ -11439,7 +11455,7 @@ var hint5 = "needs_hint";
 
 // src/swipe.ts
 var HAS_END = "onscrollend" in window;
-var QUIET2 = HAS_END ? 500 : 150;
+var QUIET3 = HAS_END ? 500 : 150;
 var WHEEL2 = 200;
 function frontOf(list10) {
   const cards3 = [...list10.children];
@@ -11471,7 +11487,7 @@ function useSwipe(onFront) {
   };
   const restSoon = (list10) => {
     clearTimeout(swipe.timer);
-    swipe.timer = setTimeout(() => rest4(list10), QUIET2);
+    swipe.timer = setTimeout(() => rest4(list10), QUIET3);
   };
   const release4 = ({ currentTarget, touches }) => {
     swipe.isHeld = touches.length > 0;
@@ -11626,7 +11642,7 @@ var labels = "usage_labels";
 var current2 = "usage_current";
 var exact = "usage_exact";
 var note5 = "usage_note";
-var whole5 = "usage_whole";
+var whole4 = "usage_whole";
 var kinds2 = "usage_kinds";
 var most = "usage_most";
 var row10 = "usage_row";
@@ -11915,7 +11931,7 @@ function Kinds({ measured: { kinds: kinds3 } }) {
   const all6 = kinds3.reduce((sum2, { size: size2 }) => sum2 + size2, 0);
   return /* @__PURE__ */ a3("section", { class: part, children: [
     /* @__PURE__ */ a3("h3", { class: section, children: "By kind" }),
-    /* @__PURE__ */ a3("div", { class: whole5, "aria-hidden": "true", children: kinds3.map(({ kind: kind3, name: name8, size: size2 }) => /* @__PURE__ */ a3("div", { class: `${KINDS2[kind3]} ${size2 > 0 ? some : ""}`, style: { width: percent(size2, all6) } }, name8)) }),
+    /* @__PURE__ */ a3("div", { class: whole4, "aria-hidden": "true", children: kinds3.map(({ kind: kind3, name: name8, size: size2 }) => /* @__PURE__ */ a3("div", { class: `${KINDS2[kind3]} ${size2 > 0 ? some : ""}`, style: { width: percent(size2, all6) } }, name8)) }),
     /* @__PURE__ */ a3("ul", { class: kinds2, children: kinds3.map(({ kind: kind3, name: name8, share }) => /* @__PURE__ */ a3("li", { children: [
       /* @__PURE__ */ a3("i", { class: `${mark4} ${KINDS2[kind3]}` }),
       name8,
