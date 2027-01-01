@@ -355,6 +355,7 @@ mod tests {
                 work.pause = Some(Box::new(Pause {
                     by: Author::User,
                     reason: None,
+                    since: None,
                 }));
             }
         };
@@ -442,6 +443,8 @@ mod tests {
             kind: choreographer_core::usage::RunKind::Review,
             cost: choreographer_core::usage::Cost::Running,
             model: None,
+            started_at: None,
+            ended_at: None,
         }];
         assert_eq!(reason(&app), "the planner prepares task 6");
         app.project.as_mut().unwrap().untrusted = vec!["setup: a".into()];

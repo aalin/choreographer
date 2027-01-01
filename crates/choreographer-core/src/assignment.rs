@@ -105,6 +105,10 @@ pub struct Assignment {
     pub id: AssignmentId,
     pub title: String,
     pub state: AssignmentState,
+    /// When `state` changed for the last time, in milliseconds since the Unix epoch. Nothing if that
+    /// is not known. `times.rs` tells since when it is in the state that the user sees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_since: Option<i64>,
     pub outcome: Option<Outcome>,
     /// The worker's summary, or the reason for a failure.
     pub summary: Option<String>,
@@ -195,6 +199,9 @@ pub struct Pause {
     pub by: Author,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// In milliseconds since the Unix epoch. Nothing if that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
 }
 
 impl Assignment {
@@ -483,6 +490,10 @@ pub struct Question {
     pub parts: Vec<Part>,
     #[serde(default)]
     pub waits_for: Respondent,
+    /// Since when it waits for them, in milliseconds since the Unix epoch. Nothing if that is not
+    /// known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
     /// What the planner would answer, if it left the decision to the user.
     #[serde(default)]
     pub recommendation: Option<String>,
@@ -501,6 +512,7 @@ impl Question {
             id,
             parts,
             waits_for: Respondent::User,
+            since: None,
             recommendation: None,
             recommended: Vec::new(),
             from_connected: Vec::new(),

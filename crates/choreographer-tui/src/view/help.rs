@@ -214,6 +214,7 @@ fn states() -> Vec<(State, &'static str)> {
             State::WorkPaused(Box::new(Pause {
                 by: Author::User,
                 reason: None,
+                since: None,
             })),
             "the worker goes on only after you press H",
         ),

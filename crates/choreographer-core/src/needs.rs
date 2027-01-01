@@ -184,6 +184,7 @@ mod tests {
             author: Author::Planner,
             reason: "It is needed\nfor more".into(),
             causes: Vec::new(),
+            created_at: None,
             edits: Vec::new(),
             revision: 1,
             result: Ok(Graph::default()),
@@ -198,6 +199,7 @@ mod tests {
         paused.pause = Some(Box::new(Pause {
             by: Author::User,
             reason: None,
+            since: None,
         }));
         kept.assignments = vec![
             assignment(1, AssignmentState::Failed),

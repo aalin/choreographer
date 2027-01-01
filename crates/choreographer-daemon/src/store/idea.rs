@@ -295,14 +295,17 @@ impl Store {
     /// The questions of an idea that wait for the user, oldest first.
     pub fn open_idea_questions(&self, project: ProjectId, id: IdeaId) -> Result<Vec<Question>> {
         self.idea_summary(project, id)?;
-        let sql = "SELECT id, asks FROM idea_messages q
+        let sql = "SELECT id, asks, created_at FROM idea_messages q
                    WHERE idea_id = ?1 AND asks IS NOT NULL
                        AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)
                    ORDER BY id";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([id.0], |row| {
             let asks: String = row.get(1)?;
-            Ok(Question::new(QuestionId(row.get(0)?), asking::parse(&asks)))
+            Ok(Question {
+                since: row.get(2)?,
+                ..Question::new(QuestionId(row.get(0)?), asking::parse(&asks))
+            })
         })?;
         let mut questions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         self.read_recommended(&mut questions, AskedId::Idea)?;

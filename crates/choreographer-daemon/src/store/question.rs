@@ -15,6 +15,7 @@ pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Option<Question>> {
         id: QuestionId(id),
         parts: parts(row)?,
         waits_for: Respondent::parse(&waits_for).expect("the schema only allows known respondents"),
+        since: row.get("waits_since")?,
         recommendation: row.get("recommendation")?,
         recommended: serde_json::from_str(&recommended).unwrap_or_default(),
         from_connected: Vec::new(),

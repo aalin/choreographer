@@ -378,6 +378,7 @@ mod tests {
             reason: "More".into(),
             revision: plan.revision,
             causes: Vec::new(),
+            created_at: None,
             edits: Vec::new(),
             result: Ok(graph),
         }];

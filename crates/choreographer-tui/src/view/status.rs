@@ -781,6 +781,8 @@ mod tests {
                 kind,
                 cost,
                 model: None,
+                started_at: None,
+                ended_at: None,
             }];
         }
         app.project.as_mut().unwrap().planning = true;

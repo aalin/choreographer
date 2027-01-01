@@ -19,7 +19,12 @@ impl State {
             return Err(Error("this work is being cancelled".into()));
         }
         let reason = Some(one_line(reason)).filter(|reason| !reason.is_empty());
-        let pause = Pause { by, reason };
+        let pause = Pause {
+            by,
+            reason,
+            // The database keeps it.
+            since: None,
+        };
         self.store.pause_work(id, &pause)?;
         if let Some(active) = active {
             active.stop.get_or_insert(Stop::Interrupt);

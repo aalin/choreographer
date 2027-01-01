@@ -421,7 +421,7 @@ impl Store {
     fn costs(&self, condition: &str, id: i64) -> Result<Vec<OwnedRun>> {
         let sql = format!(
             "SELECT r.assignment_id, r.kind, r.session, r.cost_usd, r.ended_at IS NOT NULL,
-                 r.model, r.id
+                 r.model, r.id, r.started_at, r.ended_at
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
              WHERE {condition} ORDER BY r.id"
         );
@@ -449,10 +449,16 @@ impl Store {
             };
             let kind = kind.as_deref().and_then(RunKind::parse);
             let kind = kind.unwrap_or(RunKind::Work);
-            let model = row.get(5)?;
             let assignment = row.get::<_, Option<i64>>(0)?.map(AssignmentId);
             let id = RunId(row.get(6)?);
-            runs.push((id, assignment, RunUsage { kind, cost, model }));
+            let run = RunUsage {
+                kind,
+                cost,
+                model: row.get(5)?,
+                started_at: row.get(7)?,
+                ended_at: row.get(8)?,
+            };
+            runs.push((id, assignment, run));
         }
         Ok(runs)
     }

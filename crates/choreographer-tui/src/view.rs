@@ -1635,6 +1635,8 @@ pub(crate) mod tests {
             kind,
             cost,
             model: None,
+            started_at: None,
+            ended_at: None,
         })
         .to_vec();
         work.runs.iter().for_each(|run| work.usage.add(run.cost));

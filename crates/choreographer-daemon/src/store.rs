@@ -29,6 +29,8 @@ mod search;
 pub(crate) mod seen;
 mod settled;
 mod steer;
+#[cfg(test)]
+mod times;
 mod usage;
 
 pub use all_asked::{About, Asked, AskedFilter};
@@ -469,6 +471,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("store/suggestions.sql"),
     include_str!("store/architect.sql"),
     include_str!("store/to_architect.sql"),
+    include_str!("store/times.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -1314,7 +1317,8 @@ fn continued(prompt: &str) -> String {
 
 const SELECT_ASSIGNMENT: &str = "
     SELECT a.*, t.id AS task_id, t.title, t.description, q.id AS question_id, q.question, q.options,
-        q.parts, q.waits_for, q.recommendation, q.recommended FROM assignments a
+        q.parts, q.waits_for, q.recommendation, q.recommended,
+        q.waits_since FROM assignments a
     JOIN tasks t ON t.id = (SELECT min(id) FROM tasks WHERE assignment_id = a.id)
     LEFT JOIN questions q ON q.assignment_id = a.id AND q.answer IS NULL";
 
@@ -1358,6 +1362,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             id: AssignmentId(row.get("id")?),
             title: task.title.clone(),
             state: AssignmentState::parse(&state).expect("the schema only allows known states"),
+            state_since: row.get("state_since")?,
             outcome: outcome.as_deref().and_then(Outcome::parse),
             summary: row.get("summary")?,
             decision: row.get("decision")?,

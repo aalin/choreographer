@@ -310,6 +310,9 @@ pub struct Proposal {
     /// As in [`Revision`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub causes: Vec<Cause>,
+    /// When it was made, in milliseconds since the Unix epoch. Nothing if the daemon is older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<i64>,
     pub edits: Vec<Edit>,
     /// The revision that `result` builds on.
     pub revision: i64,

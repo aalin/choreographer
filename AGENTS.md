@@ -1,6 +1,6 @@
 # Choreographer
 
-A planner keeps a graph of tasks, coding agents do them in parallel in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, commands, MCP server and web page are its clients.
+A planner keeps a graph of tasks, coding agents do them in parallel in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. TUI, commands, MCP server and web page are clients.
 
 ## How to find your way
 
@@ -10,7 +10,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 ## Crates (in `crates/`)
 
-- `choreographer-core`: domain types, graph rules, scheduling, protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage), `draft.rs` (ideas), `to_architect.rs` (`@architect`) and `diff.rs`.
+- `choreographer-core`: domain types, graph rules, scheduling, protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage), `times.rs` (durations), `draft.rs` (ideas), `to_architect.rs` (`@architect`) and `diff.rs`.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.

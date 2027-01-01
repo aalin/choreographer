@@ -41,6 +41,7 @@ pub mod spent;
 pub mod state;
 pub mod text;
 pub mod theme;
+pub mod times;
 pub mod to_architect;
 pub mod topic;
 pub mod usage;

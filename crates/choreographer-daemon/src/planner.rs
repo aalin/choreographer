@@ -30,6 +30,7 @@ use choreographer_core::question::{self, Part};
 use choreographer_core::scheduler;
 use choreographer_core::search::Hit;
 use choreographer_core::settled::SettledBy;
+use choreographer_core::times;
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -693,7 +694,10 @@ impl State {
             TalkCall::ReadWork { assignment } => {
                 let found = self.assignment_of(project, assignment)?;
                 let activity = readable(&self.activity(assignment)?);
-                Ok(json!({ "work": found.shown, "activity": activity }).to_string())
+                Ok(
+                    json!({ "work": times::without(found.shown), "activity": activity })
+                        .to_string(),
+                )
             }
         }
     }
@@ -820,7 +824,8 @@ impl State {
                 if let Some(work) = &mut work {
                     work.shown.suggestions.clear();
                 }
-                let mut answer = json!({ "task": found, "work": work.map(|work| work.shown) });
+                let work = work.map(|work| times::without(work.shown));
+                let mut answer = json!({ "task": found, "work": work });
                 let directory = images::directory(&self.paths, project);
                 let images = found.images.iter().map(|image| {
                     let path = directory.join(&image.file);
@@ -1228,7 +1233,7 @@ fn readable_plan(plan: &Plan, pauses: &HashMap<AssignmentId, Pause>, all: bool) 
                 "held_back_by": state.held_back_by,
                 "on_hold": task.on_hold,
                 "idea": task.idea,
-                "paused": state.assignment.and_then(|id| pauses.get(&id)),
+                "paused": state.assignment.and_then(|id| pauses.get(&id)).map(|pause| Pause { since: None, ..pause.clone() }),
                 "group": plan.graph.group_of(task.id).map(|group| &group.tasks),
             }))
         })

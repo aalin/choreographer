@@ -3345,6 +3345,7 @@ pub mod tests {
             id: AssignmentId(id),
             title: format!("Task {id}"),
             state,
+            state_since: None,
             outcome: None,
             summary: None,
             decision: None,
@@ -3789,6 +3790,8 @@ pub mod tests {
             kind: RunKind::Merge,
             cost: Cost::Running,
             model: None,
+            started_at: None,
+            ended_at: None,
         }];
         let mut app = working(vec![
             merging,
@@ -3965,6 +3968,7 @@ pub mod tests {
                 author: Author::Planner,
                 reason: "It is needed".into(),
                 causes: Vec::new(),
+                created_at: None,
                 edits: Vec::new(),
                 revision: 4,
                 result: Ok(graph(&["Base", "Extra"])),

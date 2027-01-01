@@ -387,6 +387,7 @@ mod tests {
             author: Author::Planner,
             reason: "Two milestones\nMore about them".into(),
             causes: Vec::new(),
+            created_at: None,
             edits: Vec::new(),
             revision: 0,
             result: Ok(Graph::default()),

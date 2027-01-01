@@ -34,7 +34,7 @@ impl Store {
 
     /// The paused work of a project.
     pub fn pauses(&self, project: ProjectId) -> Result<HashMap<AssignmentId, Pause>> {
-        let sql = "SELECT id, paused_by, pause_reason FROM assignments
+        let sql = "SELECT id, paused_by, pause_reason, paused_at FROM assignments
                    WHERE project_id = ?1 AND paused_by IS NOT NULL";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([project.0], |row| {
@@ -49,9 +49,11 @@ impl Store {
 pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Option<Pause>> {
     let by: Option<String> = row.get("paused_by")?;
     let reason = row.get("pause_reason")?;
+    let since = row.get("paused_at")?;
     Ok(by.map(|by| Pause {
         by: Author::parse(&by).expect("the schema only allows known authors"),
         reason,
+        since,
     }))
 }
 

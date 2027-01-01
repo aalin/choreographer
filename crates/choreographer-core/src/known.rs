@@ -127,6 +127,7 @@ pub mod tests {
             id: AssignmentId(id),
             title: format!("Task {id}"),
             state,
+            state_since: None,
             outcome: None,
             summary: None,
             decision: None,

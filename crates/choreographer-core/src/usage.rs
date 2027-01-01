@@ -109,6 +109,12 @@ pub struct RunUsage {
     /// The model as the agent named it, once it did. If it changed, this is the last one.
     #[serde(default)]
     pub model: Option<String>,
+    /// In milliseconds since the Unix epoch, like the next one. Nothing if the daemon is older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
+    /// Nothing while it goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
 }
 
 impl fmt::Display for RunUsage {

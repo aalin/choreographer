@@ -172,6 +172,7 @@ impl Store {
                     author: author(row)?,
                     reason: row.get("reason")?,
                     causes: causes(row)?,
+                    created_at: Some(row.get("created_at")?),
                     revision,
                     result: Err(String::new()),
                     edits,

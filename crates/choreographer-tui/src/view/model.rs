@@ -126,6 +126,8 @@ mod tests {
             kind: RunKind::Work,
             cost: Cost::Unknown,
             model: model.map(str::to_owned),
+            started_at: None,
+            ended_at: None,
         });
         work.runs = runs.collect();
         work

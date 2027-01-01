@@ -1,0 +1,224 @@
+//! When work started, since when it is in its state, when it ended, how long agents worked on it, and
+//! the words for a duration. All clients use this, so they say the same. Times are in milliseconds
+//! since the Unix epoch. Nothing means that a time is not known, such as for old work.
+
+use crate::assignment::{Assignment, AssignmentState};
+use crate::usage::{Cost, RunKind, RunUsage};
+
+const SECOND: i64 = 1_000;
+const MINUTE: i64 = 60 * SECOND;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+
+/// When the first run of this work started. Nothing also if there was none yet.
+pub fn started(work: &Assignment) -> Option<i64> {
+    work.runs.first()?.started_at
+}
+
+/// Since when the work is in the state that `state::of_work` shows. Waiting work that has not
+/// started counts from when it began to wait, also if the reason for that has changed since.
+pub fn since(work: &Assignment) -> Option<i64> {
+    if let Some(pause) = &work.pause {
+        return pause.since;
+    }
+    match (work.state, &work.question) {
+        (AssignmentState::NeedsInput, Some(question)) => question.since,
+        (AssignmentState::Reviewing, _) => since_run(work, RunKind::Review),
+        (AssignmentState::Approved, _) => since_run(work, RunKind::Merge),
+        // A check of work that waits for the user does not change what is shown.
+        _ => work.state_since,
+    }
+}
+
+/// Finished work keeps its state while a run reviews or merges it, and waits again if that run was
+/// interrupted.
+fn since_run(work: &Assignment, kind: RunKind) -> Option<i64> {
+    match work.runs.last().filter(|run| run.kind == kind) {
+        Some(run) if run.cost == Cost::Running => run.started_at,
+        Some(run) => Some(work.state_since?.max(run.ended_at?)),
+        None => work.state_since,
+    }
+}
+
+/// When the work was merged, finished without changes, or cancelled. Nothing also if it goes on.
+pub fn ended(work: &Assignment) -> Option<i64> {
+    work.state_since.filter(|_| work.state.is_finished())
+}
+
+/// How many milliseconds agents worked on it until `now`, in all runs together.
+pub fn of_agents(work: &Assignment, now: i64) -> Option<i64> {
+    let runs = work.runs.iter().filter(|run| has_agent(run));
+    runs.map(|run| {
+        let end = match run.cost {
+            Cost::Running => now,
+            _ => run.ended_at?,
+        };
+        Some((end - run.started_at?).max(0))
+    })
+    .sum()
+}
+
+fn has_agent(run: &RunUsage) -> bool {
+    match run.cost {
+        Cost::NoAgent => false,
+        // That is only recorded at the end.
+        Cost::Running => matches!(run.kind, RunKind::Work | RunKind::Review),
+        Cost::Unknown | Cost::Reported { .. } => true,
+    }
+}
+
+/// A duration in milliseconds as words, such as `40s`, `12m`, `3h 5m` or `2d 4h`. The clocks of two
+/// machines differ, so it can be negative, which is `0s`.
+pub fn words(duration: i64) -> String {
+    let two = |large: i64, large_name, small: i64, small_name| match duration % large / small {
+        0 => format!("{}{large_name}", duration / large),
+        rest => format!("{}{large_name} {rest}{small_name}", duration / large),
+    };
+    match duration {
+        ..MINUTE => format!("{}s", duration.max(0) / SECOND),
+        MINUTE..HOUR => format!("{}m", duration / MINUTE),
+        HOUR..DAY => two(HOUR, "h", MINUTE, "m"),
+        DAY.. => two(DAY, "d", HOUR, "h"),
+    }
+}
+
+/// The work without these times, for the tools of agents. They would only make the answers longer.
+pub fn without(mut work: Assignment) -> Assignment {
+    work.state_since = None;
+    if let Some(pause) = &mut work.pause {
+        pause.since = None;
+    }
+    if let Some(question) = &mut work.question {
+        question.since = None;
+    }
+    for run in &mut work.runs {
+        run.started_at = None;
+        run.ended_at = None;
+    }
+    work
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assignment::{Pause, Question, Respondent};
+    use crate::graph::Author;
+    use crate::known::tests::assignment;
+    use crate::question::{Part, QuestionId};
+
+    fn run(kind: RunKind, cost: Cost, started_at: i64, ended_at: Option<i64>) -> RunUsage {
+        RunUsage {
+            kind,
+            cost,
+            model: None,
+            started_at: Some(started_at),
+            ended_at,
+        }
+    }
+
+    /// Work that changed its state at 100, after a run from 10 to 90.
+    fn work(state: AssignmentState, more: &[RunUsage]) -> Assignment {
+        let mut work = assignment(1, state);
+        work.state_since = Some(100);
+        work.runs = vec![run(RunKind::Work, Cost::Unknown, 10, Some(90))];
+        work.runs.extend_from_slice(more);
+        work
+    }
+
+    #[test]
+    fn work_is_in_its_state_since_what_the_user_sees_began() {
+        use AssignmentState::{
+            Approved, Cancelled, Done, Failed, InReview, NeedsInput, Queued, Reviewing, Running,
+        };
+        let now = |kind| [run(kind, Cost::Running, 150, None)];
+        let over = |kind| [run(kind, Cost::NoAgent, 150, Some(170))];
+        let asking = |waits_for, since| {
+            let mut work = work(NeedsInput, &[]);
+            work.question = Some(Question {
+                waits_for,
+                since,
+                ..Question::new(QuestionId(1), vec![Part::new("Which?", &[])])
+            });
+            work
+        };
+        let paused = |state, since| {
+            let mut work = work(state, &[]);
+            work.pause = Some(Box::new(Pause {
+                by: Author::User,
+                reason: None,
+                since,
+            }));
+            work
+        };
+        let mut old = work(Approved, &over(RunKind::Merge));
+        old.state_since = None;
+        for (name, work, expected) in [
+            ("queued", work(Queued, &[]), Some(100)),
+            ("working", work(Running, &now(RunKind::Work)), Some(100)),
+            ("approach", work(NeedsInput, &[]), Some(100)),
+            ("planner", asking(Respondent::Planner, Some(100)), Some(100)),
+            ("passed on", asking(Respondent::User, Some(130)), Some(130)),
+            ("when is not known", asking(Respondent::User, None), None),
+            ("waits for reviewer", work(Reviewing, &[]), Some(100)),
+            ("review", work(Reviewing, &now(RunKind::Review)), Some(150)),
+            (
+                "waits again",
+                work(Reviewing, &over(RunKind::Review)),
+                Some(170),
+            ),
+            ("for the user", work(InReview, &[]), Some(100)),
+            ("checked", work(InReview, &now(RunKind::Check)), Some(100)),
+            ("waits for merge", work(Approved, &[]), Some(100)),
+            ("merge", work(Approved, &now(RunKind::Merge)), Some(150)),
+            ("old", old, None),
+            ("paused", paused(Queued, Some(140)), Some(140)),
+            ("pausing", paused(Running, Some(140)), Some(140)),
+            ("paused before the update", paused(Queued, None), None),
+            ("done", work(Done, &over(RunKind::Merge)), Some(100)),
+            ("failed", work(Failed, &[]), Some(100)),
+            ("cancelled", work(Cancelled, &[]), Some(100)),
+        ] {
+            assert_eq!(since(&work), expected, "{name}");
+            assert_eq!(started(&work), Some(10), "{name}");
+            let end = Some(100).filter(|_| matches!(work.state, Done | Cancelled));
+            assert_eq!(ended(&work), end, "{name}");
+
+            let bare = serde_json::to_string(&without(work)).unwrap();
+            assert!(!bare.contains("since") && !bare.contains("_at"), "{bare}");
+        }
+    }
+
+    #[test]
+    fn only_runs_with_an_agent_count_and_one_that_goes_on_counts_until_now() {
+        let runs = [
+            run(RunKind::Check, Cost::NoAgent, 100, Some(900)),
+            run(RunKind::Review, Cost::Running, 1_000, None),
+        ];
+        let mut work = work(AssignmentState::Reviewing, &runs);
+        assert_eq!(of_agents(&work, 1_020), Some(100));
+        assert_eq!(of_agents(&work, 0), Some(80), "clocks differ");
+        work.runs[1] = run(RunKind::Merge, Cost::Running, 1_000, None);
+        work.runs.pop();
+        assert_eq!(of_agents(&work, 1_020), Some(80));
+        work.runs[0].started_at = None;
+        assert_eq!(of_agents(&work, 1_020), None);
+    }
+
+    #[test]
+    fn a_duration_has_at_most_two_units() {
+        for (duration, expected) in [
+            (-5 * MINUTE, "0s"),
+            (999, "0s"),
+            (40 * SECOND, "40s"),
+            (MINUTE - 1, "59s"),
+            (12 * MINUTE + 59 * SECOND, "12m"),
+            (HOUR, "1h"),
+            (3 * HOUR + 5 * MINUTE, "3h 5m"),
+            (DAY - 1, "23h 59m"),
+            (DAY + 59 * MINUTE, "1d"),
+            (2 * DAY + 4 * HOUR, "2d 4h"),
+        ] {
+            assert_eq!(words(duration), expected);
+        }
+    }
+}

@@ -81,6 +81,8 @@ fn the_numbers_are_read_again_when_a_run_has_ended() {
             kind: RunKind::Work,
             cost,
             model: None,
+            started_at: None,
+            ended_at: None,
         });
         let event = Event::AssignmentChanged { assignment };
         app.update(Message::Server(

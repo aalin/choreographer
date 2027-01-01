@@ -31,6 +31,7 @@ fn paused(app: &mut App, mut work: Assignment) {
     work.pause = Some(Box::new(Pause {
         by: Author::User,
         reason: Some("too early".into()),
+        since: None,
     }));
     event(app, Event::AssignmentChanged { assignment: work });
 }

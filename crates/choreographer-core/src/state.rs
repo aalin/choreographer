@@ -327,6 +327,8 @@ mod tests {
             kind,
             cost,
             model: None,
+            started_at: None,
+            ended_at: None,
         });
         work
     }
@@ -394,7 +396,11 @@ mod tests {
         let words = |by, reason: Option<&str>, state| {
             let mut work = assignment(11, state);
             let reason = reason.map(ToOwned::to_owned);
-            work.pause = Some(Box::new(Pause { by, reason }));
+            work.pause = Some(Box::new(Pause {
+                by,
+                reason,
+                since: None,
+            }));
             // It comes before what the project would say.
             let mut kept = planned(&[]);
             kept.project.state = ProjectState::Paused;
