@@ -1224,6 +1224,7 @@ impl State {
         ClientSettings {
             notifications: self.global.config.notifications,
             animations: self.global.config.animations,
+            focus_mode: self.global.config.focus_mode,
             models: self.global.config.offered_models().to_vec(),
             approach_first: self.global.config.approach_first,
             theme: self.global.config.theme.clone(),

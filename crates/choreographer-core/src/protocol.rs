@@ -1041,6 +1041,9 @@ pub struct ClientSettings {
     /// The color theme of all projects that name none.
     #[serde(default)]
     pub theme: Option<ThemeSetting>,
+    /// The panes without the focus are dimmed from the start.
+    #[serde(default)]
+    pub focus_mode: bool,
 }
 
 /// What the planner, or the agent of an idea, does while it writes nothing.

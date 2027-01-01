@@ -551,6 +551,7 @@ fn a_movement_ends_at_its_target_if_animations_are_turned_off() {
             models: Vec::new(),
             approach_first: ApproachSetting::Marked,
             theme: None,
+            focus_mode: false,
         };
         event(&mut stage.app, Event::SettingsChanged { settings });
     };

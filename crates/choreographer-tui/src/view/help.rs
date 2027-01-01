@@ -621,6 +621,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ("page up/down", "scroll the details, or the conversation"),
             ("< >", "hide or show the tasks, or the conversation"),
             (
+                "Z",
+                "switch the focus mode on or off: the pane with the focus keeps its colors, and the \
+                 others are dimmed, the one under the mouse less. It needs 24-bit colors and lasts \
+                 until you quit. `focus_mode = true` in config.toml turns it on at the start",
+            ),
+            (
                 "+ -",
                 "make the pane with the focus wider or narrower. The middle takes from both sides. \
                  In the picture of the graph, they zoom",

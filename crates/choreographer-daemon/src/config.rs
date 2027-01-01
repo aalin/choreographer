@@ -40,6 +40,8 @@ pub struct GlobalConfig {
     pub notifications: bool,
     /// Panes slide in and out, and NEEDS YOU pulses. The daemon passes it on to the TUI.
     pub animations: bool,
+    /// The TUI starts with the focus mode, which dims the panes without the focus.
+    pub focus_mode: bool,
     /// Which workers show their approach before they change anything: those of tasks that are
     /// marked for it, of all tasks or of none. The user's choice for a single task is stronger.
     pub approach_first: ApproachSetting,
@@ -206,6 +208,7 @@ impl Default for GlobalConfig {
             max_change_requests: 3,
             notifications: true,
             animations: true,
+            focus_mode: false,
             approach_first: ApproachSetting::default(),
             theme: None,
             provider: Provider::default(),
@@ -788,6 +791,16 @@ mod tests {
         );
         let global = GlobalConfig::load(&temp.path().join("config.toml")).unwrap();
         assert_eq!(global, GlobalConfig::default());
+    }
+
+    #[test]
+    fn the_focus_mode_can_be_turned_on() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("config.toml");
+        for (text, expected) in [("", false), ("focus_mode = true", true)] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(GlobalConfig::load(&file).unwrap().focus_mode, expected);
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub mod dragging;
 mod files;
 pub mod finding;
 pub mod finished;
+pub mod focus_mode;
 mod fresh;
 pub mod graph;
 pub mod help;
@@ -43,6 +44,7 @@ use self::dragging::Dragging;
 use self::files::FileList;
 use self::finding::{Find, opens_find};
 use self::finished::Finished;
+use self::focus_mode::FocusMode;
 use self::graph::GraphView;
 use self::help::Help;
 use self::ideas::Ideas;
@@ -371,6 +373,7 @@ pub struct App {
     /// Whether the terminal tells the user what waits for them. `notify.rs` does it.
     pub notifications: bool,
     pub slides: Slides,
+    pub focus_mode: FocusMode,
     pub pulse: Pulse,
     /// The cards of the board that move, the bars that grow, and the signs of running agents.
     pub glides: Glides,
@@ -521,6 +524,7 @@ impl App {
             animations: Animations::default(),
             notifications: true,
             slides: Slides::default(),
+            focus_mode: FocusMode::default(),
             pulse: Pulse::default(),
             glides: Glides::default(),
             bars: Bars::default(),
@@ -686,7 +690,7 @@ impl App {
     fn react(&mut self, message: Message) -> Vec<Action> {
         match message {
             Message::Key(key) => {
-                self.pointer.leave();
+                self.pointer.rest();
                 if self.key_ends_drag(key) {
                     return Vec::new();
                 }
@@ -980,6 +984,7 @@ impl App {
             KeyCode::Char('U') => return self.ungroup(),
             KeyCode::Char('T') => self.open_themes(),
             permissions::OPEN => self.open_permissions(),
+            focus_mode::KEY => self.toggle_focus_mode(),
             KeyCode::Char('C') => return self.copy_newest_code(),
             KeyCode::Char('G') => self.talk().show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
@@ -1117,6 +1122,7 @@ impl App {
     fn apply(&mut self, settings: ClientSettings) {
         self.notifications = settings.notifications;
         self.animations.turn(settings.animations);
+        self.focus_mode.set(settings.focus_mode);
         self.models = settings.models;
         self.approach_setting = settings.approach_first;
         self.set_themes(self.themes.project().cloned(), settings.theme);
@@ -3145,6 +3151,7 @@ pub mod tests {
         models: Vec::new(),
         approach_first: ApproachSetting::Marked,
         theme: None,
+        focus_mode: false,
     };
 
     pub fn project(state: ProjectState) -> Project {

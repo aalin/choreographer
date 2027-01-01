@@ -392,6 +392,46 @@ fn mix(from: Color, to: Color, part: f32) -> Color {
     }
 }
 
+/// The contrast that a text keeps when its pane is dimmed. It is lower than [`readable::ENOUGH`],
+/// because otherwise quiet and colored texts could not be dimmed at all.
+pub const DIMMED_CONTRAST: f64 = readable::VISIBLE;
+
+/// The colors of a text and its background in a pane that is dimmed, from unchanged at 0 to
+/// invisible at 1. A text stops where it would be hard to read. What the mouse has selected stays as
+/// it is, and so does [`INVERSE`], where the strong color behind it stops instead.
+pub fn dim(text: Color, background: Color, part: f32) -> (Color, Color) {
+    /// How much less is tried at once.
+    const LESS: f32 = 0.02;
+
+    let theme = current();
+    let (full_text, full_background) = (theme.color(text), theme.color(background));
+    let is_exact = number(full_text).is_some() && number(full_background).is_some();
+    if part <= 0.0 || background == SELECTION || !is_exact {
+        return (text, background);
+    }
+    let mixed = |color, part| mix(color, theme.color(BACKGROUND), part);
+    let contrast = |text_part, part| {
+        readable::contrast(mixed(full_text, text_part), mixed(full_background, part))
+    };
+    let mut text_part = if text == INVERSE { 0.0 } else { part };
+    let mut part = part;
+    // A shape or a line can be weaker from the start.
+    if contrast(0.0, 0.0) >= DIMMED_CONTRAST {
+        while contrast(text_part, part) < DIMMED_CONTRAST && text_part + part > 0.0 {
+            if text_part > 0.0 {
+                text_part = (text_part - LESS).max(0.0);
+            } else {
+                part = (part - LESS).max(0.0);
+            }
+        }
+    }
+    let text = match text_part > 0.0 {
+        true => mixed(full_text, text_part),
+        false => text,
+    };
+    (text, mixed(full_background, part))
+}
+
 /// The number of a 24-bit color.
 fn number(color: Color) -> Option<u32> {
     match color {
@@ -610,6 +650,25 @@ pub mod tests {
                     contrast >= readable::ENOUGH,
                     "{name}: {text} on {background} has {contrast:.2}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn text_is_readable_in_a_dimmed_pane() {
+        use crate::app::focus_mode::{INACTIVE, UNDER_MOUSE};
+        for theme in built_in() {
+            draw_with(theme.clone());
+            for (text, background) in readable::pairs() {
+                for part in [UNDER_MOUSE, INACTIVE] {
+                    let (dimmed, behind) = dim(text, background, part);
+                    let contrast = contrast(theme.color(dimmed), theme.color(behind));
+                    let name = &theme.name;
+                    assert!(
+                        contrast >= DIMMED_CONTRAST,
+                        "{name}: {text} on {background} has {contrast:.2} at {part}"
+                    );
+                }
             }
         }
     }

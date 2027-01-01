@@ -10,6 +10,7 @@ mod choice;
 mod code;
 mod decision;
 mod details;
+mod dimmed;
 mod draft;
 mod files;
 pub mod find;
@@ -50,6 +51,7 @@ mod who;
 
 use self::question::question_lines;
 use crate::app::choosing::Asked;
+use crate::app::focus_mode;
 use crate::app::help::Help;
 use crate::app::related::Row;
 use crate::app::scrollbars::Scrolled;
@@ -103,6 +105,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.previews.start_frame();
     app.picture.start_frame();
     app.animations.start_frame();
+    app.focus_mode.start_frame();
     app.bars.start_frame();
     app.talks().for_each(|talk| talk.appearing.start_frame());
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
@@ -265,18 +268,15 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
         );
     }
     borders::draw_borders(frame, app, &areas);
-    slide::lay_over(frame, app, area, sheets);
+    let sheets = slide::lay_over(frame, app, area, sheets);
+    let shown = places.iter().map(|place| place.shown);
+    let panes: Vec<_> = shown.zip(areas.iter().copied()).collect();
+    dimmed::draw(frame, app, &panes, &sheets);
 }
 
 /// Draws the background and the title of a pane, and returns what is inside.
 fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Rect {
-    // A form gets all keys, so its pane has the focus.
-    let focused = match app.form.as_ref().map(|form| &form.purpose) {
-        Some(Purpose::Message) => Pane::Planner,
-        Some(_) => Pane::Details,
-        None => app.panes.focused(),
-    };
-    let has_focus = focused == place.shown;
+    let has_focus = app.active_pane() == place.shown;
     let inner = draw_background(frame, area, has_focus);
     let mut hits = app.hits.borrow_mut();
     hits.add_area(area, Area::Pane(place.shown));
@@ -323,6 +323,18 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
         let width = model.width() as u16;
         if x + width < end {
             frame.render_widget(model, Rect::new(x, area.y, width, 1));
+            x += width + 1;
+        }
+    }
+    // Everything else in the title is more important.
+    if app.can_dim() && place.tabs.contains(&Pane::Details) {
+        let text = style::toggle("Z", "Focus", app.focus_mode.is_on());
+        let width = style::width(&text);
+        let start = end.saturating_sub(width);
+        if x <= start {
+            let button = Rect::new(start, area.y, width, 1);
+            hits.add(button, Target::Key(focus_mode::KEY.into()));
+            frame.render_widget(Line::from(text), button);
         }
     }
     inner
@@ -1287,6 +1299,12 @@ fn hints(app: &App) -> Vec<Hint> {
     }
     if has_panes {
         hints.push(("tab", "next pane"));
+    }
+    if app.can_dim() {
+        hints.push(match app.focus_mode.is_on() {
+            true => ("Z", "end focus mode"),
+            false => ("Z", "focus mode"),
+        });
     }
     hints
 }

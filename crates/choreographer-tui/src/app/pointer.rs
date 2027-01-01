@@ -26,8 +26,10 @@ pub struct Under {
 
 #[derive(Debug, Default)]
 pub struct Pointer {
-    /// Nothing if the pointer is outside, or if the user has pressed a key since.
+    /// Nothing if the pointer is outside.
     position: Option<Position>,
+    /// The user has pressed a key since, so nothing is highlighted.
+    rests: bool,
     is_dragging: bool,
     /// What the last drawing showed.
     drawn: RefCell<Under>,
@@ -38,12 +40,22 @@ impl Pointer {
         self.drawn.borrow().shape
     }
 
+    /// Where the mouse is, also after a key.
+    pub fn position(&self) -> Option<Position> {
+        self.position
+    }
+
     pub fn leave(&mut self) {
         self.position = None;
     }
 
+    pub(super) fn rest(&mut self) {
+        self.rests = true;
+    }
+
     pub(super) fn follow(&mut self, mouse: &MouseEvent) {
         self.position = Some(Position::new(mouse.column, mouse.row));
+        self.rests = false;
         self.is_dragging = matches!(mouse.kind, MouseEventKind::Drag(_));
     }
 }
@@ -52,8 +64,9 @@ impl App {
     /// The mouse has moved without a button. Returns whether the screen looks different now.
     pub fn point(&mut self, position: Position) -> bool {
         self.pointer.position = Some(position);
+        self.pointer.rests = false;
         self.pointer.is_dragging = false;
-        self.under() != *self.pointer.drawn.borrow()
+        self.under() != *self.pointer.drawn.borrow() || self.dims_other_pane()
     }
 
     /// What has to be drawn at the pointer. Call it when everything else is drawn.
@@ -73,7 +86,7 @@ impl App {
             shape,
             ..Under::default()
         };
-        let Some(position) = self.pointer.position else {
+        let Some(position) = self.pointer.position.filter(|_| !self.pointer.rests) else {
             return Under::default();
         };
         if self.dragging.held().is_some() {

@@ -205,6 +205,11 @@ fn everywhere(app: &App) -> Vec<Hint> {
         let decided = !asks && app.new_decisions() > 0;
         keys.add_if(decided, "E", "see what connected agents decided");
     }
+    let dims = match app.focus_mode.is_on() {
+        true => "end the focus mode",
+        false => "dim the panes without the focus",
+    };
+    keys.add_if(app.can_dim(), "Z", dims);
     keys.add("q", "leave. Running work goes on in the background");
     keys.0
 }

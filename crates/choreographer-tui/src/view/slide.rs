@@ -122,8 +122,14 @@ fn draw_sheet(frame: &mut Frame<'_>, app: &App, area: Rect, sliding: Sliding) ->
 }
 
 /// Lays the visible parts of the sheets over the other panes. The mouse does nothing there, except
-/// on the buttons that hide and show the panes, which do not move.
-pub fn lay_over(frame: &mut Frame<'_>, app: &App, area: Rect, sheets: Vec<Sheet>) {
+/// on the buttons that hide and show the panes, which do not move. Returns where these parts are.
+pub fn lay_over(
+    frame: &mut Frame<'_>,
+    app: &App,
+    area: Rect,
+    sheets: Vec<Sheet>,
+) -> Vec<(Pane, Rect)> {
+    let mut parts = Vec::new();
     if let (Some(now), Some(end)) = (app.animations.now(), app.slides.end()) {
         app.hits.borrow_mut().slide(now, end + app.caution);
     }
@@ -154,6 +160,7 @@ pub fn lay_over(frame: &mut Frame<'_>, app: &App, area: Rect, sheets: Vec<Sheet>
             }
         }
         app.hits.borrow_mut().cover(part);
+        parts.push((sheet.pane, part));
         // Without these columns, parts of the title would appear on both sides of the button.
         let corner = Rect {
             height: sheet.area.height.min(1),
@@ -182,6 +189,7 @@ pub fn lay_over(frame: &mut Frame<'_>, app: &App, area: Rect, sheets: Vec<Sheet>
             line,
         );
     }
+    parts
 }
 
 pub fn empty_if_wide(buffer: &mut Buffer, x: u16, y: u16) {
