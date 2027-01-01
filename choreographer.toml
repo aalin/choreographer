@@ -13,3 +13,12 @@ command = "bin/build-web"
 
 [checks]
 commands = ["bin/check"]
+
+[mcp]
+recommend_work_decisions = true
+
+[commits]
+message = "full"
+
+[review]
+human_paths = ["bin/"]
