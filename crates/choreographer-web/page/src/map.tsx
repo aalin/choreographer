@@ -3,10 +3,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
+import { ElapsedTime } from "./elapsed";
 import { type Look, SIGNS } from "./icons";
 import { PageLink } from "./links";
 import * as styles from "./map.module.css";
 import { TaskLinks, TaskNumbers } from "./number";
+import { afterOf } from "./shown";
 import { COLORS, colorOf } from "./status";
 import { holdPlace, keyOf, keyOfFinished, uncover, useChanges } from "./stops";
 import type { Agent, Item, ProjectId, ProposalId, Section, Sketch, Steps, TaskId } from "./types";
@@ -36,10 +38,13 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
       {known?.length === 0 && <p class={`${styles.agent} ${COLORS.quiet}`}>Nothing runs.</p>}
       {others.length > 0 && (
         <ul>
-          {others.map(({ work, icon, tasks, name, does }) => (
-            <li key={work ?? name} class={styles.agent}>
-              <Disc icon={icon} isSmall />
-              <p><TaskNumbers tasks={tasks} /><b>{name}</b> <span class={colorOf(icon)}>{does}</span></p>
+          {others.map((agent) => (
+            <li key={agent.work ?? agent.name} class={styles.agent}>
+              <Disc icon={agent.icon} isSmall />
+              <p>
+                <TaskNumbers tasks={agent.tasks} /><b>{agent.name}</b>{" "}
+                <span class={colorOf(agent.icon)}>{agent.does}<ElapsedTime time={agent.time} after={afterOf(agent)} /></span>
+              </p>
             </li>
           ))}
         </ul>
@@ -144,7 +149,7 @@ type StopProps = {
 };
 
 function Stop({ project, item, agent, isCurrent, canShow, onShow }: StopProps) {
-  const { icon, work, task, title, words } = item;
+  const { icon, work, task, title, words, time } = item;
   const stop = useRef<HTMLLIElement>(null);
   const [look] = SIGNS[icon];
   const isWorking = isCurrent && look === "working";
@@ -166,7 +171,7 @@ function Stop({ project, item, agent, isCurrent, canShow, onShow }: StopProps) {
           ? (
             <>
               <p class={`${styles.state} ${colorOf(agent.icon)}`}>
-                <span class={styles.now}>NOW</span> {agent.does}
+                <span class={styles.now}>NOW</span> {agent.does}<ElapsedTime time={agent.time} after={afterOf(agent)} />
               </p>
               {agent.steps && <StepBar steps={agent.steps} isMoving={isMoving} />}
             </>
@@ -175,6 +180,7 @@ function Stop({ project, item, agent, isCurrent, canShow, onShow }: StopProps) {
             <p class={`${styles.state} ${colorOf(icon)}`}>
               {words.map((part) => (part.type === "text" ? part.text : links(part.tasks)))}
               {agent && agent.task !== null && <>, together with {links([agent.task])}</>}
+              <ElapsedTime time={time} after=" " />
             </p>
           )}
       </div>
@@ -226,6 +232,7 @@ function Finished({ project, section, onClose }: FinishedProps) {
             <li key={keyOf(item)} class={`${styles.body} ${styles.small}`} data-work={item.work ?? undefined}>
               <StopDisc><Disc icon={item.icon} isSmall /></StopDisc>
               <Title task={item.task} title={item.title} project={project} />
+              <ElapsedTime time={item.time} />
             </li>
           ))}
         </ul>

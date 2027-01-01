@@ -1,0 +1,14 @@
+/* Digits of equal width, so that nothing moves while it counts. Never alone in a line. */
+.time {
+  color: var(--quiet);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+
+.times {
+  margin-top: 0.15rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}

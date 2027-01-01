@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { Card } from "./decided";
 import { sheetOf } from "./history";
+import { ElapsedTime } from "./elapsed";
 import { SIGNS, TickIcon } from "./icons";
 import { PageLink } from "./links";
 import * as styles from "./needs.module.css";
@@ -47,7 +48,11 @@ function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
   const [, KindIcon] = SIGNS[need.icon];
   const content = (
     <>
-      <p class={styles.kind}>{isDecided ? <><TickIcon />{result}</> : <><KindIcon />{need.words}</>}</p>
+      <p class={styles.kind}>
+        {isDecided
+          ? <><TickIcon />{result}</>
+          : <><KindIcon />{need.words}<ElapsedTime time={need.since === null ? null : { type: "since", at: need.since }} /></>}
+      </p>
       {/* A note about the project is often an error. */}
       <h3 class={need.about ? undefined : "can-select"}><TaskNumbers tasks={need.tasks} />{need.title}</h3>
     </>

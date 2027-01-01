@@ -22,6 +22,24 @@ export function durationOf(since: number): string {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
+/** A duration in milliseconds, such as "40s", "12m", "3h 5m" or "2d 4h". The same as `words` in the core's `times.rs`. */
+export function durationWords(duration: number): string {
+  // The clock of the phone can be behind that of the computer.
+  const seconds = Math.max(0, Math.floor(duration / 1000));
+  const [minutes, hours, days] = [60, 3600, 86_400].map((unit) => Math.floor(seconds / unit)) as [number, number, number];
+  const two = (large: string, rest: number, unit: string) => (rest === 0 ? large : `${large} ${rest}${unit}`);
+  if (days > 0) return two(`${days}d`, hours % 24, "h");
+  if (hours > 0) return two(`${hours}h`, minutes % 60, "m");
+  return minutes > 0 ? `${minutes}m` : `${seconds}s`;
+}
+
+/** When work started or ended, such as "15 Jan 04:55", as in the TUI. */
+export function startOf(at: number): string {
+  const day = new Date(at);
+  // British English has "Sept".
+  return `${day.getDate()} ${day.toLocaleDateString("en-US", { month: "short" })} ${timeOf(at)}`;
+}
+
 /** Such as "Today" or "Mon 28 December". */
 export function dayName(at: number): string {
   const [day, now] = [new Date(at), new Date()];

@@ -60,6 +60,14 @@ pub fn of_agents(work: &Assignment, now: i64) -> Option<i64> {
     .sum()
 }
 
+/// From when the time of [`of_agents`] counts up, as if they had worked without a break. Nothing if
+/// no agent works now.
+pub fn agents_since(work: &Assignment) -> Option<i64> {
+    let is_working = |run: &&RunUsage| run.cost == Cost::Running && has_agent(run);
+    let started = work.runs.last().filter(is_working)?.started_at?;
+    Some(started - of_agents(work, started)?)
+}
+
 fn has_agent(run: &RunUsage) -> bool {
     match run.cost {
         Cost::NoAgent => false,
@@ -275,9 +283,11 @@ mod tests {
         let mut work = work(AssignmentState::Reviewing, &runs);
         assert_eq!(of_agents(&work, 1_020), Some(100));
         assert_eq!(of_agents(&work, 0), Some(80), "clocks differ");
+        assert_eq!(agents_since(&work), Some(1_020 - 100));
         work.runs[1] = run(RunKind::Merge, Cost::Running, 1_000, None);
         work.runs.pop();
         assert_eq!(of_agents(&work, 1_020), Some(80));
+        assert_eq!(agents_since(&work), None);
         work.runs[0].started_at = None;
         assert_eq!(of_agents(&work, 1_020), None);
     }

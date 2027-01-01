@@ -203,6 +203,7 @@ mod tests {
             tasks: Vec::new(),
             title: title.into(),
             about,
+            since: None,
         }
     }
 

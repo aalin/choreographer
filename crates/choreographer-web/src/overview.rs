@@ -7,9 +7,9 @@ use crate::ideas::Ideas;
 use crate::map;
 use crate::markdown;
 use crate::messages::{
-    About, Agent, Change, ChangeDetail, ChangeKind, Icon, Item, LimitWindow, Need, OpenApproach,
-    OpenFailure, OpenProposal, OpenQuestion, OpenReview, Overview, QuestionOption, QuestionPart,
-    Recommendation, Section, ToPage,
+    About, Agent, Change, ChangeDetail, ChangeKind, Elapsed, Icon, Item, LimitWindow, Need,
+    OpenApproach, OpenFailure, OpenProposal, OpenQuestion, OpenReview, Overview, QuestionOption,
+    QuestionPart, Recommendation, Section, ToPage,
 };
 use crate::review;
 use crate::settled::{self, Decisions};
@@ -29,6 +29,7 @@ use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{Event, Opened, Plan, TaskState};
 use choreographer_core::queue::Queue;
 use choreographer_core::state::{State, of_task, of_work};
+use choreographer_core::times::{self, Time};
 use choreographer_core::topic::{self, Adviser};
 
 /// What this keeps of an open project: first from [`Opened`], and then from the events.
@@ -293,6 +294,7 @@ impl Kept {
                 tasks: work.map(|work| self.tasks_of(work)).unwrap_or_default(),
                 // That of the need has the numbers of a group.
                 title: work.map_or(need.title, |work| work.title.clone()),
+                since: need.since,
             }
         });
         notes.chain(decisions).collect()
@@ -441,6 +443,7 @@ impl Kept {
             work: None,
             task: None,
             steps: None,
+            time: None,
         };
         let works = || ((&State::Working).into(), State::Working.words());
         if self.project.planning {
@@ -481,6 +484,7 @@ impl Kept {
             work: Some(work.id),
             task: map::stop_of(&self.plan, work.id),
             steps,
+            time: time(work),
         }
     }
 
@@ -507,7 +511,8 @@ impl Kept {
             false => "Without a milestone",
         };
         let other = known.other_work().map(|work| {
-            let item = item(None, &work.title, &of_work(known, work), Some(work));
+            let time = time(work);
+            let item = item(None, &work.title, &of_work(known, work), Some(work), time);
             (item, work.state == AssignmentState::Done)
         });
         let others = [
@@ -561,6 +566,7 @@ fn note(note: Note<'_>) -> Need {
         tasks: Vec::new(),
         title: title.into(),
         about: None,
+        since: None,
     }
 }
 
@@ -580,17 +586,30 @@ fn section(key: String, title: &str, items: impl Iterator<Item = (Item, bool)>) 
 
 fn task_item(known: Known<'_>, queue: &Queue, task: &Task, now: &TaskState) -> (Item, bool) {
     let state = of_task(known, queue, task, now);
-    let item = item(Some(task), &task.title, &state, known.work_on(task.id));
+    let work = known.work_on(task.id);
+    let time = times::work_on(known, task.id).and_then(time);
+    let item = item(Some(task), &task.title, &state, work, time);
     (item, now.progress == Progress::Satisfied)
 }
 
-fn item(task: Option<&Task>, title: &str, state: &State, work: Option<&Assignment>) -> Item {
+fn time(work: &Assignment) -> Option<Elapsed> {
+    Time::of_work(work).map(Into::into)
+}
+
+fn item(
+    task: Option<&Task>,
+    title: &str,
+    state: &State,
+    work: Option<&Assignment>,
+    time: Option<Elapsed>,
+) -> Item {
     Item {
         task: task.map(|task| task.id),
         work: work.map(|work| work.id),
         title: title.into(),
         icon: state.into(),
         words: state.parts().into_iter().map(Into::into).collect(),
+        time,
     }
 }
 

@@ -34,10 +34,10 @@ const ANY = undefined;
 const isIcon = (value: unknown) => typeof value === "string" && Object.hasOwn(SIGNS, value);
 const PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
 const OVERVIEW = {
-  needs: [{ icon: isIcon, words: "", tasks: [0], title: "" }],
-  agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY }],
+  needs: [{ icon: isIcon, words: "", tasks: [0], title: "", since: ANY }],
+  agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY, time: ANY }],
 };
-const ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY };
+const ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY, time: ANY };
 const SKETCH = { proposal: 0, task: 0, title: "", after: ANY };
 const SECTIONS = [{ key: "", title: "", open: [ITEM], finished: [ITEM], sketches: [SKETCH], proposal: ANY }];
 

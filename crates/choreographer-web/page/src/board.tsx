@@ -6,6 +6,7 @@ import * as bars from "./bar.module.css";
 import * as styles from "./board.module.css";
 import { useCovered } from "./covered";
 import { Disc } from "./disc";
+import { ElapsedTime } from "./elapsed";
 import { Gliding } from "./gliding";
 import { useKeptScroll, useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
@@ -205,7 +206,7 @@ function ColumnOf({ project, column: { column, name, nothing, cards }, shown }: 
 
 type CardProps = Shown & { project: ProjectId; column: Column; card: BoardCard };
 
-function Card({ project, column, card, item, section, icon, state }: CardProps) {
+function Card({ project, column, card, item, section, icon, state, after, time }: CardProps) {
   const { task, place } = card;
   const isDone = column === "done";
   const title = (
@@ -219,11 +220,14 @@ function Card({ project, column, card, item, section, icon, state }: CardProps) 
   const content = (
     <>
       <Disc icon={item.icon} isSmall={isDone} />
-      {isDone ? title : (
+      {isDone ? <span class={styles.ended}>{title}<ElapsedTime time={time} /></span> : (
         <span class={styles.text}>
           {title}
           {about && <span class={styles.about}>{about}</span>}
-          <span class={`${styles.state} ${column === "working" ? styles.line : ""} ${colorOf(icon)}`}>{state}</span>
+          <span class={`${styles.says} ${column === "working" ? styles.line : ""} ${colorOf(icon)}`}>
+            <span class={styles.state}>{state}</span>
+            <ElapsedTime time={time} after={after} />
+          </span>
         </span>
       )}
     </>

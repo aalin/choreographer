@@ -2,11 +2,12 @@
 //! page has the title and the state of every task already.
 
 use crate::markdown;
-use crate::messages::{Block, TaskDetails, Together};
+use crate::messages::{Block, Elapsed, Ending, TaskDetails, TaskTimes, Together};
 use crate::{review, settled};
 use choreographer_core::assignment::{Assignment, AssignmentState, is_running};
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::known::Known;
+use choreographer_core::times;
 use std::collections::BTreeSet;
 
 /// Nothing if the task is not in the plan of this project.
@@ -55,6 +56,7 @@ pub fn task(known: Known<'_>, id: TaskId) -> Option<TaskDetails> {
         waits_for: needs.into_iter().collect(),
         needed_by: needed_by.map(|task| task.id).collect(),
         work: work.map(|work| work.id),
+        times: times::work_on(known, id).and_then(times_of),
         is_running: work.is_some_and(is_running),
         steps: progress.map_or_else(Vec::new, |progress| progress.steps.clone()),
         steps_done: progress.map_or(0, |progress| progress.done),
@@ -71,6 +73,33 @@ pub fn task(known: Known<'_>, id: TaskId) -> Option<TaskDetails> {
         images: task.images.iter().map(|image| image.name.clone()).collect(),
         model: task.model.as_ref().map(ToString::to_string),
         group,
+    })
+}
+
+/// Only what counts up is left to the page.
+fn times_of(work: &Assignment) -> Option<TaskTimes> {
+    let started = times::started(work)?;
+    let ended = times::ended(work);
+    let over = |duration| Elapsed::Over {
+        words: times::words(duration),
+    };
+    let total = match work.state.is_finished() {
+        true => ended.map(|ended| over(ended - started)),
+        false => Some(Elapsed::Since { at: started }),
+    };
+    let agents = match times::agents_since(work) {
+        Some(at) => Some(Elapsed::Since { at }),
+        // No agent works, so this does not depend on the time now.
+        None => times::of_agents(work, 0).filter(|time| *time > 0).map(over),
+    };
+    Some(TaskTimes {
+        started,
+        ending: times::ending(work).zip(ended).map(|(words, at)| Ending {
+            words: words.into(),
+            at,
+        }),
+        agents: agents.filter(|_| total.is_some()),
+        total,
     })
 }
 

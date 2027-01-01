@@ -701,3 +701,79 @@ fn the_architect_is_listed_like_the_planner() {
         assert_eq!((&*agents[0].name, agents[0].icon), ("Architect", icon));
     }
 }
+
+/// Work whose only run was from 1 to 2 minutes, or goes on.
+fn timed(id: i64, state: &str, is_over: bool) -> Value {
+    let mut work = work(id, state, 1, &[]);
+    work["state_since"] = json!(180_000);
+    work["outcome"] = json!("changed");
+    work["runs"] = json!([{
+        "kind": "work", "model": null, "started_at": 60_000,
+        "cost": if is_over { json!("unknown") } else { json!("running") },
+        "ended_at": is_over.then_some(120_000),
+    }]);
+    work
+}
+
+#[test]
+fn the_times_of_a_running_a_waiting_and_a_finished_task_arrive() {
+    let mut kept = kept();
+    change(&mut kept, timed(11, "done", true));
+    change(&mut kept, timed(12, "running", false));
+    change(&mut kept, timed(14, "in_review", true));
+    let item = |id: i64| {
+        let mut items = kept
+            .sections()
+            .into_iter()
+            .flat_map(|one| [one.open, one.finished]);
+        let item = items.find_map(|all| all.into_iter().find(|one| one.task == Some(TaskId(id))));
+        item.unwrap().time
+    };
+    let details = |id| {
+        crate::details::task(kept.known(), TaskId(id))
+            .unwrap()
+            .times
+    };
+    let since = |at| Some(Elapsed::Since { at });
+    let over = |words: &str| {
+        Some(Elapsed::Over {
+            words: words.into(),
+        })
+    };
+
+    assert_eq!(item(1), over("took 2m"));
+    let done = details(1).unwrap();
+    let ending = done.ending.unwrap();
+    assert_eq!((&*ending.words, ending.at), ("merged", 180_000));
+    assert_eq!((done.total, done.agents), (over("2m"), over("1m")));
+
+    assert_eq!(item(2), since(180_000));
+    assert_eq!(kept.agents()[0].time, since(180_000));
+    let running = details(2).unwrap();
+    assert_eq!((running.started, running.ending), (60_000, None));
+    assert_eq!(
+        (running.total, running.agents),
+        (since(60_000), since(60_000))
+    );
+
+    assert_eq!(item(4), since(180_000));
+    assert_eq!(kept.needs().last().unwrap().since, Some(180_000));
+    let waiting = details(4).unwrap();
+    assert_eq!((waiting.total, waiting.agents), (since(60_000), over("1m")));
+}
+
+#[test]
+fn a_time_that_is_not_known_is_left_out() {
+    let kept = kept();
+    let mut items = kept
+        .sections()
+        .into_iter()
+        .flat_map(|one| [one.open, one.finished]);
+    assert!(items.all(|all| all.iter().all(|item| item.time.is_none())));
+    assert!(kept.agents().iter().all(|agent| agent.time.is_none()));
+    assert!(kept.needs().iter().all(|need| need.since.is_none()));
+    for id in 1..=5 {
+        let details = crate::details::task(kept.known(), TaskId(id)).unwrap();
+        assert_eq!(details.times, None, "{id}");
+    }
+}

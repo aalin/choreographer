@@ -13,6 +13,7 @@ use choreographer_core::project::{Project, ProjectId};
 use choreographer_core::question::{Answer, QuestionId};
 use choreographer_core::spent::UsageKind;
 use choreographer_core::state::{self, State};
+use choreographer_core::times::Time;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -973,6 +974,31 @@ pub struct Need {
     pub title: String,
     /// What the user decides about. A note about the project has none.
     pub about: Option<About>,
+    /// Since when it waits, in milliseconds since the Unix epoch. Nothing if that is not known.
+    pub since: Option<i64>,
+}
+
+/// How long something takes. Nobody has to ask again while it counts up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Elapsed {
+    /// It counts up from here, in milliseconds since the Unix epoch.
+    Since { at: i64 },
+    /// It stays the same, such as "took 3h 5m".
+    Over { words: String },
+}
+
+impl From<Time> for Elapsed {
+    fn from(time: Time) -> Self {
+        match time {
+            Time::Since(at) => Self::Since { at },
+            // That does not depend on the time now.
+            Time::Took(_) => Self::Over {
+                words: time.words(0),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1566,6 +1592,8 @@ pub struct Agent {
     pub task: Option<TaskId>,
     /// Nothing if it has not said any, or does something else now.
     pub steps: Option<Steps>,
+    /// That of its work. Nothing if it is not known.
+    pub time: Option<Elapsed>,
 }
 
 /// How far a worker has come.
@@ -1615,6 +1643,8 @@ pub struct Item {
     pub icon: Icon,
     /// What its state is called.
     pub words: Vec<Words>,
+    /// What follows these words. Nothing if it is not known or the work has not started.
+    pub time: Option<Elapsed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1765,6 +1795,29 @@ pub struct Way {
     pub arrives: bool,
 }
 
+/// When the work on a task started and ended, and how long it took.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TaskTimes {
+    /// In milliseconds since the Unix epoch.
+    pub started: i64,
+    /// Nothing if it goes on.
+    pub ending: Option<Ending>,
+    /// From the start to the end.
+    pub total: Option<Elapsed>,
+    /// What agents needed of it, in all runs together.
+    pub agents: Option<Elapsed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Ending {
+    /// Such as "merged".
+    pub words: String,
+    /// In milliseconds since the Unix epoch.
+    pub at: i64,
+}
+
 /// Everything about a task that is not in its [`Item`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -1777,6 +1830,8 @@ pub struct TaskDetails {
     pub needed_by: Vec<TaskId>,
     /// Nothing until it has started.
     pub work: Option<AssignmentId>,
+    /// Nothing if they are not known, such as for old work.
+    pub times: Option<TaskTimes>,
     /// An agent or a merge works on it now, so there is new output.
     pub is_running: bool,
     /// Only while a worker works on it, and often none.

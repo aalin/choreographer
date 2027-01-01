@@ -43,7 +43,11 @@ task: TaskId | null,
 /**
  * Nothing if it has not said any, or does something else now.
  */
-steps: Steps | null, };
+steps: Steps | null,
+/**
+ * That of its work. Nothing if it is not known.
+ */
+time: Elapsed | null, };
 export type Amount = { amount: string, name: string, };
 export type Answer = {
 /**
@@ -205,6 +209,16 @@ file: string,
  * Like [`Line::number`]. Nothing for the whole file.
  */
 number: number | null, is_removed: boolean, text: string, };
+export type Elapsed = { "type": "since", at: number, } | { "type": "over", words: string, };
+export type Ending = {
+/**
+ * Such as "merged".
+ */
+words: string,
+/**
+ * In milliseconds since the Unix epoch.
+ */
+at: number, };
 export type Entry = {
 /**
  * Stays the same when the entry changes: the numbers of the run and of the entry in it.
@@ -334,7 +348,11 @@ work: AssignmentId | null, title: string, icon: Icon,
 /**
  * What its state is called.
  */
-words: Array<Words>, };
+words: Array<Words>,
+/**
+ * What follows these words. Nothing if it is not known or the work has not started.
+ */
+time: Elapsed | null, };
 export type LimitLevel = "good" | "warning" | "bad" | "quiet";
 export type LimitWindow = {
 /**
@@ -492,7 +510,11 @@ tasks: Array<TaskId>, title: string,
 /**
  * What the user decides about. A note about the project has none.
  */
-about: About | null, };
+about: About | null,
+/**
+ * Since when it waits, in milliseconds since the Unix epoch. Nothing if that is not known.
+ */
+since: number | null, };
 export type NewChanges = {
 /**
  * Like that of a review.
@@ -959,6 +981,10 @@ needed_by: Array<TaskId>,
  */
 work: AssignmentId | null,
 /**
+ * Nothing if they are not known, such as for old work.
+ */
+times: TaskTimes | null,
+/**
  * An agent or a merge works on it now, so there is new output.
  */
 is_running: boolean,
@@ -1024,6 +1050,23 @@ words: string,
  * Can be empty.
  */
 reason: string, };
+export type TaskTimes = {
+/**
+ * In milliseconds since the Unix epoch.
+ */
+started: number,
+/**
+ * Nothing if it goes on.
+ */
+ending: Ending | null,
+/**
+ * From the start to the end.
+ */
+total: Elapsed | null,
+/**
+ * What agents needed of it, in all runs together.
+ */
+agents: Elapsed | null, };
 export type Theme = {
 /**
  * The project names it. Otherwise it is also that of the list, and of all others that name

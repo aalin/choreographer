@@ -689,10 +689,10 @@ async function send(message2, waiting4 = {}) {
   const ending = new AbortController();
   const end3 = () => ending.abort();
   signal?.addEventListener("abort", end3);
-  let timer3;
+  let timer4;
   const wait = () => {
-    clearTimeout(timer3);
-    timer3 = setTimeout(end3, patience);
+    clearTimeout(timer4);
+    timer4 = setTimeout(end3, patience);
   };
   try {
     wait();
@@ -707,7 +707,7 @@ async function send(message2, waiting4 = {}) {
       text14 += value;
     }
   } finally {
-    clearTimeout(timer3);
+    clearTimeout(timer4);
     signal?.removeEventListener("abort", end3);
   }
 }
@@ -930,10 +930,10 @@ var ANY = void 0;
 var isIcon = (value) => typeof value === "string" && Object.hasOwn(SIGNS, value);
 var PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
 var OVERVIEW = {
-  needs: [{ icon: isIcon, words: "", tasks: [0], title: "" }],
-  agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY }]
+  needs: [{ icon: isIcon, words: "", tasks: [0], title: "", since: ANY }],
+  agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY, time: ANY }]
 };
-var ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY };
+var ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY, time: ANY };
 var SKETCH = { proposal: 0, task: 0, title: "", after: ANY };
 var SECTIONS = [{ key: "", title: "", open: [ITEM], finished: [ITEM], sketches: [SKETCH], proposal: ANY }];
 function isLike(value, sample) {
@@ -1139,7 +1139,7 @@ function follow(element, follower) {
   let start2;
   let last2 = [];
   const placeOf5 = (point) => axis2 === "x" ? point.clientX : point.clientY;
-  const move = (point, time2) => {
+  const move = (point, time3) => {
     if (!from) return false;
     const place8 = placeOf5(point);
     if (start2 === void 0) {
@@ -1154,19 +1154,19 @@ function follow(element, follower) {
       start2 = place8;
       onBegin();
     }
-    last2 = [...last2.filter((one) => time2 - one.time < MOMENT), { time: time2, place: place8 }];
+    last2 = [...last2.filter((one) => time3 - one.time < MOMENT), { time: time3, place: place8 }];
     onMove(place8 - start2);
     return true;
   };
-  const end3 = (time2) => {
+  const end3 = (time3) => {
     const began = start2;
     from = start2 = void 0;
     const newest3 = last2.at(-1);
-    const oldest = last2.find((one) => time2 !== void 0 && time2 - one.time < MOMENT);
+    const oldest = last2.find((one) => time3 !== void 0 && time3 - one.time < MOMENT);
     last2 = [];
     if (began === void 0 || !newest3) return;
-    if (time2 === void 0) return onCancel();
-    const speed = oldest && time2 > oldest.time ? (newest3.place - oldest.place) / (time2 - oldest.time) : 0;
+    if (time3 === void 0) return onCancel();
+    const speed = oldest && time3 > oldest.time ? (newest3.place - oldest.place) / (time3 - oldest.time) : 0;
     onEnd(newest3.place - began, speed);
   };
   const onTouchStart = (event) => {
@@ -1391,8 +1391,8 @@ var Movement = class {
     }
     const path3 = spring(from, speed, goal);
     const places2 = [from];
-    for (let time2 = FRAME; time2 < LONGEST; time2 += FRAME) {
-      const at4 = this.limit(path3(time2).at);
+    for (let time3 = FRAME; time3 < LONGEST; time3 += FRAME) {
+      const at4 = this.limit(path3(time3).at);
       const left5 = (end3 - at4) * Math.sign(end3 - from);
       if (left5 < SMALLEST2) break;
       places2.push(at4);
@@ -1426,9 +1426,9 @@ var Movement = class {
 function spring(from, speed, goal) {
   const way = from - goal;
   const push2 = speed + PULL * way;
-  return (time2) => {
-    const rest5 = Math.exp(-PULL * time2);
-    const left5 = way + push2 * time2;
+  return (time3) => {
+    const rest5 = Math.exp(-PULL * time3);
+    const left5 = way + push2 * time3;
     return { at: goal + left5 * rest5, speed: (push2 - PULL * left5) * rest5 };
   };
 }
@@ -2062,19 +2062,19 @@ var TICK_TIME = 2e3;
 var PROBLEM_TIME = 4e3;
 function CodeBlock({ text: text14 }) {
   const [state7, setState] = s2("idle");
-  const timer3 = _2(void 0);
-  y2(() => () => clearTimeout(timer3.current), []);
+  const timer4 = _2(void 0);
+  y2(() => () => clearTimeout(timer4.current), []);
   async function copy3() {
-    clearTimeout(timer3.current);
+    clearTimeout(timer4.current);
     const copied2 = text14.replace(/\n$/, "");
     try {
       if (!navigator.clipboard) throw new Error("No clipboard");
       await navigator.clipboard.writeText(copied2);
       setState("copied");
-      timer3.current = setTimeout(() => setState("idle"), TICK_TIME);
+      timer4.current = setTimeout(() => setState("idle"), TICK_TIME);
     } catch {
       setState("failed");
-      timer3.current = setTimeout(() => setState("idle"), PROBLEM_TIME);
+      timer4.current = setTimeout(() => setState("idle"), PROBLEM_TIME);
     }
   }
   return /* @__PURE__ */ a3("div", { class: block, children: [
@@ -2959,7 +2959,7 @@ function OtherComments({ title: title11, about: about8, where = "", comments, ma
 // src/sending.ts
 var SHORTEST2 = 600;
 var PATIENCE_FOR_CHANGES = 3e4;
-var sleep = (time2) => new Promise((resolve) => setTimeout(resolve, time2));
+var sleep = (time3) => new Promise((resolve) => setTimeout(resolve, time3));
 async function carryOut(request2, noAnswer) {
   const patience = request2.type === "request_changes" ? PATIENCE_FOR_CHANGES : void 0;
   const release4 = hold();
@@ -3671,7 +3671,7 @@ var ACTIONS = {
 };
 var NO_ANSWER2 = "The server did not answer. Look at the state, and try again.";
 var LONGEST3 = 3e3;
-var sleep2 = (time2) => new Promise((resolve) => setTimeout(resolve, time2));
+var sleep2 = (time3) => new Promise((resolve) => setTimeout(resolve, time3));
 function useRun(project2, isCurrent) {
   const [pressed, setPressed] = s2();
   const [problem9, setProblem] = s2("");
@@ -3768,11 +3768,115 @@ var text4 = "board_text";
 var title3 = "board_title";
 var place5 = "board_place";
 var about = "board_about";
+var says = "board_says";
 var state = "board_state";
 var line = "board_line";
+var ended = "board_ended";
 var small2 = "board_small";
 var empty = "board_empty";
 var number2 = "board_number";
+
+// src/elapsed.module.css
+var time = "elapsed_time";
+var times = "elapsed_times";
+
+// src/when.ts
+var timeOf = (at4) => new Date(at4).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+var dayOf = (at4) => new Date(at4).toDateString();
+function ageOf(at4) {
+  const minutes = Math.floor((Date.now() - at4) / 6e4);
+  if (minutes < 1) return "now";
+  if (minutes < 120) return `${minutes} min ago`;
+  return minutes < 2880 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
+}
+function durationOf(since) {
+  const all6 = Math.max(0, Math.floor((Date.now() - since) / 1e3));
+  const [hours, minutes, seconds] = [Math.floor(all6 / 3600), Math.floor(all6 / 60) % 60, all6 % 60];
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
+}
+function durationWords(duration) {
+  const seconds = Math.max(0, Math.floor(duration / 1e3));
+  const [minutes, hours, days] = [60, 3600, 86400].map((unit) => Math.floor(seconds / unit));
+  const two = (large, rest5, unit) => rest5 === 0 ? large : `${large} ${rest5}${unit}`;
+  if (days > 0) return two(`${days}d`, hours % 24, "h");
+  if (hours > 0) return two(`${hours}h`, minutes % 60, "m");
+  return minutes > 0 ? `${minutes}m` : `${seconds}s`;
+}
+function startOf(at4) {
+  const day2 = new Date(at4);
+  return `${day2.getDate()} ${day2.toLocaleDateString("en-US", { month: "short" })} ${timeOf(at4)}`;
+}
+function dayName(at4) {
+  const [day2, now2] = [new Date(at4), /* @__PURE__ */ new Date()];
+  if (dayOf(at4) === now2.toDateString()) return "Today";
+  if (dayOf(at4) === new Date(now2.getFullYear(), now2.getMonth(), now2.getDate() - 1).toDateString()) {
+    return "Yesterday";
+  }
+  const year = day2.getFullYear() === now2.getFullYear() ? void 0 : "numeric";
+  const name8 = day2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year });
+  return name8.replace(",", "");
+}
+
+// src/elapsed.tsx
+var counting = /* @__PURE__ */ new Set();
+var timer3;
+function runOrRest() {
+  const isNeeded = counting.size > 0 && document.visibilityState === "visible";
+  if (isNeeded) timer3 ??= setInterval(lookAtAll, 1e3);
+  else {
+    clearInterval(timer3);
+    timer3 = void 0;
+  }
+}
+var lookAtAll = () => counting.forEach((look) => look());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") lookAtAll();
+  runOrRest();
+});
+function useCounting(textNow, isCounting) {
+  const [, setText] = s2("");
+  const latest = _2(textNow);
+  latest.current = textNow;
+  y2(() => {
+    if (!isCounting) return;
+    const look = () => setText(latest.current());
+    look();
+    counting.add(look);
+    runOrRest();
+    return () => {
+      counting.delete(look);
+      runOrRest();
+    };
+  }, [isCounting]);
+  return textNow();
+}
+var isSince = (time3) => time3?.type === "since";
+var wordsNow = (time3) => time3.type === "since" ? durationWords(Date.now() - time3.at) : time3.words;
+var roleOf = (isCounting) => isCounting ? "timer" : void 0;
+function ElapsedTime({ time: time3, after = "" }) {
+  const text14 = useCounting(() => time3 ? wordsNow(time3) : "", isSince(time3));
+  return time3 && /* @__PURE__ */ a3("span", { class: time, role: roleOf(isSince(time3)), children: [
+    after,
+    text14
+  ] });
+}
+function Times({ of: { started, ending, total: total2, agents } }) {
+  const isCounting = isSince(total2) || isSince(agents);
+  const sums = useCounting(() => {
+    if (!total2) return "";
+    const hasWorked = agents && (agents.type === "over" || agents.at < Date.now());
+    return `${wordsNow(total2)} in total${hasWorked ? `, agents worked ${wordsNow(agents)}` : ""}`;
+  }, isCounting);
+  return /* @__PURE__ */ a3("div", { class: `can-select ${times}`, children: [
+    /* @__PURE__ */ a3("p", { children: [
+      "Started ",
+      startOf(started),
+      ending && `, ${ending.words} ${startOf(ending.at)}`
+    ] }),
+    sums && /* @__PURE__ */ a3("p", { role: roleOf(isCounting), children: sums })
+  ] });
+}
 
 // src/gliding.module.css
 var stage = "gliding_stage";
@@ -3854,8 +3958,8 @@ var Gliding = class extends x {
     this.copies.current.append(copy3);
     return copy3;
   }
-  play(element, frames, time2, onEnd) {
-    const animation = element.animate(frames, time2);
+  play(element, frames, time3, onEnd) {
+    const animation = element.animate(frames, time3);
     if (onEnd) animation.onfinish = onEnd;
     this.running.push(animation);
   }
@@ -3868,6 +3972,7 @@ var Gliding = class extends x {
 };
 
 // src/shown.ts
+var afterOf = ({ steps: steps2 }) => steps2 ? ", " : " ";
 var milestoneOf = ({ key: key2, title: title11 }) => key2.startsWith("milestone ") ? title11 : void 0;
 var keyOf4 = (task3, work2) => task3 === null ? `work ${work2}` : `task ${task3}`;
 function shownOf({ sections, overview }) {
@@ -3877,8 +3982,8 @@ function shownOf({ sections, overview }) {
       const { task: task3, work: work2, words } = item3;
       const agent3 = overview?.agents.find((agent4) => work2 !== null && agent4.work === work2);
       const text14 = textOf(words);
-      const [icon2, state7] = !agent3 || agent3.task === null && task3 !== null ? [item3.icon, text14] : agent3.task === task3 ? [agent3.icon, agent3.does] : [item3.icon, `${text14}, together with ${agent3.task}`];
-      shown.set(keyOf4(task3, work2), { item: item3, section: section3, icon: icon2, state: state7 });
+      const [icon2, state7, after] = !agent3 || agent3.task === null && task3 !== null ? [item3.icon, text14, " "] : agent3.task === task3 ? [agent3.icon, agent3.does, afterOf(agent3)] : [item3.icon, `${text14}, together with ${agent3.task}`, " "];
+      shown.set(keyOf4(task3, work2), { item: item3, section: section3, icon: icon2, state: state7, after, time: item3.time });
     }
   }
   return shown;
@@ -3925,8 +4030,8 @@ function Fading({ isOpen: isOpen2, hasKeys, project: project2, name: name8, isRe
     );
     if (!isOpen2 && !mayMove()) return onGone();
     if (isReplaced2) {
-      const timer3 = setTimeout(onGone, COVERED);
-      return () => clearTimeout(timer3);
+      const timer4 = setTimeout(onGone, COVERED);
+      return () => clearTimeout(timer4);
     }
     void movement.current.to(isOpen2 ? 0 : 1).then((hasArrived) => hasArrived && !isOpen2 && onGone());
   }, [isOpen2, isReplaced2]);
@@ -4092,7 +4197,7 @@ function ColumnOf({ project: project2, column: { column: column4, name: name8, n
     ] })
   ] });
 }
-function Card({ project: project2, column: column4, card: card6, item: item3, section: section3, icon: icon2, state: state7 }) {
+function Card({ project: project2, column: column4, card: card6, item: item3, section: section3, icon: icon2, state: state7, after, time: time3 }) {
   const { task: task3, place: place8 } = card6;
   const isDone = column4 === "done";
   const title11 = /* @__PURE__ */ a3("span", { class: title3, children: [
@@ -4106,10 +4211,16 @@ function Card({ project: project2, column: column4, card: card6, item: item3, se
   const about8 = aboutOf(card6, section3);
   const content5 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(Disc, { icon: item3.icon, isSmall: isDone }),
-    isDone ? title11 : /* @__PURE__ */ a3("span", { class: text4, children: [
+    isDone ? /* @__PURE__ */ a3("span", { class: ended, children: [
+      title11,
+      /* @__PURE__ */ a3(ElapsedTime, { time: time3 })
+    ] }) : /* @__PURE__ */ a3("span", { class: text4, children: [
       title11,
       about8 && /* @__PURE__ */ a3("span", { class: about, children: about8 }),
-      /* @__PURE__ */ a3("span", { class: `${state} ${column4 === "working" ? line : ""} ${colorOf(icon2)}`, children: state7 })
+      /* @__PURE__ */ a3("span", { class: `${says} ${column4 === "working" ? line : ""} ${colorOf(icon2)}`, children: [
+        /* @__PURE__ */ a3("span", { class: state, children: state7 }),
+        /* @__PURE__ */ a3(ElapsedTime, { time: time3, after })
+      ] })
     ] })
   ] });
   if (task3 === null) return /* @__PURE__ */ a3("div", { class: card, children: content5 });
@@ -4132,7 +4243,7 @@ async function feel(carryOut2) {
   navigator.vibrate?.(failed7 === void 0 ? SENT : FAILED);
   return failed7;
 }
-var sleep3 = (time2) => new Promise((resolve) => setTimeout(resolve, time2));
+var sleep3 = (time3) => new Promise((resolve) => setTimeout(resolve, time3));
 function useDecided(needs3) {
   const [decided3, setDecided] = s2([]);
   const decide2 = async (about8, result3, carryOut2) => {
@@ -4539,9 +4650,9 @@ function usePresses(choose) {
       press.current = { time: event.timeStamp, hadSelection: isSelecting() };
     },
     onClick: (event) => {
-      const { time: time2, hadSelection } = press.current;
+      const { time: time3, hadSelection } = press.current;
       press.current = { time: Infinity, hadSelection: false };
-      if (hadSelection || isSelecting() || event.timeStamp - time2 > LONG) return;
+      if (hadSelection || isSelecting() || event.timeStamp - time3 > LONG) return;
       choose(event.target);
     },
     onKeyDown: (event) => {
@@ -4863,21 +4974,21 @@ var newest = "output_newest";
 // src/reading-output.ts
 var PAUSE3 = 3e3;
 function repeat(read4) {
-  let timer3;
+  let timer4;
   let stop6 = () => {
   };
   const next3 = () => {
-    clearTimeout(timer3);
+    clearTimeout(timer4);
     stop6();
     if (document.visibilityState !== "visible") return;
-    stop6 = read4(() => timer3 = setTimeout(next3, PAUSE3));
+    stop6 = read4(() => timer4 = setTimeout(next3, PAUSE3));
   };
   const onVisible = () => next3();
   next3();
   document.addEventListener("visibilitychange", onVisible);
   return () => {
     document.removeEventListener("visibilitychange", onVisible);
-    clearTimeout(timer3);
+    clearTimeout(timer4);
     stop6();
   };
 }
@@ -5174,32 +5285,6 @@ var read2 = "settled_read";
 var older = "settled_older";
 var before2 = "settled_before";
 var short = "settled_short";
-
-// src/when.ts
-var timeOf = (at4) => new Date(at4).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-var dayOf = (at4) => new Date(at4).toDateString();
-function ageOf(at4) {
-  const minutes = Math.floor((Date.now() - at4) / 6e4);
-  if (minutes < 1) return "now";
-  if (minutes < 120) return `${minutes} min ago`;
-  return minutes < 2880 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
-}
-function durationOf(since) {
-  const all6 = Math.max(0, Math.floor((Date.now() - since) / 1e3));
-  const [hours, minutes, seconds] = [Math.floor(all6 / 3600), Math.floor(all6 / 60) % 60, all6 % 60];
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
-}
-function dayName(at4) {
-  const [day2, now2] = [new Date(at4), /* @__PURE__ */ new Date()];
-  if (dayOf(at4) === now2.toDateString()) return "Today";
-  if (dayOf(at4) === new Date(now2.getFullYear(), now2.getMonth(), now2.getDate() - 1).toDateString()) {
-    return "Yesterday";
-  }
-  const year = day2.getFullYear() === now2.getFullYear() ? void 0 : "numeric";
-  const name8 = day2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year });
-  return name8.replace(",", "");
-}
 
 // src/settled.tsx
 var NO_ANSWER3 = "The server did not answer.";
@@ -5639,7 +5724,8 @@ function TaskSheet({ frame: frame2, project: project2, place: place8, view, isCu
       /* @__PURE__ */ a3(StateIcon, {}),
       " ",
       item3.words.map((part7) => part7.type === "text" ? part7.text : /* @__PURE__ */ a3(TaskLinks, { tasks: part7.tasks, canShow, onShow: show2 }))
-    ] })
+    ] }),
+    details?.times && /* @__PURE__ */ a3(Times, { of: details.times })
   ] });
   const tabsOf = (details2) => {
     const tabs = [{
@@ -6748,10 +6834,10 @@ function useNow(windows) {
     const look = () => setNow(Date.now());
     const resets = windows.flatMap(({ resets_at }) => resets_at !== null && resets_at > now2 ? [resets_at] : []);
     const wait = Math.min(MINUTE, ...resets.map((at4) => at4 - Date.now()));
-    const timer3 = setTimeout(look, Math.max(0, wait));
+    const timer4 = setTimeout(look, Math.max(0, wait));
     document.addEventListener("visibilitychange", look);
     return () => {
-      clearTimeout(timer3);
+      clearTimeout(timer4);
       document.removeEventListener("visibilitychange", look);
     };
   }, [now2, windows]);
@@ -6820,10 +6906,10 @@ function Limit({ window: window3, now: now2 }) {
 }
 function timeOf2(at4, now2) {
   const day2 = new Date(at4);
-  const time2 = day2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  if (day2.toDateString() === new Date(now2).toDateString()) return `at ${time2}`;
+  const time3 = day2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (day2.toDateString() === new Date(now2).toDateString()) return `at ${time3}`;
   const date = day2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" });
-  return `on ${date.replace(",", "")} at ${time2}`;
+  return `on ${date.replace(",", "")} at ${time3}`;
 }
 function ageOf2(age2) {
   const minutes = Math.floor(age2 / MINUTE);
@@ -7664,9 +7750,9 @@ var Camera = class {
     if (isCalm2()) return this.put(to);
     const from = this.at;
     let start2;
-    this.step = (time2) => {
-      start2 ??= time2;
-      const part7 = Math.min(1, (time2 - start2) / DURATION);
+    this.step = (time3) => {
+      start2 ??= time3;
+      const part7 = Math.min(1, (time3 - start2) / DURATION);
       this.at = part7 === 1 ? to : between(from, to, 1 - (1 - part7) ** 3);
       return part7 < 1;
     };
@@ -7677,9 +7763,9 @@ var Camera = class {
     if (isCalm2()) return;
     let { x: x3, y: y3 } = speed;
     let last2;
-    this.step = (time2) => {
-      const passed = time2 - (last2 ?? time2);
-      last2 = time2;
+    this.step = (time3) => {
+      const passed = time3 - (last2 ?? time3);
+      last2 = time3;
       const next3 = { ...this.at, x: this.at.x + x3 * passed, y: this.at.y + y3 * passed };
       this.at = limit3(next3);
       if (this.at.x !== next3.x) x3 = 0;
@@ -7692,9 +7778,9 @@ var Camera = class {
   }
   /** Draws it again where it is, such as in another size of the window. */
   request() {
-    this.frame ||= requestAnimationFrame((time2) => {
+    this.frame ||= requestAnimationFrame((time3) => {
       this.frame = 0;
-      if (this.step && !this.step(time2)) this.step = void 0;
+      if (this.step && !this.step(time3)) this.step = void 0;
       this.draw();
       if (this.step) this.request();
     });
@@ -7799,24 +7885,24 @@ function followAll(element, mover) {
     const now2 = grip();
     mover.onMove(before3.at, now2.at, now2.size / before3.size);
     if (pointers.size > 1) return;
-    const time2 = event.timeStamp;
-    last2 = [...last2.filter((one) => time2 - one.time < MOMENT2), { time: time2, at: now2.at }];
+    const time3 = event.timeStamp;
+    last2 = [...last2.filter((one) => time3 - one.time < MOMENT2), { time: time3, at: now2.at }];
   };
   const onUp = (event) => {
     if (!pointers.delete(event.pointerId)) return;
     if (pointers.size > 0) return void (last2 = []);
-    const time2 = event.timeStamp;
+    const time3 = event.timeStamp;
     if (isMoving) {
       isMoving = false;
-      const [oldest, newest3] = [last2.find((one) => time2 - one.time < MOMENT2), last2.at(-1)];
+      const [oldest, newest3] = [last2.find((one) => time3 - one.time < MOMENT2), last2.at(-1)];
       const took = oldest && newest3 ? newest3.time - oldest.time : 0;
       const speed = (axis2) => took > 0 ? (newest3.at[axis2] - oldest.at[axis2]) / took : 0;
       return mover.onEnd({ x: speed("x"), y: speed("y") });
     }
     if (event.type === "pointercancel") return;
     const at4 = pointOf(event);
-    const isDouble = tap && time2 - tap.time < DOUBLE.time && Math.hypot(at4.x - tap.at.x, at4.y - tap.at.y) < DOUBLE.way;
-    tap = isDouble ? void 0 : { time: time2, at: at4 };
+    const isDouble = tap && time3 - tap.time < DOUBLE.time && Math.hypot(at4.x - tap.at.x, at4.y - tap.at.y) < DOUBLE.way;
+    tap = isDouble ? void 0 : { time: time3, at: at4 };
     if (!isDouble) return;
     hasMoved = true;
     mover.onDoubleTap(at4);
@@ -8748,10 +8834,10 @@ var report2 = "message_report";
 
 // src/architect.module.css
 var line6 = "architect_line";
-var time = "architect_time";
+var time2 = "architect_time";
 var stop4 = "architect_stop";
 var question2 = "architect_question";
-var ended = "architect_ended";
+var ended2 = "architect_ended";
 
 // src/dots.module.css
 var dots = "dots_dots";
@@ -8782,8 +8868,8 @@ function ArchitectLine({ place: place8, who: who2, architectSince: since, thinks
   const hasEnded = step2 === "ended";
   y2(() => {
     if (!hasEnded) return;
-    const timer3 = setTimeout(() => setStopping(void 0), LONG_ENOUGH);
-    return () => clearTimeout(timer3);
+    const timer4 = setTimeout(() => setStopping(void 0), LONG_ENOUGH);
+    return () => clearTimeout(timer4);
   }, [hasEnded]);
   const question3 = _2(null);
   d2(() => {
@@ -8837,17 +8923,17 @@ function ArchitectLine({ place: place8, who: who2, architectSince: since, thinks
         }
       )
     ] }),
-    hasEnded && /* @__PURE__ */ a3("p", { class: ended, role: "status", children: ENDED }),
-    step2 === "failed" && /* @__PURE__ */ a3("p", { class: `can-select ${ended} ${COLORS.bad}`, role: "alert", children: stopping?.problem })
+    hasEnded && /* @__PURE__ */ a3("p", { class: ended2, role: "status", children: ENDED }),
+    step2 === "failed" && /* @__PURE__ */ a3("p", { class: `can-select ${ended2} ${COLORS.bad}`, role: "alert", children: stopping?.problem })
   ] });
 }
 function Time({ since }) {
   const [, tick2] = s2(0);
   y2(() => {
-    const timer3 = setInterval(() => tick2((count6) => count6 + 1), 1e3);
-    return () => clearInterval(timer3);
+    const timer4 = setInterval(() => tick2((count6) => count6 + 1), 1e3);
+    return () => clearInterval(timer4);
   }, []);
-  return /* @__PURE__ */ a3("span", { class: time, children: durationOf(since) });
+  return /* @__PURE__ */ a3("span", { class: time2, children: durationOf(since) });
 }
 
 // src/between.ts
@@ -9940,12 +10026,12 @@ function connect(live, onMessage, onConnection) {
       again2();
     }
   };
-  const timer3 = setInterval(watch, 5e3);
+  const timer4 = setInterval(watch, 5e3);
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("online", again2);
   const stop6 = () => {
     isOver2 = true;
-    clearInterval(timer3);
+    clearInterval(timer4);
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("online", again2);
     current3.abort();
@@ -10140,15 +10226,18 @@ function PlanMap({ project: project2, agents: known3, sections, isCurrent, onSho
   const link7 = (proposal) => ({ project: project2, proposal });
   return /* @__PURE__ */ a3("div", { ref: map, children: [
     known3?.length === 0 && /* @__PURE__ */ a3("p", { class: `${agent2} ${COLORS.quiet}`, children: "Nothing runs." }),
-    others.length > 0 && /* @__PURE__ */ a3("ul", { children: others.map(({ work: work2, icon: icon2, tasks: tasks2, name: name8, does: does2 }) => /* @__PURE__ */ a3("li", { class: agent2, children: [
-      /* @__PURE__ */ a3(Disc, { icon: icon2, isSmall: true }),
+    others.length > 0 && /* @__PURE__ */ a3("ul", { children: others.map((agent3) => /* @__PURE__ */ a3("li", { class: agent2, children: [
+      /* @__PURE__ */ a3(Disc, { icon: agent3.icon, isSmall: true }),
       /* @__PURE__ */ a3("p", { children: [
-        /* @__PURE__ */ a3(TaskNumbers, { tasks: tasks2 }),
-        /* @__PURE__ */ a3("b", { children: name8 }),
+        /* @__PURE__ */ a3(TaskNumbers, { tasks: agent3.tasks }),
+        /* @__PURE__ */ a3("b", { children: agent3.name }),
         " ",
-        /* @__PURE__ */ a3("span", { class: colorOf(icon2), children: does2 })
+        /* @__PURE__ */ a3("span", { class: colorOf(agent3.icon), children: [
+          agent3.does,
+          /* @__PURE__ */ a3(ElapsedTime, { time: agent3.time, after: afterOf(agent3) })
+        ] })
       ] })
-    ] }, work2 ?? name8)) }),
+    ] }, agent3.work ?? agent3.name)) }),
     sections?.length === 0 && /* @__PURE__ */ a3("p", { class: `${none} ${COLORS.quiet}`, children: "There are no tasks yet." }),
     sections?.map((section3) => {
       const { key: key2, title: title11, open: open9, finished: finished3, sketches, proposal } = section3;
@@ -10213,7 +10302,7 @@ function Title({ task: task3, title: title11, project: project2 }) {
   return /* @__PURE__ */ a3("p", { class: title8, children: project2 !== void 0 && task3 !== null ? /* @__PURE__ */ a3(PageLink, { class: whole4, to: { project: project2, task: task3 }, children: content5 }) : content5 });
 }
 function Stop({ project: project2, item: item3, agent: agent3, isCurrent, canShow, onShow }) {
-  const { icon: icon2, work: work2, task: task3, title: title11, words } = item3;
+  const { icon: icon2, work: work2, task: task3, title: title11, words, time: time3 } = item3;
   const stop6 = _2(null);
   const [look] = SIGNS[icon2];
   const isWorking = isCurrent && look === "working";
@@ -10236,7 +10325,8 @@ function Stop({ project: project2, item: item3, agent: agent3, isCurrent, canSho
             /* @__PURE__ */ a3("p", { class: `${state5} ${colorOf(agent3.icon)}`, children: [
               /* @__PURE__ */ a3("span", { class: now, children: "NOW" }),
               " ",
-              agent3.does
+              agent3.does,
+              /* @__PURE__ */ a3(ElapsedTime, { time: agent3.time, after: afterOf(agent3) })
             ] }),
             agent3.steps && /* @__PURE__ */ a3(StepBar, { steps: agent3.steps, isMoving })
           ] }) : /* @__PURE__ */ a3("p", { class: `${state5} ${colorOf(icon2)}`, children: [
@@ -10244,7 +10334,8 @@ function Stop({ project: project2, item: item3, agent: agent3, isCurrent, canSho
             agent3 && agent3.task !== null && /* @__PURE__ */ a3($, { children: [
               ", together with ",
               links([agent3.task])
-            ] })
+            ] }),
+            /* @__PURE__ */ a3(ElapsedTime, { time: time3, after: " " })
           ] })
         ] })
       ]
@@ -10281,7 +10372,8 @@ function Finished({ project: project2, section: section3, onClose }) {
       ),
       /* @__PURE__ */ a3("ul", { children: finished3.map((item3) => /* @__PURE__ */ a3("li", { class: `${body} ${small4}`, "data-work": item3.work ?? void 0, children: [
         /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: item3.icon, isSmall: true }) }),
-        /* @__PURE__ */ a3(Title, { task: item3.task, title: item3.title, project: project2 })
+        /* @__PURE__ */ a3(Title, { task: item3.task, title: item3.title, project: project2 }),
+        /* @__PURE__ */ a3(ElapsedTime, { time: item3.time })
       ] }, keyOf6(item3))) })
     ] })
   ] });
@@ -11431,7 +11523,8 @@ function NeedCard({ card: card6, to }) {
       result3
     ] }) : /* @__PURE__ */ a3($, { children: [
       /* @__PURE__ */ a3(KindIcon, {}),
-      need.words
+      need.words,
+      /* @__PURE__ */ a3(ElapsedTime, { time: need.since === null ? null : { type: "since", at: need.since } })
     ] }) }),
     /* @__PURE__ */ a3("h3", { class: need.about ? void 0 : "can-select", children: [
       /* @__PURE__ */ a3(TaskNumbers, { tasks: need.tasks }),
@@ -12385,12 +12478,12 @@ async function ask4(asked) {
   if (answer3.type === "notifications") return answer3.state;
   throw new Problem2(problemIn(answer3)?.[1] ?? NO_ANSWER6);
 }
-function within(time2, promise, problem9) {
-  let timer3;
+function within(time3, promise, problem9) {
+  let timer4;
   const late = new Promise((_3, reject2) => {
-    timer3 = setTimeout(() => reject2(new Problem2(problem9)), time2);
+    timer4 = setTimeout(() => reject2(new Problem2(problem9)), time3);
   });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer3));
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer4));
 }
 var encode3 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes ?? new ArrayBuffer(0)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 async function manager() {
@@ -12687,10 +12780,10 @@ var touched;
 var isTouch2 = false;
 function release3() {
   if (!touched) return;
-  const { element, time: time2 } = touched;
+  const { element, time: time3 } = touched;
   touched = void 0;
   const isOver2 = () => touched?.element !== element && element.removeAttribute("data-touched");
-  setTimeout(isOver2, Math.max(0, SHORTEST4 - (performance.now() - time2)));
+  setTimeout(isOver2, Math.max(0, SHORTEST4 - (performance.now() - time3)));
 }
 var isText = (event) => event.target instanceof Element && !!event.target.closest(TEXTS2);
 function reactToTouches() {
@@ -12745,11 +12838,11 @@ function Unreached() {
     const again2 = () => {
       if (document.visibilityState === "visible") void tryAgain();
     };
-    const timer3 = setInterval(again2, WAIT);
+    const timer4 = setInterval(again2, WAIT);
     document.addEventListener("visibilitychange", again2);
     window.addEventListener("online", again2);
     return () => {
-      clearInterval(timer3);
+      clearInterval(timer4);
       document.removeEventListener("visibilitychange", again2);
       window.removeEventListener("online", again2);
     };

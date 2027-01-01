@@ -3,9 +3,20 @@
 import type { Sign } from "./icons";
 import type { Heard } from "./live";
 import { textOf } from "./number";
-import type { AssignmentId, Item, Section, TaskId } from "./types";
+import type { Agent, AssignmentId, Elapsed, Item, Section, TaskId } from "./types";
 
-export type Shown = { item: Item; section: Section; icon: Sign; state: string };
+export type Shown = {
+  item: Item;
+  section: Section;
+  icon: Sign;
+  state: string;
+  /** What comes between the state and its time. */
+  after: string;
+  time: Elapsed | null;
+};
+
+/** What an agent does and its time are two things, but a state and its time belong together. */
+export const afterOf = ({ steps }: Agent) => (steps ? ", " : " ");
 
 /** The name of the milestone that a section of the plan is, if it is one. */
 export const milestoneOf = ({ key, title }: Section) => (key.startsWith("milestone ") ? title : undefined);
@@ -22,10 +33,12 @@ export function shownOf({ sections, overview }: Heard): Map<string, Shown> {
       const { task, work, words } = item;
       const agent = overview?.agents.find((agent) => work !== null && agent.work === work);
       const text = textOf(words);
-      const [icon, state] = !agent || (agent.task === null && task !== null)
-        ? [item.icon, text]
-        : agent.task === task ? [agent.icon, agent.does] : [item.icon, `${text}, together with ${agent.task}`];
-      shown.set(keyOf(task, work), { item, section, icon, state });
+      const [icon, state, after] = !agent || (agent.task === null && task !== null)
+        ? [item.icon, text, " "]
+        : agent.task === task
+          ? [agent.icon, agent.does, afterOf(agent)]
+          : [item.icon, `${text}, together with ${agent.task}`, " "];
+      shown.set(keyOf(task, work), { item, section, icon, state, after, time: item.time });
     }
   }
   return shown;

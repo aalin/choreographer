@@ -90,6 +90,11 @@
   font-weight: 700;
 }
 
+/* The quiet color cannot be read on this one. */
+.open .kind > [role="timer"] {
+  color: inherit;
+}
+
 .flat .kind {
   color: var(--you-text);
 }

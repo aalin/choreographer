@@ -492,6 +492,7 @@ mod tests {
                 icon: crate::messages::Icon::Review,
                 words: "Review".into(),
                 about: None,
+                since: None,
                 tasks: Vec::new(),
                 title: "Pay".into(),
             };

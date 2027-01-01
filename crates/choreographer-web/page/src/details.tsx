@@ -6,6 +6,7 @@ import { ask } from "./api";
 import type { Card } from "./decided";
 import * as styles from "./details.module.css";
 import { Disc } from "./disc";
+import { Times } from "./elapsed";
 import * as headings from "./headings.module.css";
 import { sheetOf } from "./history";
 import { SIGNS } from "./icons";
@@ -115,6 +116,7 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
             ? part.text
             : <TaskLinks tasks={part.tasks} canShow={canShow} onShow={show} />)}
       </p>
+      {details?.times && <Times of={details.times} />}
     </>
   );
   const tabsOf = (details: TaskDetails): [Tab, ...Tab[]] => {
