@@ -3257,8 +3257,8 @@ function useCovered({ page: page13, list: list9, title: title11, low: low3, scro
     measure();
     const stop6 = markScrolled(all6, list9.current);
     const observer = new ResizeObserver(measure);
-    observer.observe(title11.current);
-    if (low3) observer.observe(low3.current);
+    observer.observe(title11.current, { box: "border-box" });
+    if (low3) observer.observe(low3.current, { box: "border-box" });
     return () => {
       observer.disconnect();
       stop6();

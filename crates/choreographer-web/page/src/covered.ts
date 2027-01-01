@@ -40,8 +40,9 @@ export function useCovered({ page, list, title, low, scrolls }: Parts) {
     measure();
     const stop = markScrolled(all, list.current!);
     const observer = new ResizeObserver(measure);
-    observer.observe(title.current!);
-    if (low) observer.observe(low.current!);
+    // Also its padding: on the board, only that grows when the title of the page does.
+    observer.observe(title.current!, { box: "border-box" });
+    if (low) observer.observe(low.current!, { box: "border-box" });
     return () => {
       observer.disconnect();
       stop();
