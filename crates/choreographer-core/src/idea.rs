@@ -57,6 +57,12 @@ pub struct IdeaSummary {
     /// the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub architect_since: Option<i64>,
+    /// When the oldest question that waits for the user was asked, like `architect_since`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_since: Option<i64>,
+    /// When its draft changed last, if that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drafted_at: Option<i64>,
 }
 
 impl IdeaSummary {

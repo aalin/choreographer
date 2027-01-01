@@ -882,6 +882,7 @@ if command -v sqlite3 >/dev/null; then
 	# No tool lets connected agents decide yet, so some answers become theirs.
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/settled.sql")"
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/recommended.sql")"
+	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$root/bin/sample/times.sql")"
 	# The scripted agents report no tokens, so that the view of the usage needs some, with costs.
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$root/bin/sample/usage.sql")"
 fi

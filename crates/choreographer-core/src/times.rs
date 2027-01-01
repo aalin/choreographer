@@ -2,7 +2,9 @@
 //! the words for a duration. All clients use this, so they say the same. Times are in milliseconds
 //! since the Unix epoch. Nothing means that a time is not known, such as for old work.
 
-use crate::assignment::{Assignment, AssignmentState};
+use crate::assignment::{Assignment, AssignmentState, Outcome};
+use crate::graph::{Progress, TaskId};
+use crate::known::Known;
 use crate::usage::{Cost, RunKind, RunUsage};
 
 const SECOND: i64 = 1_000;
@@ -65,6 +67,82 @@ fn has_agent(run: &RunUsage) -> bool {
         Cost::Running => matches!(run.kind, RunKind::Work | RunKind::Review),
         Cost::Unknown | Cost::Reported { .. } => true,
     }
+}
+
+/// The time that lists show after the words of a state, in a quiet color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Time {
+    /// It counts up from here.
+    Since(i64),
+    /// How long finished work took from start to end. It stays the same.
+    Took(i64),
+}
+
+impl Time {
+    /// The time of work, or nothing if it is not known or the work has not started.
+    pub fn of_work(work: &Assignment) -> Option<Self> {
+        if work.state.is_finished() {
+            return Some(Self::Took(ended(work)? - started(work)?));
+        }
+        let has_started = work.state != AssignmentState::Queued || !work.runs.is_empty();
+        since(work).filter(|_| has_started).map(Self::Since)
+    }
+
+    /// Such as `12m`, or `took 3h 5m` for what is finished.
+    pub fn words(self, now: i64) -> String {
+        match self {
+            Self::Since(since) => words(now - since),
+            Self::Took(duration) => format!("took {}", words(duration)),
+        }
+    }
+}
+
+/// The work whose times belong to a task. An earlier attempt does not count if the task is open
+/// again.
+pub fn work_on(known: Known<'_>, task: TaskId) -> Option<&Assignment> {
+    let mut states = known.plan.states.iter();
+    let state = states.find(|state| state.task == task)?;
+    let work = known.work_on(task)?;
+    (state.progress != Progress::Open).then_some(work)
+}
+
+/// How the work ended, for the time at which it did. Nothing if it goes on.
+pub fn ending(work: &Assignment) -> Option<&'static str> {
+    match work.state {
+        AssignmentState::Cancelled => Some("cancelled"),
+        AssignmentState::Done if work.outcome == Some(Outcome::Changed) => Some("merged"),
+        AssignmentState::Done => Some("finished"),
+        _ => None,
+    }
+}
+
+/// The time from the start to the end, or to `now`, as words.
+pub fn in_total(work: &Assignment, now: i64) -> Option<String> {
+    let end = match work.state.is_finished() {
+        true => ended(work)?,
+        false => now,
+    };
+    Some(format!("{} in total", words(end - started(work)?)))
+}
+
+/// The same with the time of agents, such as `3h 5m in total, agents worked 24m`.
+pub fn sums(work: &Assignment, now: i64) -> Option<String> {
+    let total = in_total(work, now)?;
+    let agents = of_agents(work, now).filter(|time| *time > 0);
+    Some(match agents {
+        Some(time) => format!("{total}, agents worked {}", words(time)),
+        None => total,
+    })
+}
+
+/// After how many milliseconds the [`words`] for a duration that grows are different.
+pub fn until_next(duration: i64) -> i64 {
+    let unit = match duration {
+        ..MINUTE => SECOND,
+        MINUTE..DAY => MINUTE,
+        DAY.. => HOUR,
+    };
+    unit - duration.max(0) % unit
 }
 
 /// A duration in milliseconds as words, such as `40s`, `12m`, `3h 5m` or `2d 4h`. The clocks of two
@@ -219,6 +297,9 @@ mod tests {
             (2 * DAY + 4 * HOUR, "2d 4h"),
         ] {
             assert_eq!(words(duration), expected);
+            let next = duration.max(0) + until_next(duration);
+            assert_eq!(words(next - 1), expected);
+            assert_ne!(words(next), expected);
         }
     }
 }

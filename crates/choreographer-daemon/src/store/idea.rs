@@ -23,6 +23,11 @@ use serde_json::Value;
 const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
         WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS open_questions,
+        (SELECT min(q.created_at) FROM idea_messages q
+        WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS asked_since,
+        CASE WHEN draft != '[]' THEN (SELECT created_at FROM idea_drafts
+            WHERE idea_id = ideas.id ORDER BY revision DESC LIMIT 1) END AS drafted_at,
         EXISTS (SELECT 1 FROM runs WHERE idea_id = ideas.id AND NOT is_architect
             AND ended_at IS NULL) AS is_working,
         (SELECT asked_at FROM architects WHERE idea_id = ideas.id) AS architect_since,
@@ -655,6 +660,8 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
         is_working: row.get("is_working")?,
         problem: row.get("problem")?,
         architect_since: row.get("architect_since")?,
+        asked_since: row.get("asked_since")?,
+        drafted_at: row.get("drafted_at")?,
     })
 }
 
@@ -714,6 +721,40 @@ mod tests {
 
     fn texts(messages: &[ChatMessage]) -> Vec<&str> {
         messages.iter().map(|one| one.text.as_str()).collect()
+    }
+
+    #[test]
+    fn an_idea_says_since_when_its_oldest_question_and_its_draft_wait() {
+        let (_temp, mut store, project) = setup();
+        let id = store.start_idea(project, "x", &[]).unwrap();
+        let which = [Part::new("Which one?", &["left", "right"])];
+        let first = store.ask_in_idea(project, id, &which).unwrap().id;
+        let second = store.ask_in_idea(project, id, &which).unwrap().id;
+        for at in [100, 300] {
+            let edits = [task("a", Vec::new())];
+            store.set_idea_draft(project, id, &edits).unwrap();
+            let sql = "UPDATE idea_drafts SET created_at = ?1
+                       WHERE revision = (SELECT max(revision) FROM idea_drafts)";
+            store.db.execute(sql, [at]).unwrap();
+        }
+        for (question, at) in [(first, 200), (second, 400)] {
+            let sql = "UPDATE idea_messages SET created_at = ?2 WHERE id = ?1";
+            store.db.execute(sql, [question, at]).unwrap();
+        }
+        let times = |store: &Store| {
+            let idea = store.idea_summary(project, id).unwrap();
+            (idea.asked_since, idea.drafted_at)
+        };
+        assert_eq!(times(&store), (Some(200), Some(300)));
+        let dismiss = |store: &mut Store, question| {
+            let question = QuestionId(question);
+            store.dismiss_in_idea(project, id, question).unwrap();
+        };
+        dismiss(&mut store, first);
+        assert_eq!(times(&store), (Some(400), Some(300)));
+        dismiss(&mut store, second);
+        store.set_idea_draft(project, id, &[]).unwrap();
+        assert_eq!(times(&store), (None, None));
     }
 
     #[test]

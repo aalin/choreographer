@@ -6,6 +6,7 @@ use crate::idea::{self, IdeaId, IdeaSummary};
 use crate::known::Known;
 use crate::project::Project;
 use crate::question::{self, Part, QuestionId};
+use crate::times;
 
 /// How many characters of a question of the planner are its name.
 const TITLE: usize = 60;
@@ -68,6 +69,8 @@ pub struct Need {
     pub kind: Kind,
     pub title: String,
     pub about: About,
+    /// Since when it waits, in milliseconds since the Unix epoch. Nothing if that is not known.
+    pub since: Option<i64>,
 }
 
 /// Everything that waits for a decision of the user, most important first. Paused work is put
@@ -93,12 +96,14 @@ pub fn possible_decisions<'a>(
         kind: Kind::Proposal,
         title: proposal.reason.lines().next().unwrap_or_default().into(),
         about: About::Proposal(proposal.id),
+        since: proposal.created_at,
     });
     let mut decisions: Vec<_> = proposals.collect();
     decisions.extend(questions.iter().map(|question| Need {
         kind: Kind::PlannerQuestion,
         title: title(&question.parts),
         about: About::Question(question.id),
+        since: question.since,
     }));
 
     // The conversation may not have been read, so only the number of its questions is known.
@@ -108,12 +113,14 @@ pub fn possible_decisions<'a>(
         kind: Kind::IdeaQuestion,
         title: idea.name(),
         about: About::Idea(idea.id),
+        since: idea.asked_since,
     }));
     let drafted = ideas.iter().filter(|idea| idea.draft_waits());
     decisions.extend(drafted.map(|idea| Need {
         kind: Kind::IdeaDraft,
         title: idea.name(),
         about: About::Idea(idea.id),
+        since: idea.drafted_at,
     }));
     for (kind, state) in [
         (Kind::Question, AssignmentState::NeedsInput),
@@ -131,6 +138,7 @@ pub fn possible_decisions<'a>(
                 kind,
                 title: title_of(work),
                 about: About::Work(work.id),
+                since: times::since(work),
             }
         }));
     }
@@ -221,6 +229,8 @@ mod tests {
             is_working: false,
             problem: None,
             architect_since: None,
+            asked_since: None,
+            drafted_at: None,
         };
         let ideas = [
             idea(1, 0, IdeaState::Open),

@@ -65,6 +65,7 @@ use crate::arrival::Arrived;
 use crate::bars::Bars;
 use crate::board::{Board, Cards, Step};
 use crate::clipboard;
+use crate::elapsed::Elapsed;
 use crate::form::{Form, Outcome, Purpose};
 use crate::glide::Glides;
 use crate::links::{Address, LinkedImage};
@@ -334,6 +335,8 @@ pub struct Decision {
     pub target: Target,
     /// The middle pane shows it already.
     pub is_open: bool,
+    /// Since when it waits, if that is known.
+    pub since: Option<i64>,
 }
 
 /// The number of the message that the planner writes now, for its place in the conversation. It gets
@@ -385,6 +388,8 @@ pub struct App {
     pub glides: Glides,
     pub bars: Bars,
     pub signs: Signs,
+    /// When the times on the screen change.
+    pub elapsed: Elapsed,
     /// Covers the panes when it is open.
     pub board: Board,
     /// The view of the tokens that were used. It covers the panes, too.
@@ -536,6 +541,7 @@ impl App {
             glides: Glides::default(),
             bars: Bars::default(),
             signs: Signs::default(),
+            elapsed: Elapsed::default(),
             board: Board::default(),
             spent: Spent::default(),
             ideas: Ideas::new(markdown.links().clone()),
@@ -1654,14 +1660,15 @@ impl App {
         self.wheel(Some(area), 0, step);
     }
 
-    /// How long nothing has to move, if nothing happens.
+    /// How long nothing has to move and no time changes, if nothing happens.
     pub fn idle(&self, now: Instant) -> Option<Duration> {
         if self.selecting.borrow().beyond() == 0 {
             // The mark of a place ends.
             let place = self.place.as_ref();
             let left = place.and_then(|place| place.left((self.clock)()));
             let left = left.map(Duration::from_millis);
-            let waits = [left, self.pointer_idle(), self.drag_idle(now)];
+            let time = self.elapsed.idle((self.clock)());
+            let waits = [left, time, self.pointer_idle(), self.drag_idle(now)];
             return waits.into_iter().flatten().min();
         }
         let since = self.moved.map(|at| now.duration_since(at));
@@ -2251,7 +2258,13 @@ impl App {
 
     /// Where a click on these leads, and which of them is open.
     fn shown_as(&self, needs: Vec<Need>) -> Vec<Decision> {
-        let decision = |Need { kind, title, about }| {
+        let decision = |need| {
+            let Need {
+                kind,
+                title,
+                about,
+                since,
+            } = need;
             let target = match about {
                 About::Proposal(id) => Target::Proposal(id),
                 About::Question(id) => Target::Question(id),
@@ -2268,6 +2281,7 @@ impl App {
                 title,
                 target,
                 is_open,
+                since,
             }
         };
         needs.into_iter().map(decision).collect()

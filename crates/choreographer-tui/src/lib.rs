@@ -13,6 +13,7 @@ mod board;
 mod choice;
 mod clipboard;
 mod editor;
+mod elapsed;
 mod find;
 mod form;
 mod glide;

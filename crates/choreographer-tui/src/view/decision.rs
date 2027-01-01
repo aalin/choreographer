@@ -150,6 +150,7 @@ pub fn question_title(app: &App, kept: &Kept) -> String {
         title: name,
         target,
         is_open: true,
+        since: None,
     })
 }
 

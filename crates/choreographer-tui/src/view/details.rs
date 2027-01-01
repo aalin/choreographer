@@ -3,9 +3,9 @@
 use super::state::{self, Colored, State};
 use super::{
     approach, cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable,
-    find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes,
-    output, plan, progress, question, question_lines, review, sentence, settled, so_far, steer,
-    style, usage, with_bar, wrap, wrap_lines,
+    elapsed, find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model,
+    notes, output, plan, progress, question, question_lines, review, sentence, settled, so_far,
+    steer, style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -443,8 +443,9 @@ fn draw_output(
     if let Some(usage) = usage(app, assignment) {
         result.extend(wrap_lines(&format!("Usage: {usage}"), width, secondary));
     }
-    let model =
-        model::of_work(assignment).map_or(Vec::new(), |model| wrap_lines(&model, width, secondary));
+    let mut about = elapsed::lines(app, assignment, width);
+    let model = model::of_work(assignment);
+    about.extend(model.map_or(Vec::new(), |model| wrap_lines(&model, width, secondary)));
     if entries.is_empty() && result.is_empty() && assignment.messages.is_empty() {
         let mut hint = String::from(match assignment.state {
             AssignmentState::Queued => "There is no output yet, because no worker has started.",
@@ -455,12 +456,12 @@ fn draw_output(
             hint += " Press v until you see the instructions.";
         }
         let mut hint = sentence::lines(app, &wrap(&hint, width), secondary);
-        hint.extend(model);
+        hint.extend(about);
         sentence::add_buttons(app, &hint, area);
         draw_rows(frame, hint, area);
         return None;
     }
-    result.extend(model);
+    result.extend(about);
     let kinds = [Kind::Questions, Kind::Reviews, Kind::Summaries];
     let is_there = found.is_some_and(|place| match place.kind {
         Kind::Reviews => place.text.is_some(),

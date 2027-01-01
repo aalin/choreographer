@@ -4,8 +4,9 @@ use super::progress::bar_spans;
 use super::related::{Linked, image_lines, list_lines, place_images, remove_button, reveal};
 use super::state::{self, Colored, State};
 use super::{
-    SELECTED, UNSENT, approach, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge,
-    from_top, is_unsent, mark_place, models, sentence, style, usage, with_bar, wrap, wrap_lines,
+    SELECTED, UNSENT, approach, cut, draw_rows, draw_scrollbar, draw_selectable, elapsed,
+    from_edge, from_top, is_unsent, mark_place, models, sentence, style, usage, with_bar, wrap,
+    wrap_lines,
 };
 use crate::app::finished::{Item as ListItem, Listed, Row as ListRow, Section};
 use crate::app::related::{List, Related, Row as RelatedRow};
@@ -18,6 +19,7 @@ use crate::theme;
 use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::queue::{Queue, ordinal};
 use choreographer_core::search;
+use choreographer_core::times;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -186,8 +188,8 @@ struct Item {
     place: Option<usize>,
 }
 
-/// Adds a title with the symbol of the state, and below it what the state means. For what is over,
-/// the symbol is enough.
+/// Adds a title with the symbol of the state, and below it what the state means and since when. For
+/// what is over, the symbol and how long it took are enough.
 fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, is_current: bool, width: usize) {
     /// The words start below the title.
     const INDENT: usize = 5;
@@ -219,15 +221,21 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, is_current: bool, width:
         " ".into(),
     ];
     spans.extend(style::numbered(&title, selection, style));
-    add(spans.into());
+    let mut line = Line::from(spans);
+    let time = elapsed::of(app, selection);
     if state.is_over() {
+        elapsed::add_right(app, &mut line, time, width);
+        add(line);
         return;
     }
+    add(line);
     // The words follow the place in the same line.
     let place = place.map(style::place);
     let place_width = place.as_ref().map_or(0, |place| place.width() + 1);
     let room = width.saturating_sub(INDENT + place_width);
-    for (index, words) in wrap(&state.words(), room).into_iter().enumerate() {
+    let words = wrap(&state.words(), room);
+    let last = words.len().saturating_sub(1);
+    for (index, words) in words.into_iter().enumerate() {
         let start = match &place {
             Some(place) if index == 0 => vec![place.clone(), " ".into()],
             _ => vec![" ".repeat(place_width).into()],
@@ -235,7 +243,9 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, is_current: bool, width:
         let mut spans = vec![mark.fg(theme::ACCENT), " ".repeat(INDENT - 1).into()];
         spans.extend(start);
         spans.push(words.fg(state.color()));
-        add(Line::from(spans));
+        let mut line = Line::from(spans);
+        elapsed::add(app, &mut line, time.filter(|_| index == last), width);
+        add(line);
     }
     if is_unsent(app, selection) {
         add(Line::from(vec![
@@ -280,6 +290,12 @@ pub fn draw_task(
         let style = Style::new().fg(theme::SECONDARY);
         let usage = wrap_lines(&format!("Usage: {usage}"), width, style).into_iter();
         lines.extend(usage.map(|line| (line, None)));
+        lines.push((Line::default(), None));
+    }
+    let times = times::work_on(app.known(), task.id);
+    let times = times.map_or_else(Vec::new, |work| elapsed::lines(app, work, width));
+    if !times.is_empty() {
+        lines.extend(times.into_iter().map(|line| (line, None)));
         lines.push((Line::default(), None));
     }
     let model = models::lines(app, task, width);

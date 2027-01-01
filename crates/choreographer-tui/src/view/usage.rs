@@ -900,7 +900,7 @@ fn time_of(milliseconds: i64) -> String {
 }
 
 /// Such as "29 Dec 14:05".
-fn start_of(app: &App, milliseconds: i64) -> String {
+pub(super) fn start_of(app: &App, milliseconds: i64) -> String {
     let start = Timestamp::from_millisecond(milliseconds).unwrap_or_default();
     let start = start.to_zoned(app.zone.clone());
     start.strftime("%-d %b %H:%M").to_string()

@@ -8,7 +8,8 @@ use super::state::{self, Colored, State};
 use super::status::latest;
 use super::style::{self, CURRENT};
 use super::{
-    Hint, SELECTED, UNSENT, cut, draw_keys, draw_scrollbar, help, hold_hint, is_unsent, wrap,
+    Hint, SELECTED, UNSENT, cut, draw_keys, draw_scrollbar, elapsed, help, hold_hint, is_unsent,
+    wrap,
 };
 use crate::app::dragging::Shown;
 use crate::app::scrollbars::Scrolled;
@@ -378,7 +379,11 @@ fn small_card(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
         " ".into(),
     ];
     spans.extend(style::numbered(&title, card.subject, style));
-    vec![spans.into()]
+    let mut line = Line::from(spans);
+    // The last column stays free.
+    let time = elapsed::of(app, card.subject);
+    elapsed::add_right(app, &mut line, time, width.saturating_sub(1));
+    vec![line]
 }
 
 /// The first two columns of a card. The selected one can be recognized without color, too.
@@ -441,6 +446,9 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
             }
             _ => line.fg(color).into(),
         });
+    }
+    if let Some(line) = texts.last_mut() {
+        elapsed::add(app, line, elapsed::of(app, card.subject), width);
     }
     if is_unsent(app, card.subject) {
         let text = cut(&format!("{UNSENT} unsent text"), width);

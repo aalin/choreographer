@@ -353,6 +353,19 @@ pub fn picture(number: u32) -> Color {
 /// Marks a symbol that moves, as the color of an underline that nobody sees. No link has it.
 pub const MOVING: Color = Color::Indexed(0);
 
+/// Marks a time that counts up in the same way, with a place in the list of [`crate::elapsed`].
+pub fn counting(place: u8) -> Style {
+    Style::new().underline_color(Color::Indexed(place.saturating_add(1)))
+}
+
+/// The place that [`counting`] gave this mark, if it is one.
+pub fn counted(mark: Color) -> Option<usize> {
+    match mark {
+        Color::Indexed(number @ 1..) => Some(usize::from(number) - 1),
+        _ => None,
+    }
+}
+
 /// A cell of something new, from invisible on the color behind it at 0 to complete at 1. What the
 /// mouse has selected stays as it is.
 pub fn appear(cell: &mut Cell, behind: Color, part: f32) {

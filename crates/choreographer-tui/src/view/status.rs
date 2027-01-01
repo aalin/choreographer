@@ -1,8 +1,8 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
 use super::{
-    cut, decision, draw_scrollbar, idle, model, progress, ready, sentence, settled, state, style,
-    wrap,
+    cut, decision, draw_scrollbar, elapsed, idle, model, progress, ready, sentence, settled, state,
+    style, wrap,
 };
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Connection, is_running, numbers_of};
@@ -16,6 +16,7 @@ use choreographer_core::doing::short;
 use choreographer_core::limits::{Level, Limits, Window};
 use choreographer_core::needs::{self, Note};
 use choreographer_core::project::ProjectState;
+use choreographer_core::times::Time;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -30,6 +31,9 @@ const TALL: u16 = 30;
 const LOW: u16 = 24;
 /// The space for each running agent. It does not depend on the text, which changes all the time.
 const AGENT_WIDTH: usize = 60;
+/// The space for the time after a decision, such as " 23h 59m". The next button must not move when
+/// the time gets longer.
+const TIME_WIDTH: usize = 8;
 
 struct Item {
     text: String,
@@ -40,6 +44,8 @@ struct Item {
     is_open: bool,
     /// An agent works on it now.
     works: bool,
+    /// It is left out first if there is little room.
+    time: Option<Time>,
 }
 
 /// A name, and items next to it.
@@ -116,6 +122,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
         target: None,
         is_open: false,
         works: false,
+        time: None,
     });
     let decisions = app.decisions().into_iter().map(|decision| {
         let (text, color) = decision::name(&decision);
@@ -126,9 +133,10 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
             target: Some(decision.target),
             is_open: decision.is_open,
             works: false,
+            time: decision.since.map(Time::Since),
         }
     });
-    let items: Vec<_> = notes.chain(decisions).collect();
+    let mut items: Vec<_> = notes.chain(decisions).collect();
     let label = match items.len() {
         0 => " NEEDS YOU ".into(),
         count => format!(" NEEDS YOU {count} "),
@@ -139,7 +147,15 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
         .map(|item| Span::raw(&item.text).width() + 2 + usize::from(item.is_open));
     let widths: Vec<_> = widths.collect();
     let room = width.saturating_sub(label.len());
-    let packed = pack(&widths, room, lines, &app.needs_pages);
+    let times = items.iter().map(|item| item.time.map_or(0, |_| TIME_WIDTH));
+    let with_times: Vec<_> = widths.iter().zip(times).map(|(a, b)| a + b).collect();
+    let mut packed = pack(&with_times, room, lines, &app.needs_pages);
+    let mut places = packed.items.iter();
+    if packed.more.is_some() || places.any(|place| place.width < with_times[place.index]) {
+        // The titles are more important.
+        items.iter_mut().for_each(|item| item.time = None);
+        packed = pack(&widths, room, lines, &app.needs_pages);
+    }
     Labelled {
         height: lines as u16,
         label,
@@ -164,6 +180,7 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
             target: Some(Target::Show(app.selection_of(work.id))),
             is_open: false,
             works: signs::works(app, work),
+            time: Time::of_work(work),
         }));
         if let Some(project) = app.project.as_ref().filter(|project| project.planning) {
             let line = app.planner_activity.as_deref();
@@ -175,6 +192,7 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
                 target: Some(Target::Pane(Pane::Planner)),
                 is_open: false,
                 works: true,
+                time: None,
             });
         }
         let asked = app.project.as_ref().and_then(|one| one.architect_since);
@@ -191,6 +209,7 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
                 target: Some(Target::Pane(Pane::Planner)),
                 is_open: false,
                 works: thinks,
+                time: None,
             });
         }
         let limits = app.project.iter().filter(|_| app.waits_for_limit());
@@ -202,6 +221,7 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
             target: Some(Target::Key(KeyCode::Char('R').into())),
             is_open: false,
             works: false,
+            time: None,
         }));
     }
     let reason = if is_connected {
@@ -348,7 +368,7 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
                 let room = place.width.saturating_sub(Span::raw(&text).width());
                 let model = model.filter(|model| Span::raw(model).width() <= room);
                 let symbol = symbol.to_owned().fg(theme::WORKING);
-                vec![
+                let mut button = vec![
                     match item.works {
                         true => signs::moving(symbol),
                         false => symbol,
@@ -356,11 +376,20 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
                     name.to_owned().fg(item.color).bold(),
                     model.unwrap_or_default().fg(theme::SECONDARY),
                     does.to_owned().fg(theme::SECONDARY),
-                ]
+                ];
+                if let Some(time) = item.time.map(|time| elapsed::span(app, time)) {
+                    let used: usize = button.iter().map(Span::width).sum();
+                    if used + 2 + time.width() <= place.width {
+                        button.extend([", ".fg(theme::SECONDARY), time]);
+                    }
+                }
+                button
             }
             (_, None) => vec![cut(&item.text, place.width).fg(item.color)],
             (_, Some(_)) => {
-                let room = place.width.saturating_sub(2 + usize::from(item.is_open));
+                let time = item.time.map_or(0, |_| TIME_WIDTH);
+                let room = place.width - time;
+                let room = room.saturating_sub(2 + usize::from(item.is_open));
                 vec![style::decision(
                     &cut(&item.text, room),
                     item.color,
@@ -368,7 +397,12 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
                 )]
             }
         };
+        let time = item.time.filter(|_| kind == Row::Needs);
+        let after = place.x + usize::from(style::width(&button)) + 1;
         draw(place.line, place.x, button, item.target);
+        if let Some(time) = time {
+            draw(place.line, after, vec![elapsed::span(app, time)], None);
+        }
     }
     if let Some((count, x)) = row.packed.more {
         let button = style::button(&format!("+{count} more"));

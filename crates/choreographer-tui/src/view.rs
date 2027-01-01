@@ -12,6 +12,7 @@ mod decision;
 mod details;
 mod dimmed;
 mod draft;
+mod elapsed;
 mod files;
 pub mod find;
 mod glide;
@@ -90,8 +91,10 @@ const MORE: Hint = ("page up/down", "scroll");
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     theme::draw_with(app.shown_theme().clone());
+    app.elapsed.start_frame();
     draw_screen(frame, app);
     signs::draw(frame.buffer_mut(), app);
+    crate::elapsed::settle(frame.buffer_mut(), app);
     pointed::draw_linked(frame, app);
     pointed::draw_pointed(frame, app);
 }
