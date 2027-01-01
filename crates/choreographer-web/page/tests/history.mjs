@@ -27,6 +27,22 @@ test("the limits are a sheet above the view or the planner", () => {
   assert.deepEqual(entriesOf({ project: 1, isPlanner: true, usage: true }), ["/", "#project=1&planner", "#project=1&planner&usage"]);
 });
 
+test("the projects are a sheet above each stop, and switching leaves nothing of it behind", () => {
+  const TREE = { project: 1, isFiles: true, folder: "src", view: "board" };
+  const IDEAS = { project: 1, isIdeas: true, view: "board" };
+  for (const place of [LIST, BOARD, PLANNER, IDEAS, TREE]) {
+    const sheet = { ...place, projects: true };
+    assert.deepEqual(entriesOf(sheet), [...entriesOf(place), addressOf(sheet)]);
+    assert.equal(addressOf(sheet), `${addressOf(place)}&projects`);
+    assert.equal(addressOf(routeOf(addressOf(sheet).slice(1))), addressOf(sheet));
+    // The same stop of another project, with something else that was open there.
+    for (const other of [{ ...place, project: 2 }, { ...TREE, project: 2, folder: undefined, file: "a/b.rs" }]) {
+      assert.deepEqual(go(entriesOf(sheet), other), entriesOf(other));
+    }
+  }
+  assert.deepEqual(routeOf("projects"), {});
+});
+
 test("the decisions of connected agents are a sheet above each view", () => {
   const decisions = { ...BOARD, decisions: true };
   assert.deepEqual(entriesOf(decisions), ["/", "#project=1", "#project=1&board", "#project=1&board&decisions"]);

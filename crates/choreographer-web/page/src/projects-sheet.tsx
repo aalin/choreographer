@@ -1,0 +1,36 @@
+// The sheet that the title of a project opens: all projects, to switch to another one, and the switch
+// for the notifications. It is above the whole page, so that it stays while the project below changes.
+
+import { useLive } from "./live";
+import { NotificationSwitch } from "./notifications";
+import { ProjectList } from "./project-list";
+import * as styles from "./projects-sheet.module.css";
+import { goBeside, type Route } from "./route";
+import { type Frame, Sheet } from "./sheet";
+import { status } from "./status";
+import type { ProjectId } from "./types";
+
+type Props = {
+  frame: Omit<Frame, "status">;
+  /** The project below. */
+  shown: ProjectId;
+  /** The same stop of another project. */
+  routeTo: (project: ProjectId) => Route;
+  onNotPaired: () => void;
+};
+
+export function ProjectsSheet({ frame, shown, routeTo, onNotPaired }: Props) {
+  // The project below only says how it is itself, and nothing at all if it is gone.
+  const [connection, heard] = useLive(null, true, onNotPaired, "sheet");
+  const now = status(connection, heard);
+  return (
+    <Sheet frame={{ ...frame, status: now }} icon="projects" name="Projects">
+      <ProjectList
+        {...{ heard, shown, routeTo }}
+        isCurrent={now[0] === "good"}
+        onOpen={(route, project) => (project === shown ? frame.onLeave() : goBeside(route))}
+      />
+      <div class={styles.notifications}><NotificationSwitch isConnected={connection === "connected"} /></div>
+    </Sheet>
+  );
+}

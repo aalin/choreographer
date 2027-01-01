@@ -3,7 +3,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Bar } from "./bar";
+import { Bar, projectTitle } from "./bar";
 import * as bars from "./bar.module.css";
 import { Columns } from "./columns";
 import { useCovered } from "./covered";
@@ -177,9 +177,9 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
     <main ref={page} class={`${styles.page} ${isBeside ? styles.wide : ""}`}>
       <Bar
         bar={title}
-        title={isAbove ? name : "Files"}
-        canSelect={isAbove}
-        state={isAbove && above ? <ShortName name={above} /> : project ? nameOf(project) : status[1]}
+        {...(isAbove
+          ? { title: name, canSelect: true, state: above ? <ShortName name={above} /> : project ? nameOf(project) : status[1] }
+          : projectTitle(project, status, { ...here, ...place }))}
         status={status}
         back={isAbove ? back : undefined}
         own={isAbove && onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : undefined}

@@ -9,7 +9,7 @@ import { keep, known } from "./known";
 import { colors } from "./theme";
 import type { Architect } from "./to-architect";
 import { tidy } from "./tidy";
-import { waiting } from "./waiting";
+import { type Source, waiting } from "./waiting";
 import type {
   IdeaDecision,
   IdeaId,
@@ -111,11 +111,15 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
   }
 }
 
-/** What the server says about a project, or about the list of all, while `isShown`. */
+/**
+ * What the server says about a project, or about the list of all, while `isShown`. The list can also be
+ * in the sheet above a project, which has a connection of its own beside this one.
+ */
 export function useLive(
   project: ProjectId | null,
   isShown: boolean,
   onNotPaired: () => void,
+  source: Source = "place",
 ): [Connection, Heard, Conversation] {
   const [connection, setConnection] = useState<Connection>("connecting");
   const [heard, hear] = useReducer(add, project, (project): Heard => known(project));
@@ -130,15 +134,20 @@ export function useLive(
     const onMessage = (message: ToPage) => {
       if (message.type === "conversation") conversation.hear(message);
       else if (message.type === "theme") colors.hear(project, message.theme);
-      else if (message.type === "waiting") waiting.hear(message);
+      else if (message.type === "waiting") waiting.hear(message, source);
       else hear(message);
     };
-    waiting.arrive(project);
-    return connect({ project, idea: null }, onMessage, (connection) => {
+    if (source === "sheet") waiting.openSheet();
+    else waiting.arrive(project);
+    const stop = connect({ project, idea: null }, onMessage, (connection) => {
       setConnection(connection);
-      if (connection === "lost" || connection === "not_paired") waiting.lose();
+      if (connection === "lost" || connection === "not_paired") waiting.lose(source);
       if (connection === "not_paired") onNotPaired();
     });
+    return () => {
+      stop();
+      if (source === "sheet") waiting.closeSheet();
+    };
   }, [project, isShown]);
   const { last } = heard;
   useEffect(() => {

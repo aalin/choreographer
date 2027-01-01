@@ -53,6 +53,8 @@ export type Route = {
   task?: TaskId;
   /** What is left of the limits, and what was used. */
   usage?: true;
+  /** All projects, to switch to another one. */
+  projects?: true;
   /** The decisions of connected agents. */
   decisions?: true;
   /** The question whether the planner starts fresh, above the conversation with it. */

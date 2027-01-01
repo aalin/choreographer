@@ -1,5 +1,5 @@
 import { type JSX, render } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
 import "./fonts.css";
 import "./base.css";
@@ -12,8 +12,10 @@ import { CommentIcon, FolderIcon, ProjectsIcon, SIGNS } from "./icons";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
+import { ProjectsSheet } from "./projects-sheet";
 import { push, watchPermission } from "./push";
 import { type FilesPlace, filesPlaceOf, type IdeaPlace, type Route, useRoute, type ViewName } from "./route";
+import { useSheet } from "./sheet";
 import { useStore } from "./store";
 import { followTaps } from "./tap";
 import { colors } from "./theme";
@@ -70,6 +72,10 @@ function App() {
   /** The same for the ideas. */
   const [allIdeas] = useKeptState<Record<ProjectId, IdeaPlace | undefined>>("ideas", () => ({}));
   useStore(waiting);
+  /** Without the sheet with the projects, which is above a project and not part of it. */
+  const below = useMemo((): Route => ({ ...route, projects: undefined }), [route]);
+  // It has a connection of its own, and says itself how that is.
+  const [sheet, frame] = useSheet(route, below, ["good", ""]);
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
 
   const onNotPaired = () => setPaired(false);
@@ -95,6 +101,9 @@ function App() {
     // From a file to the tree.
     4: files.file === undefined ? undefined : { files: { folder: parentOf(files.file) }, idea },
   };
+  /** The same stop of any project, with what was open there last. */
+  const sameStopOf = (id: ProjectId) =>
+    PLACES[current]!.routeIn(id, route.view, { files: allFiles[id] ?? {}, idea: allIdeas[id] });
   const stops = project === undefined
     ? []
     : PLACES.map(({ name, Icon, routeIn }, place) => ({
@@ -124,7 +133,8 @@ function App() {
           isOpen={isOpen}
           isShown={arrived.place > 0 && arrived.project === project}
           // A sheet closes with its project.
-          route={isOpen ? route : { project, view }}
+          route={isOpen ? below : { project, view }}
+          isCovered={route.projects === true}
           files={files}
           idea={idea}
           onCount={setCount}
@@ -132,6 +142,9 @@ function App() {
           onPlanning={setPlanning}
           onNotPaired={onNotPaired}
         />
+      )}
+      {project !== undefined && sheet?.projects && (
+        <ProjectsSheet frame={frame} shown={project} routeTo={sameStopOf} onNotPaired={onNotPaired} />
       )}
     </Places>
   );

@@ -1,0 +1,4 @@
+/* The box is made for the edges of a page, and the sheet has its own. */
+.notifications {
+  margin: 0.75rem -0.75rem 0;
+}

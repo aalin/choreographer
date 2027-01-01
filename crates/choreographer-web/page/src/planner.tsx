@@ -1,7 +1,7 @@
 // The conversation with the planner, a place of its own beside the plan.
 
 import { useMemo } from "preact/hooks";
-import { Bar } from "./bar";
+import { Bar, projectTitle } from "./bar";
 import type { Conversation } from "./conversation";
 import { FreshIcon } from "./icons";
 import { LimitsButton } from "./limits";
@@ -9,7 +9,7 @@ import { PageLink } from "./links";
 import * as message from "./message.module.css";
 import { outboxOf } from "./outbox";
 import { goTo } from "./route";
-import { nameOf, startsRuns, type Status } from "./status";
+import { startsRuns, type Status } from "./status";
 import { useStore } from "./store";
 import { Talk } from "./talk";
 import * as styles from "./talk.module.css";
@@ -52,8 +52,7 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
       bar={(bar) => (
         <Bar
           bar={bar}
-          title="Planner"
-          state={project ? nameOf(project) : status[1]}
+          {...projectTitle(project, status, place)}
           status={status}
           own={canStartFresh
             ? {

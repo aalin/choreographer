@@ -9,11 +9,16 @@ import type { ProjectId, ToPage } from "./types";
 /** Changing the place connects the page again. Only if that takes longer, the numbers are old. */
 const PATIENCE = 1_000;
 
+/** The connection of the place that the page shows, or that of the sheet with the projects above it. */
+export type Source = "place" | "sheet";
+
 class Waiting extends Store {
   private counts: Counts = new Map();
-  private isCurrent = false;
+  /** Who says the numbers now. Without anybody, they may be old. */
+  private readonly sources = new Set<Source>();
   /** The project that the page is connected to, or the list. */
   private place: ProjectId | null = null;
+  private hasSheet = false;
   private inBar = new Seen();
   private inList = new Seen();
   private readonly pulses = new Map<ProjectId, number>();
@@ -30,12 +35,23 @@ class Waiting extends Store {
   arrive(place: ProjectId | null) {
     this.place = place;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.lose(), PATIENCE);
+    this.timer = setTimeout(() => this.lose("place"), PATIENCE);
     this.look();
   }
 
-  hear({ projects, open }: Extract<ToPage, { type: "waiting" }>) {
-    clearTimeout(this.timer);
+  /** The sheet with the projects opens above the place, which stays connected. */
+  openSheet() {
+    this.hasSheet = true;
+    this.look();
+  }
+
+  closeSheet() {
+    this.hasSheet = false;
+    this.lose("sheet");
+  }
+
+  hear({ projects, open }: Extract<ToPage, { type: "waiting" }>, source: Source) {
+    if (source === "place") clearTimeout(this.timer);
     const counts = new Map(open.map((project) => [project, 0]));
     for (const { project, count } of projects) counts.set(project, count);
     this.counts = counts;
@@ -43,14 +59,14 @@ class Waiting extends Store {
     this.inList.hear(counts);
     // The bar only shows what arrives while the page is connected.
     if (!this.isCurrent) this.inBar.look(counts);
-    this.isCurrent = true;
+    this.sources.add(source);
     this.look();
   }
 
   /** The connection is gone. */
-  lose() {
-    clearTimeout(this.timer);
-    this.isCurrent = false;
+  lose(source: Source) {
+    if (source === "place") clearTimeout(this.timer);
+    this.sources.delete(source);
     this.changed();
   }
 
@@ -59,7 +75,12 @@ class Waiting extends Store {
     this.counts = new Map();
     this.inBar = new Seen();
     this.inList = new Seen();
-    this.lose();
+    this.sources.clear();
+    this.lose("place");
+  }
+
+  private get isCurrent(): boolean {
+    return this.sources.size > 0;
   }
 
   /** Nothing if it may be old. A project that is not open is missing. */
@@ -85,7 +106,7 @@ class Waiting extends Store {
 
   private look() {
     if (this.isCurrent && document.visibilityState === "visible") {
-      const isInList = this.place === null;
+      const isInList = this.place === null || this.hasSheet;
       // In the list, the bar has no number.
       const arrived = this.inBar.look(this.counts).filter((project) => project !== this.place);
       if (!isInList && arrived.length > 0) this.pulse += 1;

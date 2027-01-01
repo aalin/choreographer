@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { hasNew, seenWith } from "./answers";
-import { Bar } from "./bar";
+import { Bar, projectTitle } from "./bar";
 import { useCovered } from "./covered";
 import { PartLinks } from "./idea-sheet";
 import { PlusIcon } from "./icons";
@@ -118,8 +118,7 @@ export function IdeasPage(props: Props) {
       <main ref={page} class={styles.page} inert={idea !== undefined}>
         <Bar
           bar={title}
-          title="Ideas"
-          state={project ? nameOf(project) : status[1]}
+          {...projectTitle(project, status, here)}
           status={status}
           runs={isStopped || project?.state === "paused" ? project : undefined}
           limits={<LimitsButton windows={isStopped ? undefined : heard.limits} place={here} isCurrent={isCurrent} />}

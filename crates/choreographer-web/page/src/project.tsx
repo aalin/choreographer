@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
-import { Bar } from "./bar";
+import { Bar, projectTitle } from "./bar";
 import * as bars from "./bar.module.css";
 import { BoardPage } from "./board";
 import { useCovered } from "./covered";
@@ -32,7 +32,7 @@ import { AllDecisions, DecisionsSheet, NewDecisions } from "./settled";
 import { TasksShape } from "./shapes";
 import { type Frame, useSheet } from "./sheet";
 import * as states from "./states.module.css";
-import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
+import { COLORS, isEmpty, status } from "./status";
 import { showStop, showTask } from "./stops";
 import { tidy } from "./tidy";
 import { Tray } from "./tray";
@@ -48,6 +48,8 @@ type Props = {
   /** Whether the user has arrived. Otherwise it shows what was known last. */
   isShown: boolean;
   route: Route;
+  /** The sheet with all projects is above it. It is not part of the route here. */
+  isCovered: boolean;
   /** What is open in the files, also while the user is elsewhere. */
   files: FilesPlace;
   /** The idea that is open, the same way. */
@@ -66,7 +68,7 @@ type Props = {
  * server opens the project once the user has arrived, and keeps it open when this page is gone.
  */
 export function ProjectPage(props: Props) {
-  const { id, isOpen, isShown, route, files, idea, onCount, onIdeaCount, onPlanning, onNotPaired } = props;
+  const { id, isOpen, isShown, route, isCovered, files, idea, onCount, onIdeaCount, onPlanning, onNotPaired } = props;
   const [connection, heard, conversation] = useLive(id, isShown, onNotPaired);
   const { project, overview } = heard;
   const now = status(connection, heard);
@@ -131,7 +133,7 @@ export function ProjectPage(props: Props) {
   const viewOf = (name: ViewName) => ({
     isOpen: view === name,
     isReplaced: !!view && view !== name,
-    hasKeys: isPlan && view === name && !frame.isOpen,
+    hasKeys: isPlan && view === name && !frame.isOpen && !isCovered,
     isActive: isPlan && view === name,
     project: id,
     isStopped: !isRunning,
@@ -144,9 +146,7 @@ export function ProjectPage(props: Props) {
         <main ref={page} class={styles.page}>
           <Bar
             bar={title}
-            title={project ? nameOf(project) : "Project"}
-            state={project ? stateOf(project) : now[1]}
-            stateColor={COLORS[project ? STATES[project.state][0] : "quiet"]}
+            {...projectTitle(project, now, { project: id, view })}
             status={now}
             runs={project}
             limits={<LimitsButton windows={limits} place={{ project: id, view }} isCurrent={isCurrent} />}
@@ -205,7 +205,7 @@ export function ProjectPage(props: Props) {
             seen={seenIdeas}
             onTell={compareFromNow}
             isActive={isOpen && !!isIdeas}
-            isCovered={!!sheet || !!above}
+            isCovered={isCovered || !!sheet || !!above}
             status={now}
           />
         </Paths.Provider>

@@ -58,19 +58,45 @@
   min-height: 3.25rem;
 }
 
-.names > * {
+/* Only as wide as the name or the state, and a finger beside it still scrolls and swipes. */
+.switching {
+  display: flex;
+  grid-column: 2;
+  min-width: 0;
+}
+
+.switching .names {
+  max-width: 100%;
+  min-width: 44px;
+  min-height: max(44px, 3.25rem);
+}
+
+.names > *,
+.title > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.names h1 {
-  font-size: var(--size-head);
-  line-height: 1.25;
+.title {
+  font: 600 var(--size-head)/1.25 var(--sans);
+}
+
+.switching .title {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.switching svg {
+  width: 16px;
+  height: 16px;
+  color: var(--quiet);
 }
 
 /* Also without a text, so that the title stays where it is. */
-.names p {
+.state {
+  display: block;
   min-height: 1.4em;
   font: 500 var(--size-least)/1.4 var(--mono);
 }

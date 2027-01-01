@@ -61,6 +61,8 @@ export const FileIcon = draw("M6.5 4.5H13l4.5 4.5v10.5h-11z");
 export const LinkIcon = draw("M7 17L17 7M8.5 7H17v8.5");
 // A box in a box.
 export const SubmoduleIcon = draw("M4.5 4.5h15v15h-15zM10 10h4v4h-4z");
+// An arrow head down, for what opens a list.
+export const ChooseIcon = draw("M6 9.5l6 6 6-6");
 export const BackIcon = draw("M14.5 5.5L8 12l6.5 6.5");
 
 export const MinusIcon = draw("M6 12h12");
@@ -73,7 +75,7 @@ const PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
 export type Look = "good" | "bad" | "working" | "you" | "rest" | "hold";
 
 /** What a disc can show: also what a proposal does with a task, and what only the page has. */
-export type Sign = Icon | ChangeKind | "usage" | "fresh" | "decisions";
+export type Sign = Icon | ChangeKind | "usage" | "projects" | "fresh" | "decisions";
 
 export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   // A wrench.
@@ -109,6 +111,7 @@ export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   removed: ["bad", MinusIcon],
   fresh: ["you", FreshIcon],
   decisions: ["rest", AgentIcon],
+  projects: ["rest", ProjectsIcon],
   // A gauge with its needle.
   usage: ["rest", draw("M5.6 18a8.5 8.5 0 1 1 12.8 0M12 13l3.5-4")],
 };
