@@ -14,6 +14,7 @@ use crate::rows::{Row, can_page, pack_tabs};
 use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
+use choreographer_core::finding::Suggestion;
 use choreographer_core::protocol::LogEntry;
 use choreographer_core::queue::Queue;
 use choreographer_core::search::Kind;
@@ -357,6 +358,18 @@ pub fn decision_lines(app: &App, assignment: &Assignment, width: usize) -> Vec<L
     lines
 }
 
+pub fn suggestions_heading(width: usize) -> Line<'static> {
+    style::section(cut("Suggestions for the documentation", width))
+}
+
+/// What the worker suggests for a document: its title and its details.
+pub fn suggestion(app: &App, suggestion: &Suggestion, width: usize) -> Vec<Line<'static>> {
+    let width = width.saturating_sub(2);
+    let mut lines = wrap_lines(&suggestion.title, width, Style::new().bold());
+    lines.extend(app.markdown.format(&suggestion.details, width).to_vec());
+    with_bar(lines, theme::HEADING)
+}
+
 /// What the worker did, and below it what came of it. Work without instructions has its whole title
 /// here, if there is no room for it above.
 fn draw_output(
@@ -400,6 +413,13 @@ fn draw_output(
         let color = state::of_work(app.known(), assignment).color();
         let lines = app.markdown.format(summary, width.saturating_sub(2));
         result.extend(with_bar(lines.to_vec(), color));
+        for (index, one) in assignment.suggestions.iter().enumerate() {
+            result.push(Line::default());
+            if index == 0 {
+                result.push(suggestions_heading(width));
+            }
+            result.extend(suggestion(app, one, width));
+        }
     }
     if let Some(problem) = &assignment.problem {
         result.extend(wrap_lines(problem, width, Style::new().fg(theme::FAILED)));

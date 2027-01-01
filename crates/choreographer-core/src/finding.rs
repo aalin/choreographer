@@ -19,15 +19,18 @@ pub enum FindingKind {
     Problem,
     /// Something that is good to know.
     Discovery,
+    /// Something that the documentation of the project should say.
+    Documentation,
 }
 
 impl FindingKind {
-    pub const ALL: [Self; 2] = [Self::Problem, Self::Discovery];
+    pub const ALL: [Self; 3] = [Self::Problem, Self::Discovery, Self::Documentation];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Problem => "problem",
             Self::Discovery => "discovery",
+            Self::Documentation => "documentation",
         }
     }
 
@@ -48,9 +51,18 @@ pub struct FindingReport {
     pub is_urgent: bool,
 }
 
+/// A finding of the kind [`FindingKind::Documentation`], as the result of the work shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggestion {
+    /// The document and the topic.
+    pub title: String,
+    /// What it should say and why. Markdown.
+    pub details: String,
+}
+
 impl FindingReport {
     /// Puts the title into one line, and refuses empty and far too long texts. The worker reads
-    /// the error.
+    /// the error. A suggestion for the documentation is never urgent.
     pub fn checked(self) -> Result<Self, String> {
         let (title, details) = (clean(&self.title), self.details.trim().to_owned());
         check("the title", &title, MAX_FINDING_TITLE)?;
@@ -58,6 +70,7 @@ impl FindingReport {
         Ok(Self {
             title,
             details,
+            is_urgent: self.is_urgent && self.kind != FindingKind::Documentation,
             ..self
         })
     }

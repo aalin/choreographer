@@ -588,6 +588,10 @@ tasks: Array<TaskId>, why: WhyToLook | null,
  */
 decision: Array<Block>, summary: Array<Block>,
 /**
+ * What the worker suggests for the documentation. Often none.
+ */
+suggestions: Array<Suggested>,
+/**
  * Only for a group: what became of each task.
  */
 results: Array<TaskOutcome>,
@@ -909,6 +913,7 @@ public_key: string,
  * `auth` in the browser.
  */
 secret: string, };
+export type Suggested = { title: string, details: Array<Block>, };
 export type TaskBox = { task: TaskId, column: number, x: number, y: number, };
 export type TaskDetails = { task: TaskId, milestone: string | null,
 /**
@@ -947,6 +952,10 @@ decision: Array<Block>,
  * Of finished work, or why it has failed.
  */
 summary: Array<Block>,
+/**
+ * What the worker suggests for the documentation. Often none.
+ */
+suggestions: Array<Suggested>,
 /**
  * The newest version of the approach, if a connected agent decided about it.
  */

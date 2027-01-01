@@ -1006,28 +1006,28 @@ fn worker_tools() -> Value {
         },
         {
             "name": "report_finding",
-            "description": "Report a problem or discovery outside of your task that somebody should act on or know. The planner gets it. Call it once for each finding. Your turn goes on after this call.",
+            "description": "Report a problem or discovery outside of your task that somebody should act on or know, or suggest what the project's documentation should say. The planner gets it. Call it once for each finding. Your turn goes on after this call.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["problem", "discovery"],
-                        "description": "problem: something is wrong. discovery: something that is good to know."
+                        "enum": ["problem", "discovery", "documentation"],
+                        "description": "problem: something is wrong. discovery: something that is good to know. documentation: what a document of the project should say, because it stays true and would have saved you time. No history of your task."
                     },
                     "title": {
                         "type": "string",
                         "maxLength": MAX_FINDING_TITLE,
-                        "description": "What it is, in a few words."
+                        "description": "What it is, in a few words. For documentation: the document and the topic."
                     },
                     "details": {
                         "type": "string",
                         "maxLength": MAX_DETAILS,
-                        "description": "What you found, where in the code, and why it matters."
+                        "description": "What you found, where in the code, and why it matters. For documentation: what the document should say, short enough to be copied, and why."
                     },
                     "is_urgent": {
                         "type": "boolean",
-                        "description": "Only if other work needs to know it now. The default is false."
+                        "description": "Only if other work needs to know it now. The default is false. It has no effect for documentation."
                     }
                 },
                 "required": ["kind", "title", "details"]

@@ -3,7 +3,7 @@
 
 use crate::markdown;
 use crate::messages::{Block, TaskDetails, Together};
-use crate::settled;
+use crate::{review, settled};
 use choreographer_core::assignment::{Assignment, AssignmentState, is_running};
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::known::Known;
@@ -62,6 +62,7 @@ pub fn task(known: Known<'_>, id: TaskId) -> Option<TaskDetails> {
         result: result.filter(|_| summary.is_some()),
         decision: parse(summary.and_then(|work| work.decision.as_deref())),
         summary: parse(summary.and_then(|work| work.summary.as_deref())),
+        suggestions: summary.map(review::suggestions).unwrap_or_default(),
         approach: work.and_then(settled::approach),
         answered: work.map(settled::answers).unwrap_or_default(),
         reviewed: work.map(settled::reviewed).unwrap_or_default(),

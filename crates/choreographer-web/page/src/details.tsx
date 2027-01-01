@@ -28,6 +28,7 @@ import type {
   Project,
   ProjectId,
   Section,
+  Suggested,
   TaskDetails,
   TaskId,
 } from "./types";
@@ -128,6 +129,7 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
             blocks={details.summary}
             note={details.result}
           />
+          <Suggestions of={details.suggestions} />
           <DecidedByAgents details={details} />
           {isCut && (
             <section class={headings.part}>
@@ -260,6 +262,22 @@ export function Text({ name, blocks, note }: { name: string; blocks: Block[]; no
       <h2 class={headings.section}>{name}</h2>
       {note && <p class={`can-select ${styles.note}`}>{note}</p>}
       <Markdown blocks={blocks} />
+    </section>
+  );
+}
+
+/** What the worker suggests for the documentation. */
+export function Suggestions({ of }: { of: Suggested[] }) {
+  if (of.length === 0) return null;
+  return (
+    <section class={headings.part}>
+      <h2 class={headings.section}>Suggestions for the documentation</h2>
+      {of.map(({ title, details }, index) => (
+        <div key={index} class={styles.suggestion}>
+          <h3 class="can-select">{title}</h3>
+          <Markdown blocks={details} />
+        </div>
+      ))}
     </section>
   );
 }

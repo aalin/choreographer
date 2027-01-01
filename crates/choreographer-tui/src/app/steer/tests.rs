@@ -191,8 +191,8 @@ fn a_comment_in_a_review_with_messages_belongs_to_its_line() {
     ];
     let mut app = crate::app::tests::reviewed(working(vec![work.clone()]), 1);
     let review = app.reviews[&work.id].review.clone();
-    let without = Reviewing::new(review.clone(), "Done", &[]);
-    let reviewing = Reviewing::new(review, "Done", &work.messages);
+    let without = Reviewing::new(review.clone(), "Done", &[], &[]);
+    let reviewing = Reviewing::new(review, "Done", &[], &work.messages);
     assert_eq!(reviewing.rows.len(), without.rows.len() + 2);
     app.reviews.insert(work.id, reviewing);
     press(&mut app, '\r');

@@ -195,7 +195,7 @@ mod tests {
             };
             let lines: String = (1..=200).map(line).collect();
             review.diff = format!("diff --git a/a b/a\n@@ -0,0 +1,200 @@\n{lines}");
-            app.reviews.insert(id, Reviewing::new(review, "", &[]));
+            app.reviews.insert(id, Reviewing::new(review, "", &[], &[]));
             app
         };
         let place = |app: &App| {

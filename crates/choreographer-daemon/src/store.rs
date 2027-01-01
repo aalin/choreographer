@@ -464,6 +464,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE revisions ADD COLUMN causes TEXT;
     ALTER TABLE proposals ADD COLUMN causes TEXT;
 ",
+    include_str!("store/suggestions.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -706,6 +707,7 @@ impl Store {
         self.read_answered(&mut found)?;
         self.read_recommended_for(&mut found)?;
         self.read_reviewed(&mut found)?;
+        self.read_suggestions(&mut found)?;
         Ok(found)
     }
 
@@ -726,6 +728,7 @@ impl Store {
             self.read_answered(assignment)?;
             self.read_recommended_for(assignment)?;
             self.read_reviewed(assignment)?;
+            self.read_suggestions(assignment)?;
         }
         Ok(assignments)
     }
@@ -1358,6 +1361,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             approach: None,
             pause: pause::read(row)?.map(Box::new),
             // They come from other tables.
+            suggestions: Vec::new(),
             messages: Vec::new(),
             answered: Vec::new(),
             work_advice: Vec::new(),

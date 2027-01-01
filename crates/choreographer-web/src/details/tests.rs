@@ -33,6 +33,7 @@ fn work(id: i64, state: &str) -> Assignment {
     serde_json::from_value(json!({
         "id": id, "title": "Work", "state": state, "outcome": null, "summary": "It is there",
         "decision": "Use it",
+        "suggestions": [{ "title": "README: tests", "details": "Say how" }],
         "problem": null, "question": null, "usage": { "micro_usd": 0, "is_minimum": false },
         "runs": [], "group": [],
         "progress": { "steps": ["Read", "Write"], "done": 1, "notes": [] },
@@ -78,10 +79,13 @@ fn a_task_says_what_it_is_about_and_how_its_work_goes() {
     assert_eq!(working.specification, text("Do it"));
     let is_empty = working.summary.is_empty() && working.decision.is_empty();
     assert!(is_empty, "it is from before");
+    assert!(working.suggestions.is_empty(), "they belong to the summary");
 
     let done = details(1, "running").unwrap();
     assert_eq!(done.summary, text("It is there"));
     assert_eq!(done.decision, text("Use it"));
+    assert_eq!(done.suggestions[0].title, "README: tests");
+    assert_eq!(done.suggestions[0].details, text("Say how"));
     assert!(done.steps.is_empty() && done.needed_by.is_empty());
     assert!(!done.is_running && !done.has_failed);
     let failed = details(2, "failed").unwrap();

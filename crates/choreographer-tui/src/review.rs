@@ -7,6 +7,7 @@ use crate::markdown::visible_lines;
 use choreographer_core::assignment::{Review, WorkMessage};
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff;
+use choreographer_core::finding::Suggestion;
 use choreographer_syntax::marks;
 pub use choreographer_syntax::marks::{Code, Marks};
 use outline::Outline;
@@ -17,6 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Kind {
     /// A line of the summary, which is Markdown.
     Summary,
+    /// What the worker suggests for the documentation.
+    Suggestion,
     /// A message that the worker has read.
     Told,
     /// About the work as a whole.
@@ -48,6 +51,8 @@ pub struct Reviewing {
     pub summary: String,
     /// The lines of the summary with which the first rows start.
     pub summary_lines: Vec<usize>,
+    /// What the worker suggests for the documentation, by row.
+    pub suggestions: BTreeMap<usize, Suggestion>,
     /// What the worker was told during the work, by row.
     pub told: BTreeMap<usize, WorkMessage>,
     pub cursor: usize,
@@ -111,7 +116,12 @@ impl marks::Row for Row {
             Kind::Removed => Some(diff::Kind::Removed),
             Kind::Context => Some(diff::Kind::Context),
             Kind::Note => Some(diff::Kind::Note),
-            Kind::Summary | Kind::Told | Kind::Text | Kind::Passed | Kind::Failed => None,
+            Kind::Summary
+            | Kind::Suggestion
+            | Kind::Told
+            | Kind::Text
+            | Kind::Passed
+            | Kind::Failed => None,
         }
     }
 
@@ -131,7 +141,12 @@ fn parse(text: &str) -> Vec<Row> {
 
 impl Reviewing {
     /// Of the messages to the worker, only those count that it has read.
-    pub fn new(review: Review, summary: &str, messages: &[WorkMessage]) -> Self {
+    pub fn new(
+        review: Review,
+        summary: &str,
+        suggested: &[Suggestion],
+        messages: &[WorkMessage],
+    ) -> Self {
         let row = |kind, text: &str| Row {
             kind,
             text: text.to_owned(),
@@ -142,6 +157,13 @@ impl Reviewing {
         let shown = summary_lines.iter().filter_map(|line| lines.get(*line));
         let mut rows: Vec<_> = shown.map(|line| row(Kind::Summary, line)).collect();
         if !rows.is_empty() {
+            rows.push(row(Kind::Text, ""));
+        }
+        let mut suggestions = BTreeMap::new();
+        for suggestion in suggested {
+            suggestions.insert(rows.len(), suggestion.clone());
+            let text = format!("{}\n{}", suggestion.title, suggestion.details);
+            rows.push(row(Kind::Suggestion, &text));
             rows.push(row(Kind::Text, ""));
         }
         let mut told = BTreeMap::new();
@@ -166,6 +188,7 @@ impl Reviewing {
         Self {
             summary: summary.into(),
             summary_lines,
+            suggestions,
             told,
             below_images,
             ..Self::with_rows(review, rows)
@@ -185,6 +208,7 @@ impl Reviewing {
             rows,
             summary: String::new(),
             summary_lines: Vec::new(),
+            suggestions: BTreeMap::new(),
             told: BTreeMap::new(),
             cursor: 0,
             top: Cell::new(0),
@@ -403,7 +427,7 @@ Binary files /dev/null and b/image.png differ";
 
     #[test]
     fn comments_say_where_they_belong() {
-        let mut reviewing = Reviewing::new(review(), "Done", &[]);
+        let mut reviewing = Reviewing::new(review(), "Done", &[], &[]);
         reviewing.move_to_file(true);
         reviewing
             .comments
@@ -418,7 +442,7 @@ Binary files /dev/null and b/image.png differ";
 
     #[test]
     fn comments_move_to_the_next_version_of_the_work() {
-        let mut earlier = Reviewing::new(review(), "Done", &[]);
+        let mut earlier = Reviewing::new(review(), "Done", &[], &[]);
         let row = |reviewing: &Reviewing, text: &str| {
             let mut rows = reviewing.rows.iter();
             rows.position(|row| row.text == text).unwrap()
@@ -438,7 +462,7 @@ Binary files /dev/null and b/image.png differ";
             .replace("@@ -10,3 +10,3 @@", "@@ -13,2 +13,3 @@");
         let diff = diff.replace("--- old comment\n", "");
         review.diff = diff.split("diff --git a/image.png").next().unwrap().into();
-        let mut newer = Reviewing::new(review, "Done", &[]);
+        let mut newer = Reviewing::new(review, "Done", &[], &[]);
         newer.take_comments(&earlier);
         let expected = "src/a.rs:\nKeep it (about src/a.rs:11 in the version before)\n\
              Too large (about image.png in the version before)\n\n\
@@ -448,7 +472,7 @@ Binary files /dev/null and b/image.png differ";
 
     #[test]
     fn the_cursor_moves_between_files() {
-        let mut reviewing = Reviewing::new(review(), "Done", &[]);
+        let mut reviewing = Reviewing::new(review(), "Done", &[], &[]);
         let mut visit = |forward| {
             reviewing.move_to_file(forward);
             reviewing.rows[reviewing.cursor].text.clone()

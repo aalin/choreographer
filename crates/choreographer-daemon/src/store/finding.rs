@@ -1,11 +1,11 @@
 //! What workers noticed outside of their tasks. A finding belongs to the next turn of the planner
 //! until a turn that began with it has completed.
 
-use super::{RunId, Store, now, usage};
+use super::{RunId, Store, StoredAssignment, now, usage};
 use crate::Result;
 use crate::planner::date;
 use choreographer_core::assignment::{AssignmentId, RunEnd};
-use choreographer_core::finding::{FindingId, FindingKind, FindingReport};
+use choreographer_core::finding::{FindingId, FindingKind, FindingReport, Suggestion};
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
 use rusqlite::{Row, params};
@@ -112,6 +112,22 @@ impl Store {
         }
         Ok(findings)
     }
+
+    /// Adds what the worker suggests for the documentation, but not its other findings.
+    pub(super) fn read_suggestions(&self, work: &mut StoredAssignment) -> Result<()> {
+        let sql = "SELECT title, details FROM findings
+                   WHERE assignment_id = ?1 AND kind = ?2 ORDER BY id";
+        let mut query = self.db.prepare_cached(sql)?;
+        let kind = FindingKind::Documentation.as_str();
+        let rows = query.query_map(params![work.shown.id.0, kind], |row| {
+            Ok(Suggestion {
+                title: row.get(0)?,
+                details: row.get(1)?,
+            })
+        })?;
+        work.shown.suggestions = rows.collect::<rusqlite::Result<_>>()?;
+        Ok(())
+    }
 }
 
 fn read(row: &Row<'_>) -> rusqlite::Result<Finding> {
@@ -125,4 +141,57 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Finding> {
         is_urgent: row.get("is_urgent")?,
         at: row.get("created_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{MIGRATIONS, migrate};
+    use super::*;
+    use choreographer_core::usage::RunKind;
+    use rusqlite::Connection;
+
+    #[test]
+    fn old_findings_keep_their_numbers_and_none_is_used_again() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        let sql = include_str!("suggestions.sql");
+        let before = MIGRATIONS.iter().position(|one| *one == sql).unwrap();
+        migrate(&mut db, &MIGRATIONS[..before]).unwrap();
+        db.execute_batch(
+            "INSERT INTO projects (id, path, created_at) VALUES (1, '/a', 0);
+             INSERT INTO assignments (id, project_id, state, prompt, created_at)
+                 VALUES (1, 1, 'done', '', 0);
+             INSERT INTO runs (id, assignment_id, kind, started_at, ended_at)
+                 VALUES (5, 1, 'work', 0, 0);
+             INSERT INTO findings
+                 (id, assignment_id, run_id, kind, title, details, is_urgent, created_at, told_in)
+                 VALUES (3, 1, 5, 'problem', 'A', 'B', 1, 7, 5),
+                        (9, 1, 5, 'discovery', 'C', 'D', 0, 8, NULL);
+             DELETE FROM findings WHERE id = 9;",
+        )
+        .unwrap();
+        let rows = |db: &Connection| {
+            let sql = "SELECT concat_ws('|', id, assignment_id, run_id, kind, title, details,
+                           is_urgent, created_at, told_in) FROM findings";
+            db.query_row(sql, [], |row| row.get::<_, String>(0))
+                .unwrap()
+        };
+        let old = rows(&db);
+        migrate(&mut db, MIGRATIONS).unwrap();
+        assert_eq!(rows(&db), old);
+        let sql = "SELECT count(*) FROM sqlite_schema WHERE name = 'findings_by_assignment'";
+        let indexes: i64 = db.query_row(sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(indexes, 1);
+
+        let mut store = Store::with(db);
+        let work = AssignmentId(1);
+        let run = store.start_run(work, RunKind::Work).unwrap();
+        let report = FindingReport {
+            kind: FindingKind::Documentation,
+            title: "E".into(),
+            details: "F".into(),
+            is_urgent: false,
+        };
+        assert_eq!(store.add_finding(work, run, &report).unwrap().0, 10);
+    }
 }

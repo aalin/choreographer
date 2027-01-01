@@ -3,6 +3,7 @@ use crate::app::tests::{event, press, reviewing};
 use crate::review::Reviewing;
 use crate::view::tests::sized;
 use choreographer_core::assignment::AssignmentState;
+use choreographer_core::finding::Suggestion;
 use choreographer_core::protocol::Event;
 use choreographer_core::recommended::{Advice, Decision, Recommendation, WorkAdvice};
 use choreographer_core::settled::{SettledBy, WorkDecision};
@@ -86,7 +87,7 @@ fn the_decision_of_the_worker_is_above_the_summary() {
         event(&mut app, Event::AssignmentChanged { assignment });
         let id = app.assignments[0].id;
         if let Some(before) = app.reviews.get(&id) {
-            let reviewing = Reviewing::new(before.review.clone(), "The report", &[]);
+            let reviewing = Reviewing::new(before.review.clone(), "The report", &[], &[]);
             app.reviews.insert(id, reviewing);
         }
         let shown = sized(&app, SIZE.0, SIZE.1);
@@ -97,13 +98,50 @@ fn the_decision_of_the_worker_is_above_the_summary() {
 }
 
 #[test]
+fn suggestions_for_the_documentation_are_below_the_summary() {
+    let mut app = reviewing();
+    assert!(!sized(&app, SIZE.0, SIZE.1).contains("Suggestions for the documentation"));
+    let suggestion = |title: &str| Suggestion {
+        title: title.into(),
+        details: "Say **how**.".into(),
+    };
+    for state in [AssignmentState::InReview, AssignmentState::Done] {
+        let mut assignment = app.assignments[0].clone();
+        assignment.state = state;
+        assignment.summary = Some("The report".into());
+        assignment.suggestions = vec![suggestion("README: tests"), suggestion("README: names")];
+        let suggestions = assignment.suggestions.clone();
+        event(&mut app, Event::AssignmentChanged { assignment });
+        let id = app.assignments[0].id;
+        if let Some(before) = app.reviews.get(&id) {
+            let review = before.review.clone();
+            let reviewing = Reviewing::new(review, "The report", &suggestions, &[]);
+            app.reviews.insert(id, reviewing);
+        }
+        let shown = sized(&app, SIZE.0, SIZE.1);
+        let heading = "Suggestions for the documentation";
+        let places = [
+            "The report",
+            heading,
+            "README: tests",
+            "Say how.",
+            "README: names",
+        ];
+        let places = places.map(|text| shown.find(text));
+        assert!(places[0].is_some() && places.is_sorted(), "{shown}");
+        assert_eq!(shown.matches(heading).count(), 1);
+    }
+}
+
+#[test]
 fn what_arrives_during_the_review_keeps_the_cursor_and_the_comment() {
     let mut app = reviewing();
     let id = app.assignments[0].id;
     let mut review = app.reviews[&id].review.clone();
     let lines: String = (1..=80).map(|line| format!("+line {line}\n")).collect();
     review.diff = format!("diff --git a/src/a.rs b/src/a.rs\n@@ -0,0 +1,80 @@\n{lines}");
-    app.reviews.insert(id, Reviewing::new(review, "Done", &[]));
+    app.reviews
+        .insert(id, Reviewing::new(review, "Done", &[], &[]));
     sized(&app, SIZE.0, SIZE.1);
     for _ in 0..9 {
         press(&mut app, 'j');

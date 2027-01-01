@@ -3052,7 +3052,12 @@ impl App {
                     .is_some_and(|r| !r.comments.is_empty());
                 if let Some(assignment) = waiting.filter(|_| !has_comments) {
                     let summary = assignment.summary.clone().unwrap_or_default();
-                    let mut reviewing = Reviewing::new(*review, &summary, &assignment.messages);
+                    let mut reviewing = Reviewing::new(
+                        *review,
+                        &summary,
+                        &assignment.suggestions,
+                        &assignment.messages,
+                    );
                     if let Some(earlier) = self.returned.remove(&id) {
                         reviewing.take_comments(&earlier);
                         let text = "Your comments moved to this new version. Read them again.";
@@ -3322,6 +3327,7 @@ pub mod tests {
             outcome: None,
             summary: None,
             decision: None,
+            suggestions: Vec::new(),
             problem: None,
             question: (state == AssignmentState::NeedsInput).then(|| question(id, "Why?", &[])),
             usage: Usage::default(),

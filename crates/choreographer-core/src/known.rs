@@ -129,6 +129,7 @@ pub mod tests {
             outcome: None,
             summary: None,
             decision: None,
+            suggestions: Vec::new(),
             problem: None,
             question: None,
             usage: Usage::default(),

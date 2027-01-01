@@ -4185,6 +4185,7 @@ var title4 = "details_title";
 var milestone = "details_milestone";
 var state2 = "details_state";
 var note = "details_note";
+var suggestion = "details_suggestion";
 var task = "details_task";
 var other = "details_other";
 var decide = "details_decide";
@@ -5645,6 +5646,7 @@ function TaskSheet({ frame: frame2, project: project2, place: place8, view, isCu
             note: details2.result
           }
         ),
+        /* @__PURE__ */ a3(Suggestions, { of: details2.suggestions }),
         /* @__PURE__ */ a3(DecidedByAgents, { details: details2 }),
         isCut && /* @__PURE__ */ a3("section", { class: part, children: [
           /* @__PURE__ */ a3("h2", { class: section, children: "Title" }),
@@ -5749,6 +5751,16 @@ function Text({ name: name8, blocks, note: note6 }) {
     /* @__PURE__ */ a3("h2", { class: section, children: name8 }),
     note6 && /* @__PURE__ */ a3("p", { class: `can-select ${note}`, children: note6 }),
     /* @__PURE__ */ a3(Markdown, { blocks })
+  ] });
+}
+function Suggestions({ of }) {
+  if (of.length === 0) return null;
+  return /* @__PURE__ */ a3("section", { class: part, children: [
+    /* @__PURE__ */ a3("h2", { class: section, children: "Suggestions for the documentation" }),
+    of.map(({ title: title10, details }, index) => /* @__PURE__ */ a3("div", { class: suggestion, children: [
+      /* @__PURE__ */ a3("h3", { class: "can-select", children: title10 }),
+      /* @__PURE__ */ a3(Markdown, { blocks: details })
+    ] }, index))
   ] });
 }
 function More({ details: { images: images4, model, group }, children }) {
@@ -11054,11 +11066,12 @@ function onHold(tasks2) {
   return tasks2 === 1 ? "Its task is put on hold until you release it in the TUI. " : "Its tasks are put on hold until you release them in the TUI. ";
 }
 var WEIGHTS = { note: "quiet", warning: "warning", problem: "bad" };
-function Summary({ about: { why: why2, decision: decision2, summary: summary2, results: results2, told } }) {
+function Summary({ about: { why: why2, decision: decision2, summary: summary2, suggestions, results: results2, told } }) {
   return /* @__PURE__ */ a3($, { children: [
     why2 && /* @__PURE__ */ a3("p", { class: `can-select ${why} ${COLORS[WEIGHTS[why2.weight]]}`, children: why2.text }),
     /* @__PURE__ */ a3(Text, { name: "Decision of the worker", blocks: decision2 }),
     decision2.length > 0 ? /* @__PURE__ */ a3(Text, { name: "Summary", blocks: summary2 }) : /* @__PURE__ */ a3(Markdown, { blocks: summary2 }),
+    /* @__PURE__ */ a3(Suggestions, { of: suggestions }),
     results2.length > 0 && /* @__PURE__ */ a3("section", { class: part, children: [
       /* @__PURE__ */ a3("h2", { class: section, children: "Tasks" }),
       /* @__PURE__ */ a3("ul", { children: results2.map(({ task: task3, title: title10, icon: icon2, words, reason }) => /* @__PURE__ */ a3("li", { class: result2, children: [

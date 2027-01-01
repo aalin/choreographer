@@ -4,7 +4,7 @@
 use crate::markdown;
 use crate::messages::{
     ChangedFile, EarlierComment, Icon, Line, LineKind, NewChanges, OpenReview, PlacedComment,
-    TaskOutcome, ToPage, Told, WhyToLook,
+    Suggested, TaskOutcome, ToPage, Told, WhyToLook,
 };
 use crate::settled;
 use choreographer_core::assignment::{self, Assignment, Review, Since, TaskResult};
@@ -47,11 +47,22 @@ pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview 
         why: why.map(|(text, weight)| WhyToLook { text, weight }),
         decision: markdown::parse(work.decision.as_deref().unwrap_or_default()),
         summary: markdown::parse(work.summary.as_deref().unwrap_or_default()),
+        suggestions: suggestions(work),
         results: results.collect(),
         told: told.collect(),
         advice: settled::about_work(work),
         sent_back: settled::sent_back(work),
     }
+}
+
+/// What the worker suggests for the documentation.
+pub fn suggestions(work: &Assignment) -> Vec<Suggested> {
+    let all = work.suggestions.iter();
+    let all = all.map(|one| Suggested {
+        title: one.title.clone(),
+        details: markdown::parse(&one.details),
+    });
+    all.collect()
 }
 
 /// The changes, with failed checks first. `images` are those of this work, the newest first.

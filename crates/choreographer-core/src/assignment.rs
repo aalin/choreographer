@@ -1,6 +1,7 @@
 //! What happens to an assignment when one of its runs ends.
 
 use crate::approach::{Approach, ApproachState};
+use crate::finding::Suggestion;
 use crate::graph::{Author, TaskId, listed};
 use crate::progress::{WorkProgress, check};
 use crate::question::{Part, Pointer, QuestionId};
@@ -111,6 +112,9 @@ pub struct Assignment {
     /// is no decision of the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
+    /// What the worker suggests for the documentation, oldest first. It stays when the work goes back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<Suggestion>,
     /// Why finished work came back to the user.
     pub problem: Option<String>,
     pub question: Option<Question>,

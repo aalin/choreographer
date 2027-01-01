@@ -3,7 +3,8 @@
 use super::code::mark;
 use super::seen::Section;
 use super::{
-    UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, reviewed, steer, style, wrap, wrap_lines,
+    UNSENT, cut, details, draw_recorded, draw_scrollbar, from_edge, reviewed, steer, style, wrap,
+    wrap_lines,
 };
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, View};
@@ -95,7 +96,10 @@ fn hidden_lines(
     let comments = [reviewing.comments.get(&index), drafts.get(&index)];
     let comments = comments.into_iter().flatten().map(String::len);
     let length = reviewing.rows[index].text.len() + comments.sum::<usize>();
-    let is_formatted = matches!(reviewing.rows[index].kind, Kind::Summary | Kind::Told);
+    let is_formatted = matches!(
+        reviewing.rows[index].kind,
+        Kind::Summary | Kind::Suggestion | Kind::Told
+    );
     let has_images = reviewing.below_images == Some(index);
     let is_below_others = index == 0 && !reviewed::lines(app, reviewing, width).is_empty();
     let is_simple = !is_formatted && !has_images && !is_below_others;
@@ -392,10 +396,25 @@ fn summary_lines(
     lines[start(index)..start(index + 1)].to_vec()
 }
 
+/// A suggestion for the documentation. The first has the heading above it.
+fn suggestion_lines(
+    app: &App,
+    reviewing: &Reviewing,
+    index: usize,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut lines = details::suggestion(app, &reviewing.suggestions[&index], width);
+    if reviewing.suggestions.keys().next() == Some(&index) {
+        lines.insert(0, details::suggestions_heading(width));
+    }
+    lines
+}
+
 fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
     let row = &reviewing.rows[index];
     let (sign, color, style, changed) = match row.kind {
         Kind::Summary => return summary_lines(app, reviewing, index, width),
+        Kind::Suggestion => return suggestion_lines(app, reviewing, index, width),
         Kind::Told => return steer::message(app, &reviewing.told[&index], width),
         Kind::Text => return plain(&row.text, width, Style::new()),
         Kind::Passed => return plain(&row.text, width, Style::new().fg(theme::DONE)),
@@ -497,7 +516,7 @@ mod tests {
         let id = app.assignments[0].id;
         let mut review = app.reviews[&id].review.clone();
         review.diff = format!("diff --git a/{file} b/{file}\n{hunk}");
-        let mut reviewing = Reviewing::new(review, "Done", &[]);
+        let mut reviewing = Reviewing::new(review, "Done", &[], &[]);
         reviewing.move_to_file(true);
         app.reviews.insert(id, reviewing);
         app

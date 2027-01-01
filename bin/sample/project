@@ -789,6 +789,11 @@ SELECT 9001, id, '1111111111111111111111111111111111111111', 'connected', 0,
 INSERT INTO settled (project_id, review, decided_by, agent, reason, chosen, settled_at)
 SELECT project, 9001, 'connected', 'Codex', 'A link to a deleted order would stop the whole shop.', '[]',
 	unixepoch() * 1000 - 3600000 FROM work WHERE title = 'Store orders in the database';
+INSERT INTO findings (assignment_id, run_id, kind, title, details, is_urgent, created_at)
+SELECT id, (SELECT max(r.id) FROM runs r WHERE r.assignment_id = work.id), 'documentation',
+	'README: the database of the tests',
+	'Say that `cargo test` needs no database, because each test creates **its own** in a temporary directory.',
+	0, unixepoch() * 1000 - 3600000 FROM work WHERE title = 'Store orders in the database';
 INSERT INTO idea_messages (id, idea_id, speaker, text, delivered, asks, created_at)
 SELECT 9001, id, 'planner', 'Which columns does the file need?', 1,
 	'[{"question":"Which columns does the file need?","options":[]}]', unixepoch() * 1000 - 600000

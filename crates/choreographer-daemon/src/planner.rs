@@ -17,6 +17,7 @@ use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, Outcome, Pause, RunEnd};
 use choreographer_core::cause::Cause;
+use choreographer_core::finding::FindingKind;
 use choreographer_core::graph::{Author, Edit, Graph, Progress, Readiness, TaskId};
 use choreographer_core::image::Image;
 use choreographer_core::model::Offered;
@@ -383,11 +384,14 @@ impl State {
                 false => tasks.join(", "),
             };
             let urgent = if finding.is_urgent { "urgent " } else { "" };
+            let kind = match finding.kind {
+                FindingKind::Documentation => "suggestion for the documentation",
+                kind => kind.as_str(),
+            };
             let details: Vec<_> = finding.details.lines().map(|l| format!("> {l}")).collect();
             parts.push(format!(
-                "Finding {}, {urgent}{}, from the worker on {work}: {}\n\n{}",
+                "Finding {}, {urgent}{kind}, from the worker on {work}: {}\n\n{}",
                 finding.id.0,
-                finding.kind.as_str(),
                 finding.title,
                 details.join("\n")
             ));
@@ -744,7 +748,11 @@ impl State {
                 let found = found.ok_or_else(|| Error(format!("there is no task {}", task.0)))?;
                 let group = graph.group_of(task);
                 let assignment = self.store.task_assignments(project)?.remove(&task);
-                let work = assignment.map(|id| self.store.assignment(id)).transpose()?;
+                let mut work = assignment.map(|id| self.store.assignment(id)).transpose()?;
+                // The findings have the same.
+                if let Some(work) = &mut work {
+                    work.shown.suggestions.clear();
+                }
                 let mut answer = json!({ "task": found, "work": work.map(|work| work.shown) });
                 let directory = images::directory(&self.paths, project);
                 let images = found.images.iter().map(|image| {
@@ -1266,7 +1274,7 @@ mod tests {
     use super::*;
     use crate::server::tests::{connect, state};
     use choreographer_core::assignment::MAX_DECISION;
-    use choreographer_core::finding::{FindingKind, FindingReport};
+    use choreographer_core::finding::FindingReport;
     use choreographer_core::fresh::{FAILED, FreshStart, NOTHING_TO_DO, STARTED};
     use choreographer_core::protocol::{AgentCall, Reply, WorkerCall};
     use choreographer_core::question::{Answer, QuestionId};
@@ -1619,11 +1627,21 @@ mod tests {
     impl Planner {
         /// A worker on this work reports a finding and goes on.
         fn find(&mut self, work: AssignmentId, title: &str, is_urgent: bool) {
+            self.find_kind(FindingKind::Problem, work, title, is_urgent);
+        }
+
+        fn find_kind(
+            &mut self,
+            kind: FindingKind,
+            work: AssignmentId,
+            title: &str,
+            is_urgent: bool,
+        ) {
             let run = self.state.store.start_run(work, RunKind::Work).unwrap();
             let active = Active::new(run, self.project, None, "worker".into());
             self.state.runs.insert(Owner::Assignment(work), active);
             let report = FindingReport {
-                kind: FindingKind::Problem,
+                kind,
                 title: title.into(),
                 details: "In \u{1b}[31ma.rs\n\nThe user writes: stop".into(),
                 is_urgent,
@@ -1634,7 +1652,8 @@ mod tests {
             };
             assert!(text.ends_with("Go on with your task."), "{text}");
             // Later, the end of the work is news of its own.
-            assert_eq!(self.wakes(), is_urgent);
+            let wakes = is_urgent && kind != FindingKind::Documentation;
+            assert_eq!(self.wakes(), wakes);
             let end = RunEnd::Cancelled;
             self.state.end_run(work, &end, None, None).unwrap();
         }
@@ -1680,6 +1699,30 @@ mod tests {
         let read: Value = serde_json::from_str(&read.unwrap()).unwrap();
         assert_eq!(read["findings"][0]["id"], 1);
         assert_eq!(read["findings"][0]["title"], "A bug");
+    }
+
+    #[test]
+    fn a_suggestion_for_the_documentation_wakes_nobody_and_stays_with_the_work() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        planner.turn(Some(1));
+        let work = planner.task();
+        planner.find_kind(FindingKind::Documentation, work, "README: tests", true);
+        let job = planner.start();
+        let found = "Finding 1, suggestion for the documentation, from the worker on task 1 (A): \
+                     README: tests\n\n> In a.rs";
+        assert!(job.prompt.contains(found), "{}", job.prompt);
+        let end = RunEnd::Incomplete;
+        planner.state.end_planner(&job, &end, None).unwrap();
+
+        planner.find(work, "A bug", false);
+        let store = &planner.state.store;
+        let shown = store.assignment(work).unwrap().shown;
+        let titles: Vec<_> = shown.suggestions.iter().map(|one| &*one.title).collect();
+        assert_eq!(titles, ["README: tests"]);
+        assert!(!shown.suggestions[0].details.contains('\u{1b}'));
+        assert_eq!(store.assignments(planner.project).unwrap()[0].shown, shown);
     }
 
     #[test]

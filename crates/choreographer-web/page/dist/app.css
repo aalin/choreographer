@@ -1684,6 +1684,14 @@ label.question_part_option:first-of-type::before {
   margin-bottom: 0.5rem;
   font-weight: 600;
 }
+.details_suggestion:not(:last-child) {
+  margin-bottom: 1rem;
+}
+.details_suggestion > h3 {
+  margin-bottom: 0.25rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
 .details_task {
   display: flex;
   gap: 0.6rem;

@@ -25,6 +25,16 @@
   font-weight: 600;
 }
 
+.suggestion:not(:last-child) {
+  margin-bottom: 1rem;
+}
+
+.suggestion > h3 {
+  margin-bottom: 0.25rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
 /* The dot is in the middle of the first line. */
 .task {
   display: flex;

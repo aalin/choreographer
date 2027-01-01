@@ -1079,6 +1079,8 @@ pub struct OpenReview {
     /// Of the worker, because of its research. Often empty.
     pub decision: Vec<Block>,
     pub summary: Vec<Block>,
+    /// What the worker suggests for the documentation. Often none.
+    pub suggestions: Vec<Suggested>,
     /// Only for a group: what became of each task.
     pub results: Vec<TaskOutcome>,
     /// What the worker has read during the work, the oldest first.
@@ -1087,6 +1089,14 @@ pub struct OpenReview {
     pub advice: Vec<WorkAdvice>,
     /// The last times that connected agents sent it back, the newest first.
     pub sent_back: Vec<SentBack>,
+}
+
+/// What a worker suggests for a document of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Suggested {
+    pub title: String,
+    pub details: Vec<Block>,
 }
 
 /// What a connected agent recommends about finished work.
@@ -1756,6 +1766,8 @@ pub struct TaskDetails {
     pub decision: Vec<Block>,
     /// Of finished work, or why it has failed.
     pub summary: Vec<Block>,
+    /// What the worker suggests for the documentation. Often none.
+    pub suggestions: Vec<Suggested>,
     /// The newest version of the approach, if a connected agent decided about it.
     pub approach: Option<SettledApproach>,
     /// The questions of the worker that connected agents answered, the oldest first.
