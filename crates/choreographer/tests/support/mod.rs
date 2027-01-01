@@ -5,12 +5,13 @@ use choreographer_client::{Client, Paths, start};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{Command, Event, PROTOCOL, Reply, Welcome};
 use rustix::process::{Pid, Signal, kill_process};
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, symlink};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command as Process, Output};
+use std::process::{Child, Command as Process, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -73,8 +74,15 @@ impl Setup {
     }
 
     pub fn command(&self, directory: &Path, args: &[&str]) -> Process {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_choreographer"));
-        command.args(args).current_dir(directory);
+        let mut command = self.process(env!("CARGO_BIN_EXE_choreographer"), directory);
+        command.args(args);
+        command
+    }
+
+    /// A program that uses this installation.
+    fn process(&self, program: impl AsRef<OsStr>, directory: &Path) -> Process {
+        let mut command = Process::new(program);
+        command.current_dir(directory);
         command.env("CHOREOGRAPHER_HOME", self.paths.home());
         // These tests may be run by an agent of Choreographer.
         command.env_remove("CHOREOGRAPHER_RUN");
@@ -83,6 +91,35 @@ impl Setup {
 
     pub fn run(&self, args: &[&str]) -> Output {
         start::output(&mut self.command(&self.project(), args)).unwrap()
+    }
+
+    /// The program and the arguments that start `choreographer mcp` without a role. It ends with
+    /// the exit status of the server.
+    ///
+    /// The daemon refuses decisions from below the nearest agent above such a server. That must
+    /// not be an agent that runs the tests, so the server gets one of its own: a shell that is
+    /// called `claude`.
+    pub fn connected_command(&self) -> [String; 5] {
+        let agent = self.temp.path().join("claude");
+        if !agent.exists() {
+            symlink("/bin/sh", &agent).unwrap();
+        }
+        let agent = agent.to_str().unwrap();
+        // Without the second command, the shell would replace itself with the server.
+        let script = "\"$1\" mcp; exit $?";
+        let server = env!("CARGO_BIN_EXE_choreographer");
+        [agent, "-c", script, "claude", server].map(String::from)
+    }
+
+    /// Starts `choreographer mcp` like an agent that the user connected, with pipes for its
+    /// requests and answers. It ends with its requests.
+    pub fn connected_agent(&self) -> ConnectedAgent {
+        let [agent, arguments @ ..] = self.connected_command();
+        let mut command = self.process(agent, &self.project());
+        command.args(arguments);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let shell = start::spawn(&mut command).unwrap();
+        ConnectedAgent { shell }
     }
 
     /// Connects, and starts the daemon if necessary.
@@ -110,6 +147,22 @@ impl Setup {
             Reply::Projects { mut projects, .. } => projects.remove(0),
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// The shell from [`Setup::connected_agent`]. It is waited for also if the test fails, or it would
+/// stay in the table of processes until all tests are over.
+///
+/// A test that takes the pipes must drop them first, as it does if it declares them later.
+pub struct ConnectedAgent {
+    pub shell: Child,
+}
+
+impl Drop for ConnectedAgent {
+    fn drop(&mut self) {
+        drop(self.shell.stdin.take());
+        drop(self.shell.stdout.take());
+        let _ = self.shell.wait();
     }
 }
 

@@ -23,7 +23,7 @@ use std::fs::{self, Permissions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command as Process, Stdio};
+use std::process::Command as Process;
 use support::{
     Setup, at_once, eventually, happens, happens_after, happens_or, is_news, kill, open,
 };
@@ -1287,17 +1287,15 @@ fn connected(workers: &Workers, tool: &str, arguments: &str) -> String {
     let request = format!(
         r#"{{"id":1,"method":"tools/call","params":{{"name":"{tool}","arguments":{arguments}}}}}"#
     );
-    let mut mcp = workers.setup.command(&workers.setup.project(), &["mcp"]);
-    mcp.stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut mcp = start::spawn(&mut mcp).unwrap();
-    let mut requests = mcp.stdin.take().unwrap();
+    let mut mcp = workers.setup.connected_agent();
+    let mut requests = mcp.shell.stdin.take().unwrap();
     writeln!(requests, "{request}").unwrap();
     // The end of the requests would also end a wait, so the answer comes first.
     let mut answer = String::new();
-    let mut answers = BufReader::new(mcp.stdout.take().unwrap());
+    let mut answers = BufReader::new(mcp.shell.stdout.take().unwrap());
     answers.read_line(&mut answer).unwrap();
     drop(requests);
-    mcp.wait().unwrap();
+    mcp.shell.wait().unwrap();
     answer
 }
 
@@ -1351,10 +1349,9 @@ fn a_connected_agent_that_waits_can_go_on_with_other_calls() {
     let workers = Workers::new();
     let setup = &workers.setup;
     let mut client = setup.open();
-    let mut mcp = setup.command(&setup.project(), &["mcp"]);
-    let mut mcp = start::spawn(mcp.stdin(Stdio::piped()).stdout(Stdio::piped())).unwrap();
-    let mut requests = mcp.stdin.take().unwrap();
-    let mut answers = BufReader::new(mcp.stdout.take().unwrap()).lines();
+    let mut mcp = setup.connected_agent();
+    let mut requests = mcp.shell.stdin.take().unwrap();
+    let mut answers = BufReader::new(mcp.shell.stdout.take().unwrap()).lines();
     let call = |id: u32, name: &str, arguments: &str| {
         format!(
             r#"{{"id":{id},"method":"tools/call","params":{{"name":"{name}","arguments":{arguments}}}}}"#
@@ -1398,7 +1395,7 @@ fn a_connected_agent_that_waits_can_go_on_with_other_calls() {
         answers.next().is_none(),
         "the cancelled wait gets no answer"
     );
-    assert!(mcp.wait().unwrap().success());
+    assert!(mcp.shell.wait().unwrap().success());
 }
 
 #[test]
@@ -1529,9 +1526,13 @@ fn a_worker_cannot_use_the_tools_for_connected_agents() {
     let workers = Workers::new();
     let mut client = workers.setup.open();
     let log = workers.file("log");
+    let server = workers
+        .setup
+        .connected_command()
+        .map(|part| format!("'{part}'"));
     let script = format!(
-        "'{}' mcp < /dev/null 2> '{}' || submit research refused",
-        env!("CARGO_BIN_EXE_choreographer"),
+        "{} < /dev/null 2> '{}' || submit research refused",
+        server.join(" "),
         log.display()
     );
     add(&mut client, &workers, "Tries", &script);
