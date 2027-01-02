@@ -37,7 +37,7 @@ const heightOf = () =>
 type Seen = { top?: number; tasks?: TaskId[] };
 
 export function GraphRows(props: ModeProps) {
-  const { isActive, project, isCurrent, graph, shown, first, chosen, selected, related, onSelect, isInstead } = props;
+  const { isActive, project, isOld, graph, shown, first, chosen, selected, related, onSelect, isInstead } = props;
   const { handle, around: { behind, top, low } } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -125,9 +125,9 @@ export function GraphRows(props: ModeProps) {
     const isSmooth = wasThere.current;
     wasThere.current = !!all;
     if (place < 0) return;
-    const isOld = selected === wasChosen.current;
+    const isSame = selected === wasChosen.current;
     wasChosen.current = undefined;
-    if (isOld) return;
+    if (isSame) return;
     reveal(place, isSmooth);
     isInView.current = true;
   }, [selected, !all]);
@@ -152,7 +152,7 @@ export function GraphRows(props: ModeProps) {
   return (
     <div
       ref={scroller}
-      class={`${styles.scroller} ${isCurrent ? "" : states.old}`}
+      class={`${styles.scroller} ${isOld ? states.old : ""}`}
       onScroll={remember}
       onClick={({ target }) => {
         const row = target instanceof Element ? target.closest<HTMLElement>("[data-task]") : null;

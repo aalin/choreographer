@@ -13,8 +13,8 @@ import { waiting } from "./waiting";
 
 type Props = {
   heard: Heard;
-  /** Otherwise it is what was known last. */
-  isCurrent: boolean;
+  /** It looks as if it may be old. */
+  isOld: boolean;
   /** The project that the page shows, if that is marked. */
   shown?: ProjectId;
   /** Where a card leads. */
@@ -23,7 +23,7 @@ type Props = {
   onOpen: (route: Route, project: ProjectId) => void;
 };
 
-export function ProjectList({ heard, isCurrent, shown, routeTo, onOpen }: Props) {
+export function ProjectList({ heard, isOld, shown, routeTo, onOpen }: Props) {
   useStore(waiting);
   const { projects } = heard;
   if (isEmpty(heard)) {
@@ -34,7 +34,7 @@ export function ProjectList({ heard, isCurrent, shown, routeTo, onOpen }: Props)
     return <p class={styles.empty}>No projects yet. Open one with Choreographer on your computer.</p>;
   }
   return (
-    <ul class={`${styles.list} ${isCurrent ? "" : states.old}`}>
+    <ul class={`${styles.list} ${isOld ? states.old : ""}`}>
       {projects.map((project) => (
         <li key={project.id}>
           <Card project={project} isShown={project.id === shown} to={routeTo(project.id)} onOpen={onOpen} />

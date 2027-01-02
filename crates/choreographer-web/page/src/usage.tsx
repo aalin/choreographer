@@ -86,10 +86,12 @@ type Props = {
   /** What is below the sheet. */
   place: Route;
   isCurrent: boolean;
+  /** Whether it looks as if it may be old. */
+  isOld: boolean;
   sections: Section[] | undefined;
 };
 
-export function Graphs({ project, place, isCurrent, sections }: Props) {
+export function Graphs({ project, place, isCurrent, isOld, sections }: Props) {
   const [spent, problem, readAgain] = useSpent(project, isCurrent);
   const [choices, setChoices] = useKeptState<Choices>(
     `usage ${project.id}`,
@@ -135,7 +137,7 @@ export function Graphs({ project, place, isCurrent, sections }: Props) {
               : !shown.runs
                 ? <p class={styles.none}>No agent ran in this time.</p>
                 : (
-                  <div class={isCurrent ? "" : states.old}>
+                  <div class={isOld ? states.old : ""}>
                     <Sum measured={measured} runs={shown.runs} />
                     <p class={styles.about}>
                       {inDollars

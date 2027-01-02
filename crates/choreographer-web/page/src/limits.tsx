@@ -60,18 +60,18 @@ type ButtonProps = {
   windows: LimitWindow[] | undefined;
   /** Where it is, without a sheet. */
   place: Route;
-  /** Otherwise they are only what was known last. */
-  isCurrent: boolean;
+  /** They look as if they may be old. */
+  isOld: boolean;
 };
 
 const NONE: LimitWindow[] = [];
 
 /** Opens the sheet. For the header, where it is always as wide. */
-export function LimitsButton({ windows = NONE, place, isCurrent }: ButtonProps) {
+export function LimitsButton({ windows = NONE, place, isOld }: ButtonProps) {
   const now = useNow(windows);
   const label = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now)).join(", ")}` : "Usage";
   return (
-    <PageLink class={`${keys.small} ${styles.button} ${isCurrent || windows.length === 0 ? "" : states.old}`} to={{ ...place, usage: true }} label={label}>
+    <PageLink class={`${keys.small} ${styles.button} ${isOld && windows.length > 0 ? states.old : ""}`} to={{ ...place, usage: true }} label={label}>
       {windows.length === 0 && "Usage"}
       {windows.map((one) => (
         <span key={one.name} class={styles.short}>
@@ -85,17 +85,17 @@ export function LimitsButton({ windows = NONE, place, isCurrent }: ButtonProps) 
 type SheetProps = {
   frame: Frame;
   windows: LimitWindow[] | undefined;
-  isCurrent: boolean;
+  isOld: boolean;
   isStopped: boolean;
   /** What is below the limits, unless the project is stopped. */
   children: ComponentChildren;
 };
 
-export function UsageSheet({ frame, windows, isCurrent, isStopped, children }: SheetProps) {
+export function UsageSheet({ frame, windows, isOld, isStopped, children }: SheetProps) {
   return (
     <Sheet frame={frame} icon="usage" name="Usage" isPlaceKept>
       {windows && !isStopped
-        ? <Limits {...{ windows, isCurrent }} />
+        ? <Limits {...{ windows, isOld }} />
         : (
           <p class={COLORS.quiet}>
             {isStopped ? "The project is stopped. Start it to see the limits." : "The limits are not here yet."}
@@ -106,7 +106,7 @@ export function UsageSheet({ frame, windows, isCurrent, isStopped, children }: S
   );
 }
 
-function Limits({ windows, isCurrent }: { windows: LimitWindow[]; isCurrent: boolean }) {
+function Limits({ windows, isOld }: { windows: LimitWindow[]; isOld: boolean }) {
   const now = useNow(windows);
   if (windows.length === 0) {
     return <p>No limits are known: only Claude reports them, with a subscription and while agents work.</p>;
@@ -114,7 +114,7 @@ function Limits({ windows, isCurrent }: { windows: LimitWindow[]; isCurrent: boo
   // The two can come from different reports.
   const reported = Math.min(...windows.map(({ reported_at }) => reported_at));
   return (
-    <section class={isCurrent ? "" : states.old}>
+    <section class={isOld ? states.old : ""}>
       {windows.map((one) => <Limit key={one.name} window={one} now={now} />)}
       <p class={styles.report}>
         Reported {ageOf(now - reported)}. This is the last report from Claude, which comes while agents work. Your

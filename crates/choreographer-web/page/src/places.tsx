@@ -20,6 +20,8 @@ export type Count = {
   number: number;
   /** Otherwise it is only what was known last. */
   isCurrent: boolean;
+  /** Whether it looks like that, too. */
+  isOld: boolean;
 };
 
 export type Stop = {
@@ -225,7 +227,7 @@ function StopLink({ stop: { name, route, again, count, pulse, isWorking, Icon },
     onOpen();
   };
   const shown = !isCurrent && count && count.number > 0 ? count : undefined;
-  const waits = shown && `, ${shown.number} ${shown.isCurrent ? needYou(shown.number) : "needed you when last seen"}`;
+  const waits = shown && `, ${shown.number} ${shown.isCurrent && !shown.isOld ? needYou(shown.number) : "needed you when last seen"}`;
   const label = `${name}${waits || ""}${isWorking ? ", works now" : ""}`;
   return (
     <a
@@ -240,7 +242,7 @@ function StopLink({ stop: { name, route, again, count, pulse, isWorking, Icon },
         {isWorking && <span class={styles.light}><Icon /></span>}
       </span>
       <span class={shimmer.text}>{name}</span>
-      {shown && <span ref={number} class={`${styles.count} ${shown.isCurrent ? "" : styles.old}`}>{shown.number}</span>}
+      {shown && <span ref={number} class={`${styles.count} ${shown.isOld ? styles.old : ""}`}>{shown.number}</span>}
     </a>
   );
 }

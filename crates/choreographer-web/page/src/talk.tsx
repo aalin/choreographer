@@ -50,6 +50,8 @@ type Props = {
   /** The user is here. */
   isActive: boolean;
   status: Status;
+  /** Whether it looks as if it may be old. */
+  isOld: boolean;
   conversation: Conversation;
   outbox: Outbox;
   /** Nothing if nobody knows yet whether there is one. */
@@ -97,7 +99,7 @@ const isQuestion = ({ text }: Told) => questionIn(text) !== undefined;
 const isOnItsWay = ({ phase }: Told) => phase !== "failed" && phase !== "unknown";
 
 export function Talk(props: Props) {
-  const { place, name, speaker, isActive, status, conversation, outbox, missing, isNew: isBegun, open, answer } = props;
+  const { place, name, speaker, isActive, status, isOld, conversation, outbox, missing, isNew: isBegun, open, answer } = props;
   const { isReadUnknown, unknown, closed } = props;
   useStore(conversation);
   useStore(outbox);
@@ -160,7 +162,7 @@ export function Talk(props: Props) {
     <main ref={page} class={styles.page}>
       {props.bar(title)}
       <div class={styles.middle}>
-        <div ref={list} class={`${styles.list} ${isCurrent ? "" : states.old}`}>
+        <div ref={list} class={`${styles.list} ${isOld ? states.old : ""}`}>
           <div ref={content} class={styles.content}>
             {missing}
             {isShown && !messages && !isBegun && (isCurrent || status[0] === "quiet") && <TalkShape />}

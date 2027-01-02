@@ -23,8 +23,8 @@ export type Top = {
   stateColor?: string;
   status: Status;
   limits?: LimitWindow[] | undefined;
-  /** Otherwise they are only what was known last. */
-  areLimitsCurrent?: boolean;
+  /** They look as if they may be old. */
+  areLimitsOld?: boolean;
 };
 
 export type OwnButton = { label: string; Icon: () => JSX.Element; onPress: () => void; isDisabled?: boolean };
@@ -53,8 +53,8 @@ export const setPlannerButton = (own: OwnButton | undefined) => header.setPlanne
 
 /** Says what the header shows while the page listens to this connection. */
 export function useTop(source: HeaderSource, top: Top) {
-  const { project, title, state, status, limits, areLimitsCurrent } = top;
-  useLayoutEffect(() => header.tell(source, top), [project, title, state, ...status, limits, areLimitsCurrent]);
+  const { project, title, state, status, limits, areLimitsOld } = top;
+  useLayoutEffect(() => header.tell(source, top), [project, title, state, ...status, limits, areLimitsOld]);
 }
 
 /** The project with its state. Without it, it is not known, or gone. */
@@ -96,7 +96,7 @@ export function SharedHeader({ source, place, usageAt, isAtPlanner, isAway }: Pr
     observer.observe(bar.current!, { box: "border-box" });
     return () => observer.disconnect();
   }, []);
-  const { project, limits, areLimitsCurrent, ...words } = header.tops[source];
+  const { project, limits, areLimitsOld, ...words } = header.tops[source];
   return (
     <div ref={layer} class={styles.layer} data-header inert={isAway}>
       <Bar
@@ -111,7 +111,7 @@ export function SharedHeader({ source, place, usageAt, isAtPlanner, isAway }: Pr
           <LimitsButton
             windows={project?.state === "stopped" ? undefined : limits}
             place={usageAt}
-            isCurrent={!!areLimitsCurrent && words.status[0] === "good"}
+            isOld={!!areLimitsOld}
           />
         )}
       />

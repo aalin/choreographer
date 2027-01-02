@@ -25,11 +25,13 @@ type Props = {
   questions: OpenQuestion[] | undefined;
   architect: Architect | undefined;
   status: Status;
+  /** Whether it looks as if it may be old. */
+  isOld: boolean;
 };
 
 const PLANNER = { name: "Planner", who: "the planner" };
 
-export function PlannerPage({ id, project, isActive, conversation, questions, architect, status }: Props) {
+export function PlannerPage({ id, project, isActive, conversation, questions, architect, status, isOld }: Props) {
   useStore(conversation);
   const { session } = conversation;
   const place = { project: id, isPlanner: true } as const;
@@ -53,7 +55,7 @@ export function PlannerPage({ id, project, isActive, conversation, questions, ar
   );
   return (
     <Talk
-      {...{ place, isActive, status, conversation, open, architect }}
+      {...{ place, isActive, status, isOld, conversation, open, architect }}
       name={`${id}`}
       speaker={PLANNER}
       thinks={!!project && startsRuns(project)}

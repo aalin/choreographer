@@ -52,9 +52,11 @@ type Props = ViewState & {
   isStopped: boolean;
   heard: Heard;
   isCurrent: boolean;
+  /** Whether it looks as if it may be old. */
+  isOld: boolean;
 };
 
-type GraphProps = Pick<Props, "isActive" | "project" | "isStopped" | "heard" | "isCurrent">;
+type GraphProps = Pick<Props, "isActive" | "project" | "isStopped" | "heard" | "isCurrent" | "isOld">;
 
 export function GraphPage({ isOpen, hasKeys, isReplaced, project, ...props }: Props) {
   const onKey = useRef<(event: KeyboardEvent) => void>(undefined);
@@ -141,6 +143,7 @@ export type ModeProps = {
   isActive: boolean;
   project: ProjectId;
   isCurrent: boolean;
+  isOld: boolean;
   graph: Arrangement | undefined;
   shown: Map<string, Shown>;
   /** What the first view shows. */
@@ -163,7 +166,7 @@ export type ModeProps = {
 type OnKey = { current: ((event: KeyboardEvent) => void) | undefined };
 type ModeChoice = { mode: GraphMode; onMode: (mode: GraphMode) => void };
 
-function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, onKey, mode, onMode }: GraphProps & ModeChoice & { onKey: OnKey }) {
+function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, isOld, onKey, mode, onMode }: GraphProps & ModeChoice & { onKey: OnKey }) {
   const lastHeard = useRef(newestHeard);
   if (isActive) lastHeard.current = newestHeard;
   const heard = lastHeard.current;
@@ -206,7 +209,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
   const chosenOne = selected === undefined ? undefined : shown.get(keyOf(selected, null));
   const around = { behind, top, low };
   const modeProps: ModeProps = {
-    ...{ isActive, project, isCurrent, graph, shown, first, chosen, selected, related, handle, around },
+    ...{ isActive, project, isCurrent, isOld, graph, shown, first, chosen, selected, related, handle, around },
     onSelect: setChosen,
     isInstead: hasChanged.current,
   };
@@ -262,7 +265,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
 
 /** The boxes from left to right. */
 function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
-  const { isActive, project, isCurrent, graph, shown, first, chosen, selected, related, onSelect, isInstead } = props;
+  const { isActive, project, isCurrent, isOld, graph, shown, first, chosen, selected, related, onSelect, isInstead } = props;
   const { handle, around: { behind, top, low }, buttons, bottom } = props;
   const surface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -488,7 +491,7 @@ function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
   return (
     <div
       ref={surface}
-      class={`${styles.surface} ${isCurrent ? "" : states.old}`}
+      class={`${styles.surface} ${isOld ? states.old : ""}`}
       onClick={({ target }) => onSelect(boxOf(target)?.task)}
       onFocusIn={({ target }) => {
         const box = target instanceof Element && target.matches(":focus-visible") && boxOf(target);

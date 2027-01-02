@@ -50,8 +50,10 @@ type Props = {
   /** How the plan is shown. */
   view: ViewName | undefined;
   limits: LimitWindow[] | undefined;
-  areLimitsCurrent: boolean;
+  areLimitsOld: boolean;
   status: Status;
+  /** Whether it looks as if it may be old. */
+  isOld: boolean;
   list: ListRead;
   onListAgain: () => void;
   /** Whether an open file has the whole stop, with a bar of its own. */
@@ -59,7 +61,7 @@ type Props = {
 };
 
 export function FilesPage(props: Props) {
-  const { id, project, place, isActive, view, limits, areLimitsCurrent, status, list, onListAgain, onCanCover } = props;
+  const { id, project, place, isActive, view, limits, areLimitsOld, status, isOld, list, onListAgain, onCanCover } = props;
   const { folder, file: path, line, lastLine, isFromReview } = place;
   const isCurrent = status[0] === "good";
   const isStopped = project?.state === "stopped";
@@ -117,7 +119,7 @@ export function FilesPage(props: Props) {
     outboxOf(id).mention(line === undefined ? path! : `${path}:${line}`);
     goAside({ project: id, isPlanner: true, view });
   };
-  const old = isCurrent ? "" : states.old;
+  const old = isOld ? states.old : "";
   const listProblem = list.problem && isCurrent && (
     <Problem text={`The files could not be read. ${list.problem}`} onAgain={onListAgain} />
   );
@@ -186,7 +188,7 @@ export function FilesPage(props: Props) {
           back={back}
           own={onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : undefined}
           runs={project?.state === "paused" ? project : undefined}
-          limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={areLimitsCurrent} />}
+          limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isOld={areLimitsOld} />}
         >
           {note}
         </Bar>

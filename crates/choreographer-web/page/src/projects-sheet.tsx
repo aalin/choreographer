@@ -2,6 +2,7 @@
 // for the notifications. It is above the whole page, so that it stays while the project below changes.
 
 import { useLive } from "./live";
+import { useLooksOld } from "./looks-old";
 import { NotificationSwitch } from "./notifications";
 import { ProjectList } from "./project-list";
 import * as styles from "./projects-sheet.module.css";
@@ -25,11 +26,11 @@ export function ProjectsSheet({ frame, shown, routeTo, onOpen, onNotPaired }: Pr
   // The project below only says how it is itself, and nothing at all if it is gone.
   const [connection, heard] = useLive(null, true, onNotPaired, "sheet");
   const now = status(connection, heard);
+  const isOld = useLooksOld(now, true);
   return (
     <Sheet frame={{ ...frame, status: now }} icon="projects" name="Projects">
       <ProjectList
-        {...{ heard, shown, routeTo }}
-        isCurrent={now[0] === "good"}
+        {...{ heard, isOld, shown, routeTo }}
         onOpen={(route, project) => {
           onOpen(route, project);
           if (project === shown) frame.onLeave();
