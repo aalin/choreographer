@@ -12,6 +12,7 @@ use crate::selection::{Region, Selecting, decoration};
 use crate::theme;
 use choreographer_core::graph::HandedOverState;
 use choreographer_core::topic::{Adviser, Item, Mark, Topic};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -146,11 +147,11 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
         ),
         None => (
             vec![
-                style::section("Your answers"),
+                style::section(texts::answering::CHECK_TITLE),
                 Line::from(
                     match setting.approves {
-                        true => "Check them, then approve with them.",
-                        false => "Check them, then send them together.",
+                        true => texts::answering::CHECK_AND_APPROVE,
+                        false => texts::answering::CHECK_AND_SEND,
                     }
                     .fg(theme::SECONDARY),
                 ),
@@ -184,7 +185,7 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
     if let Some(position) = choice.position() {
         let comment = choice.text(position, Writing::Comment);
         if setting.unfinished.contains(&(position, Writing::Comment)) {
-            let text = format!("{UNSENT} You have not finished your comment.");
+            let text = format!("{UNSENT} {}", texts::answering::UNFINISHED_COMMENT);
             notes.push(cut(&text, width).fg(theme::NEEDS_YOU).into());
         } else if !comment.is_empty() {
             notes.push(cut(&format!("Your comment: {comment}"), width).into());
@@ -225,7 +226,7 @@ fn places(choice: &Choice, width: usize) -> Vec<(Spot, Vec<Span<'static>>)> {
     let current = choice.position().unwrap_or(count);
     let places = (0..=count).map(|place| {
         let mut name = match place {
-            _ if place == count => "Check".into(),
+            _ if place == count => texts::answering::CHECK_TAB.into(),
             _ if place == current => format!("Question {} of {count}", place + 1),
             _ => (place + 1).to_string(),
         };
@@ -247,7 +248,7 @@ fn question(setting: &Setting<'_>, topic: &Topic, width: usize) -> Vec<Line<'sta
     let mut lines = setting.markdown.format(&topic.question, width).to_vec();
     if topic.multiple {
         lines.extend(
-            wrap("You can choose several.", width)
+            wrap(texts::answering::CAN_CHOOSE_SEVERAL, width)
                 .into_iter()
                 .map(|line| Line::from(line.fg(theme::SECONDARY))),
         );
@@ -307,7 +308,7 @@ fn rows(
     let position = choice.position().unwrap_or_default();
     let own = choice.text(position, Writing::Own);
     let mut text = match own {
-        "" => "Write my own answer".into(),
+        "" => texts::answering::OWN_ANSWER.into(),
         own => format!("My own answer: {own}"),
     };
     if setting.unfinished.contains(&(position, Writing::Own)) {
@@ -332,10 +333,10 @@ fn answer(setting: &Setting<'_>, choice: &Choice, width: usize) -> Vec<Line<'sta
     let position = choice.position().unwrap_or_default();
     let (text, color) = match choice.text(position, Writing::Own) {
         _ if setting.unfinished.contains(&(position, Writing::Own)) => {
-            let text = format!("{UNSENT} You have not finished your answer.");
+            let text = format!("{UNSENT} {}", texts::answering::UNFINISHED_ANSWER);
             (text, theme::NEEDS_YOU)
         }
-        "" => ("Not answered yet".into(), theme::SECONDARY),
+        "" => (texts::answering::NOT_ANSWERED.into(), theme::SECONDARY),
         own => (format!("Your answer: {own}"), theme::TEXT),
     };
     let mut lines = wrap(&text, width);
@@ -488,7 +489,7 @@ fn overview(
             }
         };
         match choice.chosen(index) {
-            None => add("!", "Not answered yet", theme::WARNING),
+            None => add("!", texts::answering::NOT_ANSWERED, theme::WARNING),
             Some(chosen) => {
                 let options = chosen.options.iter();
                 let options = options.filter_map(|option| topic.options.get(*option));
@@ -521,7 +522,12 @@ fn buttons(setting: &Setting<'_>, choice: &Choice, width: usize) -> Vec<Button> 
         all.push((key, style::answer(name, text, look, 0)));
     };
     if setting.over.is_some() {
-        add(KeyCode::Esc, "esc", "Close", Look::Likely);
+        add(
+            KeyCode::Esc,
+            "esc",
+            texts::answering::CLOSE_BUTTON,
+            Look::Likely,
+        );
     } else {
         let is_own = choice
             .topic()
@@ -533,38 +539,57 @@ fn buttons(setting: &Setting<'_>, choice: &Choice, width: usize) -> Vec<Button> 
         let count = choice.topics().len();
         let next = match choice.next() {
             next if next < count => format!("Next: question {} of {count}", next + 1),
-            _ => "Check your answers".into(),
+            _ => texts::answering::CHECK_BUTTON.into(),
         };
         let button = style::answer("enter", &next, Look::Likely, 0);
         let fits = usize::from(style::width(&button)) <= width;
         let enter = match choice.position() {
-            None if choice.sends() && setting.approves => "Approve with these answers",
-            None if choice.sends() => "Send all answers",
-            None => "Go to what is missing",
-            Some(_) if is_own && !(is_multiple && is_chosen) => "Write",
-            Some(_) if choice.sends() && setting.approves => "Approve with this answer",
-            Some(_) if choice.sends() => "Send",
+            None if choice.sends() && setting.approves => {
+                texts::answering::APPROVE_WITH_ANSWERS_BUTTON
+            }
+            None if choice.sends() => texts::answering::SEND_ALL_BUTTON,
+            None => texts::answering::GO_TO_MISSING_BUTTON,
+            Some(_) if is_own && !(is_multiple && is_chosen) => texts::answering::WRITE_BUTTON,
+            Some(_) if choice.sends() && setting.approves => {
+                texts::answering::APPROVE_WITH_ANSWER_BUTTON
+            }
+            Some(_) if choice.sends() => texts::answering::SEND_BUTTON,
             Some(_) if fits => &next,
-            Some(_) => "Next",
+            Some(_) => texts::answering::NEXT_BUTTON,
         };
         add(KeyCode::Enter, "enter", enter, Look::Likely);
         if is_multiple {
-            add(KeyCode::Char(' '), "space", "On or off", Look::Plain);
+            add(
+                KeyCode::Char(' '),
+                "space",
+                texts::answering::SWITCH_BUTTON,
+                Look::Plain,
+            );
         }
         if let Some(position) = choice.position() {
             let text = match choice.text(position, Writing::Comment) {
-                "" => "Comment",
-                _ => "Edit comment",
+                "" => texts::answering::COMMENT_BUTTON,
+                _ => texts::answering::EDIT_COMMENT_BUTTON,
             };
             add(KeyCode::Char('c'), "c", text, Look::Plain);
         }
         if choice.position() != Some(0) {
-            add(KeyCode::Left, "\u{2190}", "Back", Look::Plain);
+            add(
+                KeyCode::Left,
+                "\u{2190}",
+                texts::answering::BACK_BUTTON,
+                Look::Plain,
+            );
         }
         if let Some(text) = setting.architect {
             add(KEY, "J", text, Look::Plain);
         }
-        add(KeyCode::Esc, "esc", "Leave", Look::Plain);
+        add(
+            KeyCode::Esc,
+            "esc",
+            texts::answering::LEAVE_BUTTON,
+            Look::Plain,
+        );
     }
     all
 }

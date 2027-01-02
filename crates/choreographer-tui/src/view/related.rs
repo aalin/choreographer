@@ -7,6 +7,7 @@ use crate::app::related::{List, Related, Row};
 use crate::selection::decoration;
 use crate::theme;
 use choreographer_core::image::Image;
+use choreographer_texts::tui as texts;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -74,7 +75,7 @@ pub fn list_lines(app: &App, related: &Related, width: usize) -> Vec<Linked> {
         let row = Row::Fold(related.list);
         let is_selected = selected == Some(row);
         let text = match related.hidden.len() {
-            0 => "show fewer".into(),
+            0 => texts::windows::SHOW_FEWER.into(),
             count => {
                 let states = related.hidden.iter().flatten();
                 match states.filter(|state| **state == State::Done).count() {
@@ -89,7 +90,7 @@ pub fn list_lines(app: &App, related: &Related, width: usize) -> Vec<Linked> {
         lines.push((style(line, is_selected), Some(row)));
     }
     if related.list == List::WaitsFor {
-        let text = "Both change the same code.";
+        let text = texts::task::SAME_CODE;
         let text = wrap_lines(text, width, Style::new()).into_iter();
         lines.extend(text.map(|line| (line, None)));
     }

@@ -7,6 +7,7 @@ use crate::mouse::{Area, Target};
 use crate::review::outline::{Change, Entry};
 use crate::theme;
 use crate::view::style::CURRENT;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -27,7 +28,7 @@ pub fn draw_files(frame: &mut Frame<'_>, app: &App) {
     let height = screen.height.saturating_sub(2);
     let x = screen.right().saturating_sub(width + 1);
     let area = Rect::new(x, 1, width, height).intersection(screen);
-    let inner = find::draw_box(frame, app, "Files", area, Area::Files);
+    let inner = find::draw_box(frame, app, texts::files::TITLE, area, Area::Files);
     let visible = usize::from(inner.height);
     let last = entries.len().saturating_sub(visible);
     let top = list.top.get().min(last).min(chosen);
@@ -53,9 +54,9 @@ pub fn draw_files(frame: &mut Frame<'_>, app: &App) {
     let part = [top, visible, entries.len()];
     draw_scrollbar(frame, &app.hits, Scrolled::Files, inner, part);
     let hints = [
-        ("enter", "go to it"),
-        ("\u{2191}\u{2193}", "move"),
-        ("esc", "back"),
+        ("enter", texts::windows::GO_TO_IT_HINT),
+        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+        ("esc", texts::windows::BACK_HINT),
     ];
     draw_keys(frame, app, area, area.width, &hints);
 }

@@ -7,6 +7,7 @@ use crate::app::themes::short;
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Theme};
 use crate::view::style::{self, CURRENT};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -15,9 +16,8 @@ use ratatui::text::Line;
 
 // The usual path of the file for own themes fits into one line.
 const WIDTH: u16 = 46;
-const FEW_COLORS: &str =
-    "Themes need 24-bit colors. This terminal shows fewer, so all of them look the same here.";
-const NO_ANSWER: &str = "The terminal does not tell its background, so the dark theme is used.";
+const FEW_COLORS: &str = texts::themes::FEW_COLORS;
+const NO_ANSWER: &str = texts::themes::UNKNOWN_BACKGROUND;
 /// The themes keep at least this many rows, before anything else is left out.
 const FEW_ROWS: usize = 6;
 /// The same before the explanation of the line for the settings.
@@ -79,12 +79,12 @@ pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
     let height = (count + above.len() + last).min(most) + 4;
     let x = screen.right().saturating_sub(width + 1);
     let area = Rect::new(x, 1, width, height as u16).intersection(screen);
-    let inner = find::draw_box(frame, app, "Themes", area, Area::Themes);
+    let inner = find::draw_box(frame, app, texts::themes::TITLE, area, Area::Themes);
     let mut rows = inner.rows();
     if let Some(place) = rows.next() {
         let check = if choice.follows { "[x] " } else { "[ ] " };
         let mut switch = vec![check.fg(theme::DONE).bold()];
-        switch.extend(style::action("a", "Follow light and dark"));
+        switch.extend(style::action("a", texts::themes::FOLLOW_BUTTON));
         let place = Rect {
             width: style::width(&switch).min(place.width),
             ..place
@@ -128,12 +128,12 @@ pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
         app.hits.borrow_mut().add(place, Target::Theme(row));
     }
     let mut hints = vec![
-        ("enter", "use"),
-        ("esc", "back"),
-        ("\u{2191}\u{2193}", "move"),
+        ("enter", texts::themes::USE_HINT),
+        ("esc", texts::windows::BACK_HINT),
+        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
     ];
     if keeps > 0 {
-        hints.insert(1, ("y", "copy"));
+        hints.insert(1, ("y", texts::themes::COPY_HINT));
     }
     draw_keys(frame, app, area, area.width, &hints);
 }

@@ -23,6 +23,7 @@ use choreographer_core::spent::{
     self, By, Column, Measure, Of, Period, Row, Sum, UsageKind, Used, short, total,
 };
 use choreographer_core::usage::{Purpose, TokenRun};
+use choreographer_texts::tui as texts;
 use jiff::Timestamp;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -87,11 +88,17 @@ pub fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let Some(numbers) = &app.spent.numbers else {
         let text = match &app.spent.problem {
             Some(problem) => format!("The numbers cannot be read: {problem}"),
-            None => "Loading the numbers\u{2026}".into(),
+            None => texts::usage::LOADING.into(),
         };
         rows.next(1);
         draw_text(frame, &text, rows.area);
-        draw_keys(frame, app, area, area.width, &[("u", "close")]);
+        draw_keys(
+            frame,
+            app,
+            area,
+            area.width,
+            &[("u", texts::windows::CLOSE_HINT)],
+        );
         return;
     };
     let used = app.used();
@@ -99,10 +106,8 @@ pub fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
         context::draw(frame, app, of, context, rows.area);
     } else if used.is_empty() {
         let text = match numbers.used.is_empty() {
-            true => {
-                "No agent has run yet. This shows what tokens were used for after the first run."
-            }
-            false => "No agent ran in this time.",
+            true => texts::usage::EMPTY,
+            false => texts::usage::EMPTY_PERIOD,
         };
         rows.next(1);
         draw_text(frame, text, rows.area);
@@ -124,40 +129,45 @@ fn draw_text(frame: &mut Frame<'_>, text: &str, area: Rect) {
 pub fn hints(app: &App) -> Vec<Hint> {
     let spent = &app.spent;
     let unit = match spent.in_dollars {
-        true => ("$", "tokens"),
-        false => ("$", "dollars"),
+        true => ("$", texts::usage::TOKENS_HINT),
+        false => ("$", texts::usage::DOLLARS_HINT),
     };
     if spent.details.is_some() {
-        let task = app.used_task().map(|_| ("enter", "open task"));
+        let task = app
+            .used_task()
+            .map(|_| ("enter", texts::usage::OPEN_TASK_HINT));
         let mut hints: Vec<_> = task.into_iter().collect();
         match &spent.context {
             Some(context) if context.others() != (false, false) => {
-                hints.push(("[ or ]", "other session"));
+                hints.push(("[ or ]", texts::usage::OTHER_SESSION_HINT));
             }
-            None if app.context_of().is_some() => hints.push(("f", "what fills the context")),
+            None if app.context_of().is_some() => hints.push(("f", texts::usage::CONTEXT_HINT)),
             _ => {}
         }
-        hints.extend([("esc", "back"), ("u", "close")]);
+        hints.extend([
+            ("esc", texts::windows::BACK_HINT),
+            ("u", texts::windows::CLOSE_HINT),
+        ]);
         if spent.context.is_none() {
             hints.push(unit);
         }
         return hints;
     }
-    let mut hints = vec![("enter", "show")];
+    let mut hints = vec![("enter", texts::windows::SHOW_HINT)];
     if spent.within.is_some() {
-        hints.push(("esc", "back"));
+        hints.push(("esc", texts::windows::BACK_HINT));
     }
-    hints.push(("u", "close"));
+    hints.push(("u", texts::windows::CLOSE_HINT));
     if spent.columns.get() > 0 {
-        hints.push(("[ or ]", "exact numbers"));
+        hints.push(("[ or ]", texts::usage::EXACT_NUMBERS_HINT));
     }
     hints.push(match spent.by {
-        By::Tasks => ("s", "milestones"),
-        By::Milestones => ("s", "tasks"),
+        By::Tasks => ("s", texts::usage::MILESTONES_HINT),
+        By::Milestones => ("s", texts::usage::TASKS_HINT),
     });
     hints.push(match spent.shape {
-        Shape::List => ("g", "map"),
-        Shape::Map => ("g", "list"),
+        Shape::List => ("g", texts::usage::MAP_HINT),
+        Shape::Map => ("g", texts::usage::LIST_HINT),
     });
     hints.push(unit);
     hints
@@ -189,7 +199,7 @@ fn switch(key: &str, name: &str, is_current: bool) -> Vec<Span<'static>> {
 fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
     let mut x = line.x;
     if line.width >= 60 {
-        frame.render_widget("Usage".fg(theme::HEADING).bold(), line);
+        frame.render_widget(texts::usage::TITLE.fg(theme::HEADING).bold(), line);
         x += 7;
     }
     if app.spent.context.is_some() {
@@ -197,23 +207,26 @@ fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
         return;
     }
     for (key, name, period) in [
-        ("d", "Today", Period::Today),
-        ("w", "7 days", Period::Week),
-        ("a", "All", Period::All),
+        ("d", texts::usage::TODAY_TAB, Period::Today),
+        ("w", texts::usage::WEEK_TAB, Period::Week),
+        ("a", texts::usage::ALL_TAB, Period::All),
     ] {
         let button = switch(key, name, app.spent.period == period);
         let target = Target::Usage(Spot::Period(period));
         x = draw_button(frame, app, (x, line), button, target);
     }
     let mut buttons = Vec::new();
-    for (name, in_dollars) in [("Tokens", false), ("Dollars", true)] {
+    for (name, in_dollars) in [
+        (texts::usage::TOKENS_BUTTON, false),
+        (texts::usage::DOLLARS_BUTTON, true),
+    ] {
         let button = style::toggle("$", name, app.spent.in_dollars == in_dollars);
         buttons.push((button, Target::Usage(Spot::Dollars(in_dollars))));
     }
     // It has no meaning for dollars, and needs more room than is left in a narrow window.
     let name = match app.spent.with_cached {
-        true => "Cached included",
-        false => "Include cached",
+        true => texts::usage::CACHED_INCLUDED_BUTTON,
+        false => texts::usage::INCLUDE_CACHED_BUTTON,
     };
     let cached = style::toggle("c", name, app.spent.with_cached);
     let width = |buttons: &[(Vec<Span<'static>>, Target)]| -> u16 {
@@ -318,12 +331,18 @@ fn draw_overview(frame: &mut Frame<'_>, app: &App, used: &[&Used], mut rows: Row
 
 fn draw_switches(frame: &mut Frame<'_>, app: &App, line: Rect) {
     let mut x = line.x;
-    for (name, by) in [("Tasks", By::Tasks), ("Milestones", By::Milestones)] {
+    for (name, by) in [
+        (texts::usage::TASKS_TAB, By::Tasks),
+        (texts::usage::MILESTONES_TAB, By::Milestones),
+    ] {
         let is_current = app.spent.by == by;
         let target = Target::Usage(Spot::By(by));
         x = draw_button(frame, app, (x, line), switch("s", name, is_current), target);
     }
-    let shapes = [("List", Shape::List), ("Map", Shape::Map)];
+    let shapes = [
+        (texts::usage::LIST_TAB, Shape::List),
+        (texts::usage::MAP_TAB, Shape::Map),
+    ];
     let buttons = shapes.map(|(name, shape)| {
         let button = switch("g", name, app.spent.shape == shape);
         (button, Target::Usage(Spot::Shape(shape)))
@@ -372,8 +391,8 @@ fn draw_chart(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     let chosen = app.spent.column.map(|column| column.min(columns.len() - 1));
 
     let title = match measure {
-        Measure::WithCached => "Over time, with cached",
-        Measure::Tokens | Measure::Dollars => "Over time",
+        Measure::WithCached => texts::usage::OVER_TIME_WITH_CACHED,
+        Measure::Tokens | Measure::Dollars => texts::usage::OVER_TIME,
     };
     let line = Rect { height: 1, ..area };
     let numbers = chosen.map(|index| {
@@ -499,11 +518,14 @@ fn lying(sum: Sum, measure: Measure, scale: u64, width: usize, grown: f32) -> Ve
     cells.chain([" ".repeat(free).into()]).collect()
 }
 
-const BY_KIND: &str = "By kind   ";
+/// The heading of the kinds, with the space behind it.
+fn by_kind() -> String {
+    format!("{}   ", texts::usage::BY_KIND)
+}
 
 /// The names of the kinds with their shares, in as many lines as they need.
 fn kind_lines(kinds: &[(UsageKind, u64, String)], width: usize) -> Vec<Line<'static>> {
-    let start = || Line::from(" ".repeat(BY_KIND.len()));
+    let start = || Line::from(" ".repeat(by_kind().len()));
     let mut lines = vec![start()];
     for (kind, _, share) in kinds {
         let index = *kind as usize;
@@ -516,7 +538,7 @@ fn kind_lines(kinds: &[(UsageKind, u64, String)], width: usize) -> Vec<Line<'sta
         // The space at the end needs no room.
         let own: usize = spans[..3].iter().map(Span::width).sum();
         let used = lines.last().map_or(0, Line::width);
-        if used > BY_KIND.len() && used + own > width {
+        if used > by_kind().len() && used + own > width {
             lines.push(start());
         }
         let line = lines.last_mut().expect("there is always one");
@@ -534,8 +556,8 @@ fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, rows
     }
     let sizes = kinds.iter().map(|(_, size, _)| *size);
     let all = sizes.fold(0, u64::saturating_add);
-    let mut spans = vec![BY_KIND.fg(theme::HEADING).bold()];
-    let width = usize::from(area.width).saturating_sub(BY_KIND.len());
+    let mut spans = vec![by_kind().fg(theme::HEADING).bold()];
+    let width = usize::from(area.width).saturating_sub(by_kind().len());
     let visible = (width as f32 * grown).round() as usize;
     let mut before = 0;
     let mut end = 0;
@@ -672,7 +694,7 @@ fn draw_map(frame: &mut Frame<'_>, app: &App, used: &[&Used], area: Rect) {
     };
     let sizes = positive(&rows);
     if area.height < 4 {
-        draw_text(frame, "Make the terminal larger to see the map.", area);
+        draw_text(frame, texts::usage::NO_ROOM_FOR_MAP, area);
         return;
     }
     // The last line says what has no place, if anything.
@@ -871,13 +893,13 @@ fn draw_tile(
 
 fn purpose(purpose: Purpose) -> &'static str {
     match purpose {
-        Purpose::Work => "Work",
-        Purpose::Review => "Review",
-        Purpose::Check => "Check",
-        Purpose::Merge => "Merge",
-        Purpose::Planning => "Planning",
-        Purpose::Handover => "Handover",
-        Purpose::Architect => "Architect",
+        Purpose::Work => texts::usage::FOR_WORK,
+        Purpose::Review => texts::usage::FOR_REVIEW,
+        Purpose::Check => texts::usage::FOR_CHECK,
+        Purpose::Merge => texts::usage::FOR_MERGE,
+        Purpose::Planning => texts::usage::FOR_PLANNING,
+        Purpose::Handover => texts::usage::FOR_HANDOVER,
+        Purpose::Architect => texts::usage::FOR_ARCHITECT,
     }
 }
 
@@ -916,7 +938,7 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
     let space = u16::from(area.height >= 16);
     rows.next(space);
     let line = rows.next(1);
-    let button = style::action("f", "What fills the context");
+    let button = style::action("f", texts::usage::CONTEXT_BUTTON);
     let width = style::width(&button);
     let mut titles = line;
     if app.context_of().is_some() && line.width >= width + 20 {
@@ -938,7 +960,7 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
         frame.render_widget(text.fg(theme::SECONDARY), line);
     }
     if runs.is_empty() {
-        draw_text(frame, "Nothing in this time.", rows.area);
+        draw_text(frame, texts::usage::EMPTY_RUNS, rows.area);
         return;
     }
     let measure = app.spent.measure();
@@ -950,8 +972,15 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
     let width = usize::from(rows.area.width);
     // A cost is the only number, and can be longer.
     let (names, wide): (&[&str], usize) = match measure {
-        Measure::Dollars => (&["Cost"], 9),
-        Measure::Tokens | Measure::WithCached => (&["New", "Output", "Cached"], 7),
+        Measure::Dollars => (&[texts::usage::COST_COLUMN], 9),
+        Measure::Tokens | Measure::WithCached => (
+            &[
+                texts::usage::NEW_COLUMN,
+                texts::usage::OUTPUT_COLUMN,
+                texts::usage::CACHED_COLUMN,
+            ],
+            7,
+        ),
     };
     // Purpose, start, duration, steps, the numbers and the largest context.
     let purposes = runs.iter().map(|one| purpose_of(&one.run).len() + 1);
@@ -961,19 +990,24 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
     let models = if left >= 9 { left.min(16) } else { 0 };
     let bars = (left - models).min(24);
     let bars = if bars >= 5 { bars } else { 0 };
-    let mut head = format!("{:<purposes$}", "For");
+    let mut head = format!("{:<purposes$}", texts::usage::PURPOSE_COLUMN);
     if models > 0 {
-        head += &format!("{:<models$}", "Model");
+        head += &format!("{:<models$}", texts::usage::MODEL_COLUMN);
     }
-    head += &format!("{:<13}{:>6} {:>5} ", "Started", "Time", "Steps");
+    head += &format!(
+        "{:<13}{:>6} {:>5} ",
+        texts::usage::STARTED_COLUMN,
+        texts::usage::TIME_COLUMN,
+        texts::usage::STEPS_COLUMN
+    );
     for name in names {
         head += &format!("{name:>wide$} ");
     }
     // The names are the same as everywhere, if there is room.
-    head += if bars >= 8 {
-        " Largest context"
+    head += &if bars >= 8 {
+        format!(" {}", texts::usage::CONTEXT_COLUMN)
     } else {
-        "Context"
+        texts::usage::CONTEXT_COLUMN_SHORT.into()
     };
     let line = rows.next(1);
     let head = cut(&head, width);

@@ -18,6 +18,7 @@ use choreographer_core::finding::Suggestion;
 use choreographer_core::protocol::LogEntry;
 use choreographer_core::queue::Queue;
 use choreographer_core::search::Kind;
+use choreographer_texts::tui as texts;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -145,7 +146,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
                 None
             }
             None => {
-                let text = "Reading the changes... If this takes long, press enter to try again.";
+                let text = texts::details::READING_CHANGES;
                 let style = Style::new().fg(theme::SECONDARY);
                 let lines = sentence::lines(app, &wrap(text, area.width as usize), style);
                 sentence::add_buttons(app, &lines, area);
@@ -190,11 +191,11 @@ fn heading(app: &App, width: usize) -> (Line<'static>, bool) {
             state(found, work.map_or("", |work| &work.title).into())
         }
         None => {
-            const TITLE: &str = "Activity of the project";
-            const HINT: &str = "  Select a task in the list to see its details.";
+            const TITLE: &str = texts::details::ACTIVITY;
+            let hint = format!("  {}", texts::details::SELECT_TASK);
             let mut line = Line::from(cut(TITLE, width).bold());
-            if !app.plan.graph.tasks.is_empty() && TITLE.len() + HINT.len() <= width {
-                line.push_span(HINT.fg(theme::SECONDARY));
+            if !app.plan.graph.tasks.is_empty() && TITLE.len() + hint.len() <= width {
+                line.push_span(hint.fg(theme::SECONDARY));
             }
             (line, false)
         }
@@ -351,7 +352,10 @@ pub fn decision_lines(app: &App, assignment: &Assignment, width: usize) -> Vec<L
     let Some(decision) = &assignment.decision else {
         return Vec::new();
     };
-    let mut lines = vec![style::section(cut("Decision of the worker", width))];
+    let mut lines = vec![style::section(cut(
+        texts::details::DECISION_OF_WORKER,
+        width,
+    ))];
     let text = app.markdown.format(decision, width.saturating_sub(2));
     lines.extend(with_bar(text.to_vec(), theme::HEADING));
     lines.push(Line::default());
@@ -359,7 +363,7 @@ pub fn decision_lines(app: &App, assignment: &Assignment, width: usize) -> Vec<L
 }
 
 pub fn suggestions_heading(width: usize) -> Line<'static> {
-    style::section(cut("Suggestions for the documentation", width))
+    style::section(cut(texts::details::SUGGESTIONS, width))
 }
 
 /// What the worker suggests for a document: its title and its details.
@@ -448,12 +452,13 @@ fn draw_output(
     about.extend(model.map_or(Vec::new(), |model| wrap_lines(&model, width, secondary)));
     if entries.is_empty() && result.is_empty() && assignment.messages.is_empty() {
         let mut hint = String::from(match assignment.state {
-            AssignmentState::Queued => "There is no output yet, because no worker has started.",
-            state if state.is_finished() => "There is no output.",
-            _ => "There is no output yet. It appears here as soon as the agent does something.",
+            AssignmentState::Queued => texts::output::EMPTY_QUEUED,
+            state if state.is_finished() => texts::output::EMPTY_FINISHED,
+            _ => texts::output::EMPTY,
         });
         if app.views().contains(&View::Instructions) {
-            hint += " Press v until you see the instructions.";
+            hint.push(' ');
+            hint += texts::output::SEE_INSTRUCTIONS;
         }
         let mut hint = sentence::lines(app, &wrap(&hint, width), secondary);
         hint.extend(about);

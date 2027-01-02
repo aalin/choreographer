@@ -10,6 +10,7 @@ use crate::mouse::Target;
 use crate::theme;
 use choreographer_core::project::ProjectState;
 use choreographer_core::to_architect::NO_QUESTION;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -39,30 +40,28 @@ fn meanings(app: &App, state: ProjectState) -> Vec<String> {
     let is_planning = (app.project.as_ref()).is_some_and(|project| project.planning);
     if state == ProjectState::Stopped {
         let long = match running > 0 || is_planning {
-            true => "Everything is being stopped, and the work is kept.",
-            false => "Everything was stopped, and the work is kept.",
+            true => texts::paused::STOPPING,
+            false => texts::paused::STOPPED,
         };
-        return vec![long.into(), "The work is kept.".into()];
+        return vec![long.into(), texts::paused::STOPPED_SHORT.into()];
     }
     let is_asked = app
         .project
         .as_ref()
         .is_some_and(|project| project.architect_since.is_some());
     let long = match is_planning {
-        true => "Nothing new starts, and the planner answers no new messages.",
+        true => texts::paused::PLANNER_FINISHES,
         // It can still finish an answer.
-        false if app.has_architect() && !is_asked => {
-            "Nothing new starts, and the planner and the architect do not answer."
-        }
-        false => "Nothing new starts, and the planner does not answer.",
+        false if app.has_architect() && !is_asked => texts::paused::PLANNER_AND_ARCHITECT_WAIT,
+        false => texts::paused::PLANNER_WAITS,
     };
     let finish = match running {
         0 => {
             let mut texts = vec![long.into()];
             if !is_planning {
-                texts.push("Nothing starts, the planner does not answer.".into());
+                texts.push(texts::paused::PLANNER_WAITS_SHORT.into());
             }
-            texts.push("Nothing new starts.".into());
+            texts.push(texts::paused::NOTHING_STARTS.into());
             return texts;
         }
         1 => "1 run still finishes".to_owned(),
@@ -70,7 +69,7 @@ fn meanings(app: &App, state: ProjectState) -> Vec<String> {
     };
     vec![
         format!("{finish}. {long}"),
-        format!("{finish}. Nothing new starts."),
+        format!("{finish}. {}", texts::paused::NOTHING_STARTS),
         format!("{finish}."),
     ]
 }
@@ -83,7 +82,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
     frame
         .buffer_mut()
         .set_style(area, Style::new().bg(theme::WARNING_ROW));
-    let button = style::action("p", "resume");
+    let button = style::action("p", texts::paused::RESUME_BUTTON);
     let button_width = style::width(&button);
     // A free column separates the parts.
     let room = usize::from(area.width.saturating_sub(button_width + 1));
@@ -97,7 +96,9 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let place = Rect::new(area.x + start, area.y, button_width, 1).intersection(area);
     // The line appears by itself, maybe where the user was about to click.
     let key = Target::Key(KeyCode::Char('p').into());
-    app.hits.borrow_mut().add_decision(place, key, "resume");
+    app.hits
+        .borrow_mut()
+        .add_decision(place, key, texts::paused::RESUME_BUTTON);
     let room = usize::from(area.width.saturating_sub(start + button_width + 1));
     let mut texts = meanings(app, state).into_iter();
     let text = texts.find(|text| text.len() <= room).unwrap_or_default();
@@ -138,7 +139,7 @@ fn later(app: &App) -> Option<[String; 3]> {
     Some([
         long,
         format!("The {who} answers when the project goes on."),
-        "Answered later.".into(),
+        texts::paused::ANSWERED_LATER.into(),
     ])
 }
 

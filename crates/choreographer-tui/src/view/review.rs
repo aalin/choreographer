@@ -14,6 +14,7 @@ use crate::review::{Kind, Reviewing};
 use crate::selection::{Region, decoration, left_out};
 use crate::theme;
 use choreographer_core::assignment::Weight;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -47,7 +48,7 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     draw_changes(frame, app, reviewing, &drafts(app, reviewing), inner);
     // Always a line, so that the text does not jump at the first file. It depends on what is
     // visible of the changes.
-    draw_place(frame, app, reviewing, "Summary and checks", top);
+    draw_place(frame, app, reviewing, texts::review::TOP, top);
 }
 
 /// The unsent comments by row.
@@ -120,7 +121,7 @@ pub fn draw_place(
     before_files: &str,
     area: Rect,
 ) {
-    let files = Line::from(style::action("f", "files"));
+    let files = Line::from(style::action("f", texts::review::FILES_BUTTON));
     let has_files = reviewing.rows.iter().any(|row| row.kind == Kind::File);
     let size = match area.width >= MIN_WITH_BUTTON && has_files {
         true => files.width() as u16,

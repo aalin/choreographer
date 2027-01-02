@@ -47,8 +47,12 @@ pub fn draw_tabs(frame: &mut Frame<'_>, app: &App, list: &PermissionList, window
         count => format!(" {count} new"),
     };
     let tabs = [
-        (Tab::Decisions, "Decisions", app.new_decisions()),
-        (Tab::Permissions, "Permissions", app.new_permissions()),
+        (Tab::Decisions, texts::decisions::TAB, app.new_decisions()),
+        (
+            Tab::Permissions,
+            texts::permissions::TAB,
+            app.new_permissions(),
+        ),
     ];
     let tabs = tabs.map(|(tab, name, new)| {
         let is_open = tab == list.tab;
@@ -57,7 +61,7 @@ pub fn draw_tabs(frame: &mut Frame<'_>, app: &App, list: &PermissionList, window
     });
     let needed: u16 = tabs.iter().map(|(tab, _)| style::width(tab) + 1).sum();
     // The name of the window gives way to them.
-    let name = style::focused_title("Connected agents");
+    let name = style::focused_title(texts::decisions::WINDOW);
     let mut x = title.x;
     if name.width() as u16 + 1 + needed <= title.width {
         x += name.width() as u16 + 1;
@@ -103,24 +107,28 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
     let x = screen.x + (screen.width.saturating_sub(width)) / 2;
     let y = screen.y + (screen.height.saturating_sub(height)) / 2;
     let area = Rect::new(x, y, width, height).intersection(screen);
-    let inner = find::draw_box(frame, app, "Connected agents", area, Area::Permissions);
+    let inner = find::draw_box(
+        frame,
+        app,
+        texts::decisions::WINDOW,
+        area,
+        Area::Permissions,
+    );
     let lacks_button = draw_tabs(frame, app, list, area);
     let decisions = &list.decisions;
     decisions.is_narrow.set(is_narrow);
-    let mut hints = vec![("esc", "close"), ("\u{2191}\u{2193}", "move")];
+    let mut hints = vec![
+        ("esc", texts::windows::CLOSE_HINT),
+        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+    ];
     if decisions.entries.is_empty() {
         let (text, color) = match &decisions.problem {
             Some(problem) => (
                 format!("The decisions are not known: {problem}"),
                 theme::FAILED,
             ),
-            None if !decisions.is_known => ("Reading the decisions...".into(), theme::SECONDARY),
-            None => (
-                "Connected agents have decided nothing yet. If you allow them to answer questions, \
-                 to approve approaches or to review finished work, you see here what they decided and why."
-                    .into(),
-                theme::SECONDARY,
-            ),
+            None if !decisions.is_known => (texts::decisions::READING.into(), theme::SECONDARY),
+            None => (texts::decisions::EMPTY.into(), theme::SECONDARY),
         };
         let lines = wrap_lines(&text, inner.width.into(), Style::new().fg(color));
         draw_rows(frame, lines, inner);
@@ -135,20 +143,20 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
         hints.push(super::MORE);
     } else if decisions.covers_list() {
         draw_entry(frame, app, decisions, inner);
-        hints[0].1 = "back to the list";
+        hints[0].1 = texts::decisions::BACK_TO_LIST_HINT;
         hints.insert(1, super::MORE);
     } else {
         draw_entries(frame, app, decisions, is_low, inner);
-        hints.insert(0, ("enter", "show"));
+        hints.insert(0, ("enter", texts::windows::SHOW_HINT));
         if decisions.chosen().is_some_and(|entry| !entry.is_read) {
-            hints.insert(1, ("r", "mark as read"));
+            hints.insert(1, ("r", texts::decisions::MARK_AS_READ_HINT));
         }
     }
     if lacks_button {
         // A narrow window has no room for the last ones.
         hints.insert(1, ("a", texts::decisions::MARK_ALL_AS_READ_HINT));
     }
-    hints.push(("tab", "permissions"));
+    hints.push(("tab", texts::permissions::TAB_HINT));
     draw_keys(frame, app, area, area.width, &hints);
 }
 
@@ -198,7 +206,7 @@ fn draw_entries(frame: &mut Frame<'_>, app: &App, decisions: &Decisions, is_low:
             format!("Older ones are not known: {problem}"),
             theme::FAILED,
         ),
-        None if decisions.is_loading() => ("Loading older ones...".into(), theme::QUIET),
+        None if decisions.is_loading() => (texts::decisions::LOADING_OLDER.into(), theme::QUIET),
         None => return,
     };
     let text = cut(&text, bottom.width.into());
@@ -213,7 +221,7 @@ fn row(app: &App, entry: &Settled, is_chosen: bool, width: usize) -> [Line<'stat
     let room = width.saturating_sub(5 + Span::raw(&time).width());
     let name = match &entry.by {
         SettledBy::Connected { name } if !name.is_empty() => name,
-        _ => "Connected agent",
+        _ => texts::decisions::UNNAMED_AGENT,
     };
     let name = cut(name, room);
     let free = " ".repeat(room.saturating_sub(Span::raw(&name).width()) + 1);
@@ -269,7 +277,7 @@ fn subject(entry: &Settled) -> String {
         Subject::WorkerQuestion { work, .. }
         | Subject::Approach { work, .. }
         | Subject::FinishedWork { work, .. } => of_work(work),
-        Subject::PlannerQuestion { .. } => "Question of the planner".into(),
+        Subject::PlannerQuestion { .. } => texts::decisions::OF_PLANNER.into(),
         Subject::IdeaQuestion { title, .. } => format!("Idea  {title}"),
     }
 }
@@ -296,8 +304,8 @@ fn decided(is_approved: bool, version: u32) -> String {
 
 fn decided_work(is_approved: bool) -> &'static str {
     match is_approved {
-        true => "Approved the finished work",
-        false => "Asked for changes of the finished work",
+        true => texts::decisions::APPROVED_WORK,
+        false => texts::decisions::ASKED_FOR_CHANGES,
     }
 }
 
@@ -352,13 +360,13 @@ fn draw_entry(frame: &mut Frame<'_>, app: &App, decisions: &Decisions, area: Rec
     let place = match &entry.subject {
         Subject::WorkerQuestion { .. }
         | Subject::Approach { .. }
-        | Subject::FinishedWork { .. } => "Go to task",
-        Subject::IdeaQuestion { .. } => "Go to idea",
-        Subject::PlannerQuestion { .. } => "Go to question",
+        | Subject::FinishedWork { .. } => texts::decisions::GO_TO_TASK,
+        Subject::IdeaQuestion { .. } => texts::decisions::GO_TO_IDEA,
+        Subject::PlannerQuestion { .. } => texts::decisions::GO_TO_QUESTION,
     };
     let mut buttons = vec![(KeyCode::Enter, style::action("enter", place))];
     if !entry.is_read {
-        let mark = style::action("r", "Mark as read");
+        let mark = style::action("r", texts::decisions::MARK_AS_READ);
         buttons.push((KeyCode::Char('r'), mark));
     }
     let mut x = bottom.x;
@@ -390,8 +398,8 @@ fn entry_lines(app: &App, entry: &Settled, width: usize) -> Vec<Line<'static>> {
         ..
     } = &entry.subject
     {
-        add("Decision", &decided(*is_approved, *version));
-        add("Comment", comment);
+        add(texts::decisions::DECISION, &decided(*is_approved, *version));
+        add(texts::decisions::COMMENT, comment);
     }
     if let Subject::FinishedWork {
         is_approved,
@@ -399,16 +407,16 @@ fn entry_lines(app: &App, entry: &Settled, width: usize) -> Vec<Line<'static>> {
         ..
     } = &entry.subject
     {
-        add("Decision", decided_work(*is_approved));
-        add("Changes", changes);
+        add(texts::decisions::DECISION, decided_work(*is_approved));
+        add(texts::decisions::CHANGES, changes);
     }
     let [question, answer] = match entry.parts.len() {
-        0 | 1 => ["Question", "Answer"],
-        _ => ["Questions", "Answers"],
+        0 | 1 => [texts::decisions::QUESTION, texts::decisions::ANSWER],
+        _ => [texts::decisions::QUESTIONS, texts::decisions::ANSWERS],
     };
     add(question, &entry.question());
     add(answer, &entry.answer());
-    add("Reason", &entry.reason);
+    add(texts::decisions::REASON, &entry.reason);
     lines
 }
 
@@ -433,14 +441,17 @@ pub fn decided_lines(app: &App, work: &Assignment, width: usize) -> Vec<Line<'st
     };
     for answered in &work.answered {
         let texts = [
-            ("Question", &*answered.question),
-            ("Answer", &answered.answer),
-            ("Reason", &answered.reason),
+            (texts::decisions::QUESTION, &*answered.question),
+            (texts::decisions::ANSWER, &answered.answer),
+            (texts::decisions::REASON, &answered.reason),
         ];
         add(who::answered(Some(&answered.by)), answered.at, &texts);
     }
     for one in &work.work_decisions {
-        let texts = [("Changes", &*one.changes), ("Reason", &one.reason)];
+        let texts = [
+            (texts::decisions::CHANGES, &*one.changes),
+            (texts::decisions::REASON, &one.reason),
+        ];
         add(who::reviewed(&one.by, one.is_approved), one.at, &texts);
     }
     lines

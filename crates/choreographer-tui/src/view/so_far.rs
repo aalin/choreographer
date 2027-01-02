@@ -8,6 +8,7 @@ use crate::so_far::Shown;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::diff;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Stylize;
@@ -19,20 +20,18 @@ pub fn draw_so_far(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Re
     let width = area.width as usize;
     let shown = app.so_far.shown();
     let now = match work.state {
-        _ if work.pause.is_some() => "The work is paused. It goes on only after you press H.",
-        AssignmentState::Running if work.is_before_approval() => {
-            "The worker prepares its approach and changes nothing yet."
-        }
-        AssignmentState::Running => "The worker is still working on it.",
+        _ if work.pause.is_some() => texts::so_far::PAUSED,
+        AssignmentState::Running if work.is_before_approval() => texts::so_far::PREPARES_APPROACH,
+        AssignmentState::Running => texts::so_far::WORKS,
         AssignmentState::NeedsInput if work.waiting_approach().is_some() => {
-            "The worker waits for your decision about its approach."
+            texts::so_far::APPROACH_WAITS
         }
-        AssignmentState::NeedsInput => "The worker waits for an answer.",
-        AssignmentState::Reviewing => "The worker is done, and an agent reviews it.",
-        AssignmentState::Failed => "The work has failed and does not go on by itself.",
-        _ => "The worker goes on when it is its turn.",
+        AssignmentState::NeedsInput => texts::so_far::QUESTION_WAITS,
+        AssignmentState::Reviewing => texts::so_far::IN_REVIEW,
+        AssignmentState::Failed => texts::so_far::FAILED,
+        _ => texts::so_far::WAITS_FOR_TURN,
     };
-    let count = shown.map_or("Reading the changes...".into(), count);
+    let count = shown.map_or(texts::so_far::READING.into(), count);
     // Always two lines, so that an update does not move the text below.
     let more = shown.map_or(0, |shown| shown.more_files);
     let mut below = match &app.so_far.problem {
@@ -47,7 +46,7 @@ pub fn draw_so_far(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Re
     };
     if shown.is_some_and(|shown| !shown.reviewing.new.is_empty()) {
         below.extend(["  ".into(), NEW.fg(theme::WORKING)]);
-        below.push(" new since you last looked".fg(theme::SECONDARY));
+        below.push(format!(" {}", texts::so_far::NEW).fg(theme::SECONDARY));
     }
     let top: Vec<Line<'_>> = vec![cut(&count, width).into(), below.into()];
     let Some(shown) = shown.filter(|shown| !shown.reviewing.rows.is_empty()) else {
@@ -72,7 +71,7 @@ fn count(shown: &Shown) -> String {
     let rows = shown.reviewing.rows.iter();
     let named = rows.filter(|row| row.kind == Kind::File).count();
     let files = match named + shown.more_files {
-        0 => return "No changes yet.".into(),
+        0 => return texts::so_far::EMPTY.into(),
         1 => "1 file".into(),
         files => format!("{files} files"),
     };

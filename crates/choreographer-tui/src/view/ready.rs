@@ -7,6 +7,7 @@ use crate::app::scrollbars::Scrolled;
 use crate::mouse::{Area, Target};
 use crate::theme;
 use choreographer_core::project::ReadyForMain;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -41,7 +42,7 @@ pub fn buttons(ready: &ReadyForMain) -> [Vec<Span<'static>>; 3] {
             0,
         ),
         style::answer("P", &format!("Promote {what}"), likely, 0),
-        style::answer("P", "Promote", likely, 0),
+        style::answer("P", texts::ready::PROMOTE_BUTTON, likely, 0),
     ]
 }
 
@@ -64,15 +65,12 @@ pub fn draw_ready(frame: &mut Frame<'_>, app: &App) {
                 ),
             }
         }
-        None => "The main branch has all merged work.".into(),
+        None => texts::ready::NOTHING_LEFT.into(),
     };
     let about = wrap(&about, width);
     let note = match &list.result {
-        _ if !app.can_decide() => Some((
-            "There is no connection to the daemon, so you cannot promote now.",
-            theme::WARNING,
-        )),
-        _ if list.is_promoting => Some(("Promoting...", theme::NEEDS_YOU)),
+        _ if !app.can_decide() => Some((texts::ready::NO_DAEMON, theme::WARNING)),
+        _ if list.is_promoting => Some((texts::ready::PROMOTING, theme::NEEDS_YOU)),
         Some((true, text)) => Some((text.as_str(), theme::DONE)),
         Some((false, text)) => Some((text.as_str(), theme::FAILED)),
         None => None,
@@ -89,7 +87,7 @@ pub fn draw_ready(frame: &mut Frame<'_>, app: &App) {
         usize::from(has_button) * 2,
     ];
     let height = 2 + parts.iter().sum::<usize>() as u16;
-    let (area, inner) = find::draw_panel(frame, app, "Ready for main", height, Area::Ready);
+    let (area, inner) = find::draw_panel(frame, app, texts::ready::TITLE, height, Area::Ready);
     let [top, rows, notes, button] = Layout::vertical([
         Constraint::Length(parts[0] as u16),
         Constraint::Fill(1),
@@ -141,11 +139,14 @@ pub fn draw_ready(frame: &mut Frame<'_>, app: &App) {
         hits.add_decision(place, Target::Key(key), &ready.commit);
         frame.render_widget(Line::from(text), place);
     }
-    let mut hints = vec![("esc", "close")];
+    let mut hints = vec![("esc", texts::windows::CLOSE_HINT)];
     if !work.is_empty() {
         hints.splice(
             0..0,
-            [("enter", "open the task"), ("\u{2191}\u{2193}", "move")],
+            [
+                ("enter", texts::ready::OPEN_HINT),
+                ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+            ],
         );
     }
     draw_keys(frame, app, area, area.width, &hints);

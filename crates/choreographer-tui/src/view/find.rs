@@ -8,6 +8,7 @@ use crate::app::scrollbars::Scrolled;
 use crate::mouse::{Area, Target};
 use crate::theme;
 use choreographer_core::search::{Hit, Kind};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
@@ -30,7 +31,7 @@ pub fn draw_find(frame: &mut Frame<'_>, app: &App) {
     };
     let screen = frame.area();
     let height = (screen.height * 2 / 3).max(HEIGHT);
-    let (area, inner) = draw_panel(frame, app, "Find", height, Area::Find);
+    let (area, inner) = draw_panel(frame, app, texts::find::TITLE, height, Area::Find);
     if !find.is_empty() {
         let title = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
         let title = title.intersection(area);
@@ -63,9 +64,9 @@ pub fn draw_find(frame: &mut Frame<'_>, app: &App) {
     frame.render_widget(Line::from(words.fg(theme::SECONDARY)), note);
     draw_rows(frame, app, find, list);
     let hints = [
-        ("enter", "go to it"),
-        ("\u{2191}\u{2193}", "move"),
-        ("esc", "close"),
+        ("enter", texts::windows::GO_TO_IT_HINT),
+        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+        ("esc", texts::windows::CLOSE_HINT),
     ];
     draw_keys(frame, app, area, area.width, &hints);
 }
@@ -118,10 +119,8 @@ pub fn draw_box(frame: &mut Frame<'_>, app: &App, title: &str, area: Rect, kind:
 fn explanation(find: &Find) -> String {
     match find.state {
         Some(state) => format!("{state}: tasks in this state, then titles with this word"),
-        None if find.is_empty() => {
-            "Last seen, then running and next. Type a number or words".into()
-        }
-        None => "States work too: running, next, on hold, paused, review, failed, merged".into(),
+        None if find.is_empty() => texts::find::ABOUT_EMPTY.into(),
+        None => texts::find::ABOUT_STATES.into(),
     }
 }
 
@@ -170,9 +169,9 @@ fn draw_rows(frame: &mut Frame<'_>, app: &App, find: &Find, area: Rect) {
     let items = items(find);
     if items.is_empty() {
         let text = match find.is_empty() {
-            true => "Nothing runs or comes next. Type to find other tasks and texts",
-            false if find.is_waiting() => "No task matches. Looking in all other texts...",
-            false => "No task matches. No other text does, either. Try fewer letters",
+            true => texts::find::EMPTY,
+            false if find.is_waiting() => texts::find::SEARCHING,
+            false => texts::find::NOTHING_FOUND,
         };
         let text = cut(text, area.width.into());
         frame.render_widget(Line::from(text), area);

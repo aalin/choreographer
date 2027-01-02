@@ -9,6 +9,7 @@ use crate::app::settled::Tab;
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
 use choreographer_core::permission::{Permission, PermissionState};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -23,13 +24,11 @@ const STATE: usize = 19;
 /// The lines below the list, so that the window keeps its size while the user moves.
 const BELOW: usize = 5;
 
-const ABOUT: &str = "What your own Claude Code or Codex sessions may do in this project. A \
-    permission counts for every connected agent, because their names cannot be verified.";
-const MISTAKE: &str = "choreographer.toml has a mistake, so none of them counts now. What you have \
-    confirmed counts again as soon as the file is correct.";
+const ABOUT: &str = texts::permissions::ABOUT;
+const MISTAKE: &str = texts::permissions::MISTAKE;
 
 fn button() -> Vec<Span<'static>> {
-    style::action("E", "look")
+    style::action("E", texts::permissions::LOOK_BUTTON)
 }
 
 /// The longest text that fits next to the button, if the hint has a place on this screen.
@@ -43,7 +42,7 @@ fn hint(app: &App, screen: Rect) -> Option<String> {
         count => format!(" Connected agents ask for {count} permissions. "),
     };
     let room = usize::from(screen.width.saturating_sub(style::width(&button())));
-    let mut texts = [long, " Agents ask for permissions. ".into()].into_iter();
+    let mut texts = [long, format!(" {} ", texts::permissions::ASKED_SHORT)].into_iter();
     texts.find(|text| text.len() <= room)
 }
 
@@ -82,8 +81,10 @@ fn name(state: PermissionState) -> (&'static str, Color) {
 /// What a click on the row, or enter, does.
 fn change(state: PermissionState) -> Option<&'static str> {
     match state {
-        PermissionState::Requested => Some("Confirm"),
-        PermissionState::Confirmed | PermissionState::Suspended => Some("Revoke"),
+        PermissionState::Requested => Some(texts::permissions::CONFIRM_BUTTON),
+        PermissionState::Confirmed | PermissionState::Suspended => {
+            Some(texts::permissions::REVOKE_BUTTON)
+        }
         PermissionState::NotRequested | PermissionState::Unknown => None,
     }
 }
@@ -91,38 +92,16 @@ fn change(state: PermissionState) -> Option<&'static str> {
 /// What exactly it allows.
 fn explanation(permission: Permission) -> &'static str {
     match permission {
-        Permission::AnswerWorkerQuestions => {
-            "Answer what a worker asks, once the question was passed on to you. The questions of \
-             an approach are not included."
-        }
-        Permission::AnswerPlannerQuestions => "Answer what the planner asks you.",
-        Permission::AnswerIdeaQuestions => "Answer what comes up while you discuss an idea.",
-        Permission::ApproveApproaches => {
-            "Approve an approach or ask for changes, and answer its questions."
-        }
-        Permission::MessageWorkers => {
-            "Write to a worker. Its messages are advice and decide nothing."
-        }
-        Permission::MessageIdeas => {
-            "Write to the agent of an idea, also about its draft. This is advice and decides \
-             nothing."
-        }
-        Permission::RetryAndCancelWork => {
-            "Let failed work go on, which costs tokens, and give up work, which also removes the \
-             specification of its task."
-        }
-        Permission::RecommendWorkDecisions => {
-            "Tell you whether it would approve finished work or ask for changes. You decide."
-        }
-        Permission::RequestWorkChanges => {
-            "Ask the worker for changes of finished work, which costs tokens. After a few times in a \
-             row, only you can send it back."
-        }
-        Permission::ApproveWork => {
-            "Approve work in your place, which is then merged. All checks must have passed, and \
-             work that [review] reserves for you stays with you. If you loosen those rules or \
-             change checks, you confirm this again."
-        }
+        Permission::AnswerWorkerQuestions => texts::permissions::ANSWER_WORKER_QUESTIONS,
+        Permission::AnswerPlannerQuestions => texts::permissions::ANSWER_PLANNER_QUESTIONS,
+        Permission::AnswerIdeaQuestions => texts::permissions::ANSWER_IDEA_QUESTIONS,
+        Permission::ApproveApproaches => texts::permissions::APPROVE_APPROACHES,
+        Permission::MessageWorkers => texts::permissions::MESSAGE_WORKERS,
+        Permission::MessageIdeas => texts::permissions::MESSAGE_IDEAS,
+        Permission::RetryAndCancelWork => texts::permissions::RETRY_AND_CANCEL_WORK,
+        Permission::RecommendWorkDecisions => texts::permissions::RECOMMEND_WORK_DECISIONS,
+        Permission::RequestWorkChanges => texts::permissions::REQUEST_WORK_CHANGES,
+        Permission::ApproveWork => texts::permissions::APPROVE_WORK,
     }
 }
 
@@ -142,15 +121,15 @@ fn below(app: &App, list: &PermissionList, room: usize) -> Vec<Line<'static>> {
     let explained = explanation(permission);
     let (text, line) = match state_of(app, permission) {
         PermissionState::NotRequested => (
-            format!("{explained} To request it, put this under [mcp] in choreographer.toml:"),
+            format!("{explained} {}", texts::permissions::HOW_TO_REQUEST),
             Some(format!("{} = true", permission.key())),
         ),
         PermissionState::Requested => (
-            format!("{explained} It counts only after you confirm it."),
+            format!("{explained} {}", texts::permissions::IS_REQUESTED),
             None,
         ),
         PermissionState::Confirmed => (
-            format!("{explained} It counts until you revoke it, or the file no longer asks."),
+            format!("{explained} {}", texts::permissions::IS_CONFIRMED),
             None,
         ),
         PermissionState::Suspended | PermissionState::Unknown => (explained.into(), None),
@@ -193,7 +172,13 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App) {
     let x = screen.x + (screen.width.saturating_sub(width)) / 2;
     let y = screen.y + (screen.height.saturating_sub(height)) / 3;
     let area = Rect::new(x, y, width, height).intersection(screen);
-    let inner = find::draw_box(frame, app, "Connected agents", area, Area::Permissions);
+    let inner = find::draw_box(
+        frame,
+        app,
+        texts::decisions::WINDOW,
+        area,
+        Area::Permissions,
+    );
     settled::draw_tabs(frame, app, list, area);
     let inner = Rect {
         x: inner.x + 1,
@@ -222,14 +207,16 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App) {
         }
     }
     let mut hints = vec![
-        ("esc", "back"),
-        ("\u{2191}\u{2193}", "move"),
-        ("tab", "decisions"),
+        ("esc", texts::windows::BACK_HINT),
+        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+        ("tab", texts::decisions::TAB_HINT),
     ];
     match change(state_of(app, list.current())) {
         _ if list.asks.is_some() => hints.clear(),
-        Some("Confirm") => hints.insert(0, ("enter", "confirm")),
-        Some(_) => hints.insert(0, ("enter", "revoke")),
+        Some(texts::permissions::CONFIRM_BUTTON) => {
+            hints.insert(0, ("enter", texts::permissions::CONFIRM_HINT))
+        }
+        Some(_) => hints.insert(0, ("enter", texts::permissions::REVOKE_HINT)),
         None => {}
     }
     draw_keys(frame, app, area, area.width, &hints);
@@ -280,8 +267,14 @@ fn draw_row(
 
 fn draw_answers(frame: &mut Frame<'_>, app: &App, place: Rect) {
     let answers = [
-        ('y', style::answer("y", "Yes, confirm", Look::Likely, 0)),
-        ('n', style::answer("n", "No", Look::Plain, 0)),
+        (
+            'y',
+            style::answer("y", texts::permissions::YES_BUTTON, Look::Likely, 0),
+        ),
+        (
+            'n',
+            style::answer("n", texts::permissions::NO_BUTTON, Look::Plain, 0),
+        ),
     ];
     let mut x = place.x;
     for (key, answer) in answers {

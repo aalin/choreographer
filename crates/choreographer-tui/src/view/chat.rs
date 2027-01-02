@@ -27,6 +27,7 @@ use choreographer_core::question::{QuestionId, title};
 use choreographer_core::report::{self, Outcome, outcome};
 use choreographer_core::text::is_unsafe;
 use choreographer_core::{search, topic};
+use choreographer_texts::tui as texts;
 use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
@@ -150,8 +151,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         draw_message(frame, app, bottom);
     }
     if app.chat.messages.is_empty() && app.chat.sent.is_empty() {
-        let hint = "There is no conversation yet. Press m and tell the planner what you want to \
-                    build.";
+        let hint = texts::conversation::EMPTY;
         draw_hint(frame, app, hint, area);
         return None;
     }
@@ -287,10 +287,10 @@ pub(super) fn time(app: &App, at: i64) -> String {
 /// Such as "Today" or "Mon 28 December".
 pub(super) fn day_name(day: Date, today: Date) -> String {
     if day == today {
-        return "Today".into();
+        return texts::conversation::TODAY.into();
     }
     if day.tomorrow().is_ok_and(|next| next == today) {
-        return "Yesterday".into();
+        return texts::conversation::YESTERDAY.into();
     }
     let format = match day.year() == today.year() {
         true => "%a %-d %B",
@@ -538,10 +538,22 @@ impl Bubble {
 /// The name and the colors of a speaker.
 pub(super) fn look(speaker: Speaker) -> (&'static str, Color, Color) {
     match speaker {
-        Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
-        Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
-        Speaker::Mcp => ("Connected agent", theme::AGENT, theme::AGENT_MESSAGE),
-        Speaker::Architect => ("Architect", theme::ARCHITECT, theme::ARCHITECT_MESSAGE),
+        Speaker::User => (texts::conversation::YOU, theme::USER, theme::USER_MESSAGE),
+        Speaker::Planner => (
+            texts::conversation::PLANNER,
+            theme::PLANNER,
+            theme::PLANNER_MESSAGE,
+        ),
+        Speaker::Mcp => (
+            texts::conversation::CONNECTED_AGENT,
+            theme::AGENT,
+            theme::AGENT_MESSAGE,
+        ),
+        Speaker::Architect => (
+            texts::conversation::ARCHITECT,
+            theme::ARCHITECT,
+            theme::ARCHITECT_MESSAGE,
+        ),
         Speaker::Event => ("", theme::QUIET, theme::SECTION),
     }
 }
@@ -586,13 +598,13 @@ fn title_of_agent(message: &ChatMessage) -> Option<String> {
 }
 
 /// The title of a question of the user.
-const TO_ARCHITECT: &str = "You ask the architect";
+const TO_ARCHITECT: &str = texts::conversation::TO_ARCHITECT;
 
 fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
     let (name, color, _) = look(entry.speaker);
     let mut name = name.to_owned();
     if entry.speaker == Speaker::Planner && app.ideas.is_open() {
-        name = "Agent".into();
+        name = texts::conversation::AGENT_OF_IDEA.into();
     }
     if let Body::Message(index) = entry.body {
         let message = &app.talk().messages[index];
@@ -649,7 +661,7 @@ fn foot_lines(app: &App, entry: &Entry<'_>, bubble: &Bubble, width: usize) -> Ve
 }
 
 fn write_again() -> Vec<Span<'static>> {
-    style::action("m", "Write again")
+    style::action("m", texts::conversation::WRITE_AGAIN_BUTTON)
 }
 
 /// Whether the message says how far it has come. For the older ones it is clear.
@@ -783,7 +795,7 @@ fn draw_newest_button(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     let count = app.talk().new_messages().count();
     let text = match count {
-        0 => "\u{2193} To the end".into(),
+        0 => format!("\u{2193} {}", texts::conversation::TO_END_BUTTON),
         1 => "\u{2193} 1 new message".into(),
         _ => format!("\u{2193} {count} new messages"),
     };
@@ -849,7 +861,7 @@ fn add_architect(
         line.spans[0].content = "\u{25cb}".into();
     }
     line.spans.insert(0, " ".repeat(MARGIN).into());
-    let mut button = style::action("K", "Stop");
+    let mut button = style::action("K", texts::conversation::STOP_BUTTON);
     if app.form.is_some() {
         // The text box gets the keys.
         button[0].content = " ".into();
@@ -901,7 +913,7 @@ fn problem_lines(problem: &str, width: usize) -> Vec<Line<'static>> {
     let problem = problem.trim().trim_end_matches('.');
     let room = width.saturating_sub(MARGIN + 2).max(1);
     let failed = wrap(&format!("The agent failed: {problem}."), room);
-    let again = wrap("Write a message, and it tries once more.", room);
+    let again = wrap(texts::conversation::AFTER_FAILURE, room);
     let failed = failed.into_iter().map(|line| line.fg(theme::FAILED).bold());
     let again = again.into_iter().map(|line| line.fg(theme::TEXT));
     let lines = failed.chain(again).enumerate().map(|(index, text)| {
@@ -956,7 +968,7 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
         }
     }
     if is_open(app, message) {
-        let button = style::decision("Answer", theme::NEEDS_YOU, false);
+        let button = style::decision(texts::conversation::ANSWER_BUTTON, theme::NEEDS_YOU, false);
         lines.push(decoration(button).into());
     }
     Some(lines)

@@ -17,6 +17,7 @@ use choreographer_core::limits::{Level, Limits, Window};
 use choreographer_core::needs::{self, Note};
 use choreographer_core::project::ProjectState;
 use choreographer_core::times::Time;
+use choreographer_texts::tui as texts;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -113,9 +114,9 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
     let notes = needs::notes(app.project.as_ref()).into_iter();
     let notes = notes.map(|note| Item {
         text: match note {
-            Note::Commands => "! Allow commands, see below".into(),
-            Note::Mistake(_) => "! Mistake in the settings, see below".into(),
-            Note::Problem(_) => "! Problem, see below".into(),
+            Note::Commands => texts::status::ALLOW_COMMANDS.into(),
+            Note::Mistake(_) => texts::status::MISTAKE_IN_SETTINGS.into(),
+            Note::Problem(_) => texts::status::PROBLEM.into(),
         },
         model: None,
         color: theme::NEEDS_YOU,
@@ -138,8 +139,8 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
     });
     let mut items: Vec<_> = notes.chain(decisions).collect();
     let label = match items.len() {
-        0 => " NEEDS YOU ".into(),
-        count => format!(" NEEDS YOU {count} "),
+        0 => format!(" {} ", texts::status::NEEDS_YOU),
+        count => format!(" {} {count} ", texts::status::NEEDS_YOU),
     };
     // Buttons have a space on both sides, and the open one a mark.
     let widths = items
@@ -161,14 +162,14 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
         label,
         items,
         packed,
-        empty: vec![cut("Nothing right now.", room)],
+        empty: vec![cut(texts::status::NOTHING_NEEDED, room)],
         note: None,
     }
 }
 
 fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
-    const LABEL: &str = " NOW ";
-    let room = width.saturating_sub(LABEL.len());
+    let label = format!(" {} ", texts::status::NOW);
+    let room = width.saturating_sub(label.len());
     let is_connected = app.connection == Connection::Connected;
     let mut items = Vec::new();
     if is_connected {
@@ -229,7 +230,7 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
     let reason = if is_connected {
         idle::nothing_runs(app)
     } else {
-        "Unknown without the daemon.".into()
+        texts::status::NO_DAEMON.into()
     };
     let mut empty = wrap(&reason, room);
     let height = lines + note;
@@ -239,7 +240,7 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
     }
     Labelled {
         height: height as u16,
-        label: LABEL.into(),
+        label,
         packed: pack(&vec![AGENT_WIDTH; items.len()], room, lines, &app.now_pages),
         empty: if items.is_empty() { empty } else { Vec::new() },
         // If nothing runs, the text above says why.
@@ -356,7 +357,7 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
         let item = &row.items[place.index];
         let button = match (kind, item.target) {
             (Row::Now, Some(Target::Key(_))) => {
-                let mut line = style::action("R", "try now");
+                let mut line = style::action("R", texts::status::TRY_NOW_BUTTON);
                 let room = place.width.saturating_sub(style::width(&line).into());
                 let text = cut(&format!("\u{25cb} {} ", item.text), room);
                 line.insert(0, text.fg(item.color));
@@ -442,12 +443,12 @@ fn draw_notices(frame: &mut Frame<'_>, app: &App, status: &Status, area: Rect) {
     );
     let (button, about) = match (app.notices.is_complete(&text), app.untrusted().is_empty()) {
         (true, true) if !is_long => return,
-        (true, false) if is_long => ("allow these commands", part),
-        (true, false) => ("allow these commands", String::new()),
-        (_, true) => ("read on", part),
+        (true, false) if is_long => (texts::status::ALLOW_BUTTON, part),
+        (true, false) => (texts::status::ALLOW_BUTTON, String::new()),
+        (_, true) => (texts::status::READ_ON_BUTTON, part),
         (false, false) => (
-            "read on",
-            format!("You can allow the commands when you have read them all. {part}"),
+            texts::status::READ_ON_BUTTON,
+            format!("{} {part}", texts::status::READ_BEFORE_ALLOWING),
         ),
     };
     let place = Rect::new(place.x, area.y + height, width, area.height - height);
@@ -490,8 +491,12 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     match app.connection {
         Connection::Connected => {}
-        Connection::Reconnecting => state.push(" connecting to the daemon... ".fg(theme::WARNING)),
-        Connection::DaemonStopped => state.push(" the daemon was stopped ".fg(theme::FAILED)),
+        Connection::Reconnecting => {
+            state.push(format!(" {} ", texts::status::CONNECTING).fg(theme::WARNING))
+        }
+        Connection::DaemonStopped => {
+            state.push(format!(" {} ", texts::status::DAEMON_STOPPED).fg(theme::FAILED))
+        }
     }
     let columns = |spans: &[Span<'_>]| spans.iter().map(Span::width).sum::<usize>();
     let path = app.project.as_ref().map(|p| p.path.display().to_string());
@@ -530,7 +535,7 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     free = free.saturating_sub(ready_width + usize::from(ready_width > 0));
 
     // The long text of find takes the place of its key if the limits still have room.
-    let long = style::action("/", "find");
+    let long = style::action("/", texts::status::FIND_BUTTON);
     let room = free + key_width;
     let fits_long = can_find
         && columns(&long) <= room

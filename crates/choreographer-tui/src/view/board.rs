@@ -18,6 +18,7 @@ use crate::board::{Card, Cards, Column, GAP, Place, Shape};
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
 use choreographer_core::graph::listed;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
@@ -193,7 +194,7 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, a
         Shape::Empty => quiet(frame, column.nothing()),
         Shape::Closed => {
             app.hits.borrow_mut().add(area, Target::Column(column));
-            quiet(frame, "Click to open");
+            quiet(frame, texts::board::CLOSED_COLUMN);
         }
     }
     inner
@@ -451,7 +452,7 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
         elapsed::add(app, line, elapsed::of(app, card.subject), width);
     }
     if is_unsent(app, card.subject) {
-        let text = cut(&format!("{UNSENT} unsent text"), width);
+        let text = cut(&format!("{UNSENT} {}", texts::windows::UNSENT_TEXT), width);
         texts.push(text.fg(theme::NEEDS_YOU).into());
     }
     let lines = texts.into_iter().enumerate().map(|(index, text)| {
@@ -466,7 +467,11 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
 /// when less than five columns would be left for its title.
 fn about(app: &App, selection: Selection, width: usize) -> Option<Line<'static>> {
     let Selection::Task(id) = selection else {
-        return Some(cut("Not in the plan", width).fg(theme::SECONDARY).into());
+        return Some(
+            cut(texts::board::NOT_IN_PLAN, width)
+                .fg(theme::SECONDARY)
+                .into(),
+        );
     };
     let others = app.fellows(id);
     let group = (!others.is_empty()).then(|| format!("with {}", listed(&others)));
@@ -527,15 +532,18 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let cards = Cards::of(app.known());
     let mut hints = Vec::new();
     if cards.find(app.selection).is_some() {
-        hints.push(("enter", "open"));
+        hints.push(("enter", texts::windows::OPEN_HINT));
         hints.extend(hold_hint(app));
     }
-    hints.push(("b", "close board"));
+    hints.push(("b", texts::board::CLOSE_HINT));
     if !cards.is_empty() {
-        hints.push(("\u{2190}\u{2191}\u{2193}\u{2192}", "move"));
+        hints.push((
+            "\u{2190}\u{2191}\u{2193}\u{2192}",
+            texts::windows::MOVE_HINT,
+        ));
     }
     if app.can_move_card(&cards) {
-        hints.push(("shift+\u{2191}\u{2193}", "change order"));
+        hints.push(("shift+\u{2191}\u{2193}", texts::board::CHANGE_ORDER_HINT));
     }
     hints
 }

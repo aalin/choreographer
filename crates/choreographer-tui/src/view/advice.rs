@@ -10,6 +10,7 @@ use choreographer_core::assignment::Question;
 use choreographer_core::recommended::{Decision, Recommendation};
 use choreographer_core::settled::SettledBy;
 use choreographer_core::topic::Advice;
+use choreographer_texts::tui as texts;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 
@@ -58,7 +59,13 @@ pub fn lines(markdown: &Markdown, advice: &Advice, width: usize) -> Vec<Line<'st
 
 fn why(markdown: &Markdown, reason: Option<&str>, width: usize) -> Vec<Line<'static>> {
     reason.map_or(Vec::new(), |reason| {
-        labelled(markdown, "Why", theme::AGENT, Some(reason), width)
+        labelled(
+            markdown,
+            texts::recommendations::WHY,
+            theme::AGENT,
+            Some(reason),
+            width,
+        )
     })
 }
 
@@ -91,11 +98,7 @@ pub fn about_whole<'a>(
         return lines;
     }
     let style = Style::new().fg(theme::SECONDARY);
-    lines.extend(wrap_lines(
-        "Nothing is decided yet. You decide.",
-        width,
-        style,
-    ));
+    lines.extend(wrap_lines(texts::recommendations::YOU_DECIDE, width, style));
     with_bar(lines, theme::AGENT)
 }
 

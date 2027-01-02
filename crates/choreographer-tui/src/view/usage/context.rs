@@ -10,6 +10,7 @@ use crate::usage::context::Context;
 use crate::view::{cut, draw_rows, draw_scrollbar, model, style};
 use choreographer_core::spent::{Of, percents, short};
 use choreographer_core::usage::{ContextItem, ContextKind, SessionContext};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -31,8 +32,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, of: &Of, context: &Context, area: 
     let Some(session) = &context.session else {
         let text = match &context.problem {
             Some(problem) => format!("The context cannot be read: {problem}"),
-            None if context.is_empty => "No agent has worked on this yet.".into(),
-            None => "Reading what the agent did\u{2026}".into(),
+            None if context.is_empty => texts::context::EMPTY.into(),
+            None => texts::context::READING.into(),
         };
         rows.next(space);
         draw_text(frame, &text, rows.area);
@@ -40,13 +41,14 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, of: &Of, context: &Context, area: 
     };
     frame.render_widget(size(session), rows.next(1));
     draw_notes(frame, notes(session), &mut rows);
-    let mut explained = "~ estimated from the length of the text".to_owned();
+    let mut explained = texts::context::ESTIMATED.to_owned();
     if session
         .parts
         .iter()
         .any(|(kind, _)| *kind == ContextKind::NotVisible)
     {
-        explained += ". Not visible are thoughts, and later messages to the agent";
+        explained += ". ";
+        explained += texts::context::ABOUT_NOT_VISIBLE;
     }
     let line = rows.next(1);
     let explained = cut(&explained, line.width.into());
@@ -67,7 +69,10 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, of: &Of, context: &Context, area: 
 fn draw_session(frame: &mut Frame<'_>, app: &App, context: &Context, line: Rect) {
     let mut end = line.right();
     let (has_earlier, has_later) = context.others();
-    let buttons = [(has_later, ']', "Later"), (has_earlier, '[', "Earlier")];
+    let buttons = [
+        (has_later, ']', texts::context::LATER_BUTTON),
+        (has_earlier, '[', texts::context::EARLIER_BUTTON),
+    ];
     for (_, key, text) in buttons.into_iter().filter(|(exists, ..)| *exists) {
         let button = style::action(&key.to_string(), text);
         let start = end.saturating_sub(style::width(&button)).max(line.x);
@@ -100,10 +105,7 @@ fn size(session: &SessionContext) -> Line<'static> {
             short(size).bold(),
             format!(" tokens {when}, measured").fg(theme::SECONDARY),
         ],
-        None => vec![
-            "The agent did not report the size. These are only the parts that are visible."
-                .fg(theme::SECONDARY),
-        ],
+        None => vec![texts::context::SIZE_UNKNOWN.fg(theme::SECONDARY)],
     })
 }
 
@@ -111,26 +113,26 @@ fn notes(session: &SessionContext) -> Vec<String> {
     let mut notes = Vec::new();
     match session.compactions {
         0 => {}
-        1 => notes.push("Compacted once. This is what is there since then".into()),
+        1 => notes.push(texts::context::COMPACTED_ONCE.into()),
         times => notes.push(format!(
             "Compacted {times} times. This is what is there since the last time"
         )),
     }
     if session.is_incomplete {
-        notes.push("Some of the output is missing, so parts can be missing or too small".into());
+        notes.push(texts::context::INCOMPLETE.into());
     }
     notes
 }
 
 fn kind_name(kind: ContextKind) -> &'static str {
     match kind {
-        ContextKind::Instructions => "Instructions",
-        ContextKind::Summary => "Summary",
-        ContextKind::Files => "Files read",
-        ContextKind::Commands => "Output of commands",
-        ContextKind::Tools => "Other tools",
-        ContextKind::Own => "Agent's own text",
-        ContextKind::NotVisible => "Not visible",
+        ContextKind::Instructions => texts::context::INSTRUCTIONS,
+        ContextKind::Summary => texts::context::SUMMARY,
+        ContextKind::Files => texts::context::FILES,
+        ContextKind::Commands => texts::context::COMMANDS,
+        ContextKind::Tools => texts::context::TOOLS,
+        ContextKind::Own => texts::context::OWN_TEXT,
+        ContextKind::NotVisible => texts::context::NOT_VISIBLE,
     }
 }
 
@@ -194,7 +196,7 @@ fn lines(session: &SessionContext, width: usize, grown: f32) -> Vec<Line<'static
         return lines;
     }
     lines.push(Line::default());
-    lines.push(style::section("Largest items"));
+    lines.push(style::section(texts::context::LARGEST_ITEMS));
     let scale = session.items.iter().map(|item| item.tokens).max();
     let times = if width >= 60 { 17 } else { 0 };
     let bars = (width / 5).min(24);

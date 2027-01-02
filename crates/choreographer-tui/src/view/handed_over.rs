@@ -8,11 +8,12 @@ use crate::markdown::Markdown;
 use crate::theme;
 use choreographer_core::graph::HandedOverState;
 use choreographer_core::times;
+use choreographer_texts::tui as texts;
 use ratatui::style::Style;
 use ratatui::text::Line;
 
 /// What comes before its advice if it does not decide.
-pub const ADVICE: &str = "The architect leaves this to you";
+pub const ADVICE: &str = texts::question_pane::LEFT_TO_YOU;
 
 /// Says that the architect decides, and since when. Nothing if it does not.
 pub fn status(app: &App, state: Option<&HandedOverState>) -> Option<(String, Style)> {

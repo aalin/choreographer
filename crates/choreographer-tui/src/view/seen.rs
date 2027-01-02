@@ -11,6 +11,7 @@ use crate::review::Reviewing;
 use crate::selection::{decoration, left_out};
 use crate::theme;
 use choreographer_client::images::Problem;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -193,12 +194,12 @@ impl Section {
             true => 0,
             false => strip.shorten(),
         };
-        let mut title = style::section("Images");
+        let mut title = style::section(texts::output::IMAGES);
         title.spans.insert(0, left_out());
         let mut button = 0..0;
         if hidden > 0 || strip.rows.len() > 1 {
             let text = match shows_all {
-                true => "show fewer".into(),
+                true => texts::windows::SHOW_FEWER.into(),
                 false => format!("{hidden} more"),
             };
             title.push_span(decoration("  "));

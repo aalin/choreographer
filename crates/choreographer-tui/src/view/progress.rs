@@ -9,6 +9,7 @@ use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, short_step_of, step_of};
 use choreographer_core::progress::{Note, WorkProgress};
+use choreographer_texts::tui as texts;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -106,7 +107,7 @@ pub fn draw_progress(
     lines.push(Line::default());
     lines.extend(steps(app, work, width));
     lines.push(Line::default());
-    lines.push(style::section(cut("Notes, newest first", width)));
+    lines.push(style::section(cut(texts::progress::NOTES, width)));
     let time = TimeZone::system();
     let notes = work.progress.notes.iter().rev();
     lines.extend(notes.flat_map(|note| note_lines(app, note, &time, width, usize::MAX)));

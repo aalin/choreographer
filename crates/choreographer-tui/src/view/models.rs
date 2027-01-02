@@ -8,6 +8,7 @@ use crate::theme;
 use crate::view::style::{self, CURRENT};
 use choreographer_core::graph::{Progress, Task};
 use choreographer_core::model::Offered;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -64,15 +65,15 @@ fn what(offered: &Offered) -> String {
 /// Draws the list instead of the instructions.
 pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &ModelList, area: Rect) {
     let width = usize::from(area.width);
-    let default = ("default".to_owned(), "The setting for workers");
+    let default = (
+        texts::models::DEFAULT.to_owned(),
+        texts::models::ABOUT_DEFAULT,
+    );
     let offered = app.models.iter();
     let offered = offered.map(|m| (format!("{} ({})", m.name, what(m)), m.good_for.as_str()));
     // Each line with the row that it belongs to.
     let mut lines: Vec<(Line<'static>, Option<usize>)> = vec![
-        (
-            style::section(cut("Which model works on this task?", width)),
-            None,
-        ),
+        (style::section(cut(texts::models::TITLE, width)), None),
         (Line::default(), None),
     ];
     for (row, (title, explanation)) in [default].into_iter().chain(offered).enumerate() {

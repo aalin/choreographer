@@ -11,6 +11,7 @@ use crate::theme::{self, Color};
 use choreographer_core::graph::{Graph, Task, TaskId};
 use choreographer_core::layout::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use choreographer_core::queue::Queue;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -21,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// How to see the rest of the graph.
-const DRAG: &str = " drag to move ";
+const DRAG: &str = texts::graph::DRAG_HINT;
 
 /// The sides of a cell that a line touches.
 const UP: u8 = 1;
@@ -41,20 +42,24 @@ pub fn buttons(app: &App, width: u16) -> Vec<(Target, Vec<Span<'static>>)> {
     let finished = app
         .graph_finished()
         .map(|(is_shown, count)| match is_shown {
-            true => button('d', "Hide finished"),
+            true => button('d', texts::graph::HIDE_FINISHED_BUTTON),
             false => button('d', &format!("Show {count} finished")),
         });
     let picture = app.picture_switch().map(|is_picture| match is_picture {
-        true => button('s', "Show as text"),
-        false => button('s', "Show as picture"),
+        true => button('s', texts::graph::AS_TEXT_BUTTON),
+        false => button('s', texts::graph::AS_PICTURE_BUTTON),
     });
     let mut buttons: Vec<_> = finished.into_iter().chain(picture).collect();
     let fills = app.graph_fills().map(|is_full| match is_full {
-        true => vec![button('f', "Show panes")],
-        false => vec![button('f', "Fill window")],
+        true => vec![button('f', texts::graph::SHOW_PANES_BUTTON)],
+        false => vec![button('f', texts::graph::FILL_WINDOW_BUTTON)],
     });
     let zoom = app.shows_picture().then(|| {
-        let names = [('+', "Zoom in"), ('-', "Zoom out"), ('=', "Show all")];
+        let names = [
+            ('+', texts::graph::ZOOM_IN_BUTTON),
+            ('-', texts::graph::ZOOM_OUT_BUTTON),
+            ('=', texts::graph::SHOW_ALL_BUTTON),
+        ];
         // The keys alone still say what they do.
         let long = names.map(|(key, name)| button(key, name)).to_vec();
         [long, names.map(|(key, _)| button(key, "")).to_vec()]
@@ -78,7 +83,7 @@ pub fn buttons(app: &App, width: u16) -> Vec<(Target, Vec<Span<'static>>)> {
 /// Says why the graph is empty, and how to fill it.
 fn draw_all_finished(frame: &mut Frame<'_>, app: &App, count: usize, area: Rect) {
     let text = match count {
-        1 => "The only task is finished. Press d to show it.".into(),
+        1 => texts::graph::ONLY_TASK_FINISHED.into(),
         _ => format!("All {count} tasks are finished. Press d to show them."),
     };
     let style = Style::new().fg(theme::SECONDARY);

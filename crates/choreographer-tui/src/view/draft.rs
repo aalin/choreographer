@@ -12,6 +12,7 @@ use crate::mouse::Target;
 use crate::theme::{self, Color};
 use choreographer_core::draft::{milestone_title, number_of};
 use choreographer_core::graph::{Edit, Reference};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
@@ -41,7 +42,7 @@ pub fn add_draft(app: &App, idea: &Idea, width: u16, all: &mut Settled) {
         let text = format!("It does not fit the plan any more: {misfit}.");
         let failed = Style::new().fg(theme::FAILED);
         all.lines.extend(wrap_lines(&text, width, failed));
-        let text = "Ask the agent for a new draft.";
+        let text = texts::ideas::ASK_FOR_NEW_DRAFT;
         let hint = Style::new().fg(theme::NEEDS_YOU);
         all.lines.extend(wrap_lines(text, width, hint));
         all.lines.push(Line::default());
@@ -185,7 +186,7 @@ pub fn draw_button(frame: &mut Frame<'_>, app: &App, idea: &Idea, area: Rect) ->
         Constraint::Length(1),
     ])
     .areas(area);
-    let button = style::answer("A", "Put into the plan", style::Look::Likely, 0);
+    let button = style::answer("A", texts::ideas::ACCEPT_BUTTON, style::Look::Likely, 0);
     let place = Rect::new(line.x, line.y, style::width(&button), line.height);
     let place = place.intersection(line);
     let target = Target::Key(ACCEPT.into());

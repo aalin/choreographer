@@ -10,6 +10,7 @@ use choreographer_core::approach::{ApproachMark, ApproachSetting, ApproachState}
 use choreographer_core::assignment::Assignment;
 use choreographer_core::graph::{Author, Progress, Task, listed};
 use choreographer_core::settled::SettledBy;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -34,18 +35,24 @@ pub fn draw_approach(
     let agent = who::connected_first(approach.settled_by.as_ref());
     let is_user = approach.settled_by == Some(SettledBy::User);
     let (who, comment, answers) = match &agent {
-        Some(agent) => (Some(format!("{agent},")), "Its comment", "Its answers"),
-        None if is_user => (Some("You".into()), "Your comment", "Your answers"),
-        None => (None, "Comment", "Answers"),
+        Some(agent) => (
+            Some(format!("{agent},")),
+            texts::approach::COMMENT_OF_AGENT,
+            texts::approach::ANSWERS_OF_AGENT,
+        ),
+        None if is_user => (
+            Some("You".into()),
+            texts::approach::YOUR_COMMENT,
+            texts::approach::YOUR_ANSWERS,
+        ),
+        None => (None, texts::approach::COMMENT, texts::approach::ANSWERS),
     };
     let state = match (approach.state, who) {
         (ApproachState::Waiting, _) => None,
         (ApproachState::Approved, Some(who)) => {
             Some((format!("{who} approved this approach."), theme::DONE))
         }
-        (ApproachState::Approved, None) => {
-            Some(("This approach was approved.".into(), theme::DONE))
-        }
+        (ApproachState::Approved, None) => Some((texts::approach::APPROVED.into(), theme::DONE)),
         (ApproachState::Commented, who) => {
             let what = match who {
                 Some(who) => format!("{who} commented on this version."),
@@ -80,8 +87,8 @@ pub fn draw_approach(
     if !approach.parts.is_empty() && app.choosing().is_none() {
         lines.push(Line::default());
         lines.push(heading(match approach.parts.len() {
-            1 => "Its question".into(),
-            _ => "Its questions".into(),
+            1 => texts::approach::QUESTION.into(),
+            _ => texts::approach::QUESTIONS.into(),
         }));
         let asked = Asked::Approach(work.id, approach.version);
         let text = text_lines(app, asked, &approach.question(), width.saturating_sub(2));

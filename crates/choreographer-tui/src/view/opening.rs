@@ -6,6 +6,7 @@ use crate::app::{App, Connection};
 use crate::mouse::Target;
 use crate::selection::Region;
 use crate::theme;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -28,7 +29,7 @@ pub fn draw_failed(frame: &mut Frame<'_>, app: &App, failed: &Failed, area: Rect
         height,
     };
     let inner = draw_background(frame, place, false);
-    let title = " This directory cannot be opened ";
+    let title = format!(" {} ", texts::opening::TITLE);
     let title = Line::styled(title, style::title(theme::FAILED));
     let band = Rect::new(inner.x, place.y, inner.width, place.height.min(1));
     frame.render_widget(title, band);
@@ -68,7 +69,7 @@ fn text(failed: &Failed, width: usize) -> Vec<Line<'static>> {
         });
     }
     if failed.reason.lines().any(|line| line.starts_with("    ")) {
-        let text = "Run the commands in another terminal, in this directory. Then try again here.";
+        let text = texts::opening::RUN_COMMANDS;
         lines.push(Line::default());
         lines.extend(wrap_lines(text, width, plain));
     }
@@ -78,9 +79,9 @@ fn text(failed: &Failed, width: usize) -> Vec<Line<'static>> {
 /// The key that helps now, with what it does.
 fn retry(app: &App, failed: &Failed) -> Option<Hint> {
     match app.connection {
-        Connection::Connected => (!failed.is_trying).then_some(("r", "try again")),
+        Connection::Connected => (!failed.is_trying).then_some(("r", texts::opening::TRY_AGAIN)),
         Connection::Reconnecting => None,
-        Connection::DaemonStopped => Some(("r", "start the daemon")),
+        Connection::DaemonStopped => Some(("r", texts::opening::START_DAEMON)),
     }
 }
 
@@ -97,7 +98,7 @@ fn draw_button(frame: &mut Frame<'_>, app: &App, failed: &Failed, area: Rect) {
         hits.add(button.intersection(area), target);
     }
     let note = match (app.connection, failed.again) {
-        (Connection::Connected, _) if failed.is_trying => "Trying again...".into(),
+        (Connection::Connected, _) if failed.is_trying => texts::opening::TRYING.into(),
         (Connection::Connected, 1) => "  Still not possible after 1 more try".into(),
         (Connection::Connected, 2..) => {
             format!("  Still not possible after {} more tries", failed.again)
@@ -111,6 +112,9 @@ fn draw_button(frame: &mut Frame<'_>, app: &App, failed: &Failed, area: Rect) {
 
 /// The keys at the bottom of the screen. The help has its own place there.
 pub fn hints(app: &App, failed: &Failed) -> Vec<Hint> {
-    let others = [("q", "leave"), ("T", "themes")];
+    let others = [
+        ("q", texts::opening::LEAVE_HINT),
+        ("T", texts::opening::THEMES_HINT),
+    ];
     retry(app, failed).into_iter().chain(others).collect()
 }

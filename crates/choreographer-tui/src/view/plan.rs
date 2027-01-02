@@ -20,6 +20,7 @@ use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, T
 use choreographer_core::queue::{Queue, ordinal};
 use choreographer_core::search;
 use choreographer_core::times;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -119,9 +120,9 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
 /// What to do as long as there are no tasks.
 pub fn first_step(app: &App, width: usize) -> Vec<Line<'static>> {
     let hint = if app.plan.proposals.is_empty() {
-        "There are no tasks yet. Press m and tell the planner what you want."
+        texts::plan::EMPTY
     } else {
-        "The planner proposes tasks. Press o to read the proposal and to decide."
+        texts::plan::EMPTY_WITH_PROPOSAL
     };
     let style = Style::new().fg(theme::SECONDARY);
     sentence::lines(app, &wrap(hint, width), style)
@@ -134,9 +135,9 @@ fn heading(app: &App, section: Section) -> &str {
             let milestone = milestones.find(|milestone| milestone.id == id);
             milestone.map_or("", |milestone| &milestone.title)
         }
-        Section::Rest if milestones.next().is_some() => "Without a milestone",
-        Section::Rest => "Tasks",
-        Section::Other => "Other work",
+        Section::Rest if milestones.next().is_some() => texts::plan::WITHOUT_MILESTONE,
+        Section::Rest => texts::plan::TASKS,
+        Section::Other => texts::plan::OTHER_WORK,
     }
 }
 
@@ -252,7 +253,7 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, is_current: bool, width:
             mark.fg(theme::ACCENT),
             " ".repeat(INDENT - 1).into(),
             cut(
-                &format!("{UNSENT} unsent text"),
+                &format!("{UNSENT} {}", texts::windows::UNSENT_TEXT),
                 width.saturating_sub(INDENT),
             )
             .fg(theme::NEEDS_YOU),
@@ -330,15 +331,18 @@ pub fn draw_task(
     match &state {
         Some(State::OnHold(reason)) => {
             let reason = match reason.as_str() {
-                "" => "Nobody gave a reason.",
+                "" => texts::task::NO_REASON,
                 reason => reason,
             };
-            let release = "It starts only after it is released with H.";
-            add("On hold", plain(&format!("{reason}\n{release}")));
+            let release = texts::task::HOW_TO_RELEASE;
+            add(texts::task::ON_HOLD, plain(&format!("{reason}\n{release}")));
         }
         Some(state @ (State::WorkPaused(_) | State::WorkPausing)) => {
-            let resume = "The worker goes on only after you resume it with H.";
-            add("Paused", plain(&format!("{}\n{resume}", state.words())));
+            let resume = texts::task::HOW_TO_RESUME;
+            add(
+                texts::task::PAUSED,
+                plain(&format!("{}\n{resume}", state.words())),
+            );
         }
         Some(State::BehindHold(_)) => {
             for held in related.iter().filter(is_first) {
@@ -350,7 +354,7 @@ pub fn draw_task(
                 let (place, count) = (ordinal(place), queue.order.len());
                 let words = state.words();
                 add(
-                    "Starts",
+                    texts::task::STARTS,
                     plain(&format!("{place} of {count} coming tasks: {words}")),
                 );
             }
@@ -358,7 +362,7 @@ pub fn draw_task(
         None => {}
     }
     if !task.description.is_empty() {
-        add("Description", formatted(&task.description));
+        add(texts::task::DESCRIPTION, formatted(&task.description));
     }
     let group = app.shown_graph().group_of(task.id);
     for list in related.iter().filter(|related| !is_first(related)) {
@@ -378,25 +382,23 @@ pub fn draw_task(
             let has_worker = matches!(now.progress, Progress::Assigned | Progress::Finished);
             now.task == task.id && has_worker
         }) {
-            images.extend(plain(
-                "A change here reaches the worker with its next turn.",
-            ));
+            images.extend(plain(texts::task::IMAGES_REACH_WORKER));
         }
-        add("Images", images);
+        add(texts::task::IMAGES, images);
     }
     if !task.paths.is_empty() {
         let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
-        add("Likely changes", plain(&paths.join("\n")));
+        add(texts::task::LIKELY_CHANGES, plain(&paths.join("\n")));
     }
     match &task.specification {
-        Some(specification) => add("Instructions", formatted(specification)),
+        Some(specification) => add(texts::task::INSTRUCTIONS, formatted(specification)),
         None => add(
-            "Instructions",
-            plain("The planner writes it shortly before the task starts."),
+            texts::task::INSTRUCTIONS,
+            plain(texts::task::NO_INSTRUCTIONS),
         ),
     }
     if task.agent_review {
-        lines.push(("An agent reviews the work.".into(), None));
+        lines.push((texts::task::AGENT_REVIEW.into(), None));
     }
     app.trail.is_drawn.set(true);
     reveal(app, &lines, area);
@@ -525,7 +527,7 @@ fn text_lines(app: &App, text: &str, old: &str, width: usize) -> Vec<Line<'stati
         }
     }
     if shown.is_empty() {
-        let hint = "Nothing new. Something was removed or moved.";
+        let hint = texts::proposal::ONLY_REMOVED;
         return wrap_lines(hint, width, Style::new().fg(theme::SECONDARY));
     }
     if has_gap {

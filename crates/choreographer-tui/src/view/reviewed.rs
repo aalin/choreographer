@@ -9,6 +9,7 @@ use crate::review::Reviewing;
 use crate::theme;
 use choreographer_core::assignment::Assignment;
 use choreographer_core::recommended::Recommendation;
+use choreographer_texts::tui as texts;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 
@@ -69,7 +70,7 @@ fn sent_back(app: &App, work: &Assignment, width: usize) -> Vec<Line<'static>> {
         lines.extend(block);
     }
     if is_short {
-        lines.extend(wrap_lines("The view Output has all of it.", width, quiet));
+        lines.extend(wrap_lines(texts::review::MORE_IN_OUTPUT, width, quiet));
     }
     with_bar(lines, theme::AGENT)
 }

@@ -18,6 +18,7 @@ use choreographer_core::activity::{
 };
 use choreographer_core::assignment::Assignment;
 use choreographer_core::doing::{doing, relative};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -446,7 +447,7 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
     let mut title = Title {
         state: call.state,
         name: match call.name.as_str() {
-            "report_finding" => "Finding".into(),
+            "report_finding" => texts::output::FINDING.into(),
             name => name.to_owned(),
         },
         target: &target,
@@ -455,8 +456,8 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
     if !call.steps.is_empty() {
         title.target = &progress;
         title.name = match call.name.as_str() {
-            "report_progress" => "Progress".into(),
-            _ => "Steps".into(),
+            "report_progress" => texts::output::PROGRESS.into(),
+            _ => texts::output::STEPS.into(),
         };
     }
     let mut body: Vec<Body<'_>> = Vec::new();
@@ -464,7 +465,7 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
         body.push(Body::Step(&step.text, step.state));
     }
     if call.maybe_others && !call.changes.is_empty() {
-        let text = "Another command may have changed these files";
+        let text = texts::output::MAYBE_OTHERS;
         body.push(Body::Text(text, theme::QUIET));
     }
     let mut index = 0;
@@ -551,7 +552,10 @@ fn indent_of(width: usize) -> usize {
 /// A call whose result is not worth more than its title.
 fn one_line(title: &Title<'_>, has_more: bool, width: usize) -> Parts {
     let button = if has_more {
-        vec![decoration(" "), switch(" + show ")]
+        vec![
+            decoration(" "),
+            switch(&format!(" + {} ", texts::output::SHOW_BUTTON)),
+        ]
     } else {
         Vec::new()
     };
@@ -691,10 +695,7 @@ fn texts(output: &Output, state: CallState) -> Vec<Body<'_>> {
     }
     body.extend(output.end.iter().map(|line| text(line)));
     if state == CallState::Unfinished {
-        body.push(Body::Text(
-            "Not finished, because the run ended first",
-            theme::WARNING,
-        ));
+        body.push(Body::Text(texts::output::UNFINISHED_CALL, theme::WARNING));
     }
     body
 }
@@ -787,7 +788,10 @@ fn format(
 
     if is_open && (title.is_alone && !body.is_empty() || is_longer()) {
         fold = Some(result.len());
-        result.push((switch_row(" \u{2212} show less "), None));
+        result.push((
+            switch_row(&format!(" \u{2212} {} ", texts::output::SHOW_LESS_BUTTON)),
+            None,
+        ));
     }
     let count = lines.len();
     let mut code = Vec::new();

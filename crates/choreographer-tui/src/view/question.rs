@@ -8,6 +8,7 @@ use crate::app::handed_over::Handed;
 use crate::form::{Form, Purpose};
 use crate::theme;
 use choreographer_core::assignment::{Question, Respondent};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -31,7 +32,7 @@ pub fn question_lines(
         Respondent::User if question.with_architect_since().is_some() => theme::ARCHITECT,
         Respondent::User => theme::NEEDS_YOU,
         Respondent::Planner => {
-            let text = "The planner looks at this first, but you can answer too.";
+            let text = texts::question_pane::PLANNER_FIRST;
             let width = width.saturating_sub(2);
             lines.extend(wrap_lines(text, width, Style::new().fg(theme::WORKING)));
             theme::WORKING

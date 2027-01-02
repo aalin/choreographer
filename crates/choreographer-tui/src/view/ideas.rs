@@ -116,7 +116,7 @@ fn draw_answering(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) {
     } else {
         &[]
     };
-    let inner = draw_frame(frame, app, area, true, "Your answer", buttons);
+    let inner = draw_frame(frame, app, area, true, texts::ideas::ANSWERING, buttons);
     let form = app.form.as_ref();
     let form = form.filter(|form| matches!(form.purpose, Purpose::Answer { .. }));
     question::draw_answering(frame, app, kept, form, inner);
@@ -180,7 +180,10 @@ fn settled(app: &App, idea: &Idea, width: u16, is_titled: bool) -> Settled {
             let asked = Asked::Idea(idea.summary.id, question.id);
             let architect = app.architect_button(Handed::Question(asked));
             let architect = architect.map(|text| ('J', "J", text));
-            let buttons = [('a', "a", "Answer"), ('X', "X", "Dismiss")];
+            let buttons = [
+                ('a', "a", texts::ideas::ANSWER_BUTTON),
+                ('X', "X", texts::ideas::DISMISS_BUTTON),
+            ];
             let empty = || Line::from(decoration(" ".repeat(indent.into())));
             let (mut line, mut x) = (empty(), indent);
             for (key, name, text) in buttons.into_iter().chain(architect) {
@@ -236,11 +239,7 @@ fn question_lines(app: &App, idea: &Idea, question: &Question, width: usize) -> 
     let mut outcome = handed_over::outcome(&app.markdown, state, width);
     if outcome.len() > ADVICE {
         outcome.truncate(ADVICE);
-        outcome.push(
-            "\u{2026} Answer shows all of it"
-                .fg(theme::SECONDARY)
-                .into(),
-        );
+        outcome.push(texts::ideas::MORE_IN_ANSWER.fg(theme::SECONDARY).into());
     }
     lines.extend(outcome);
     let asked = Asked::Idea(idea.summary.id, question.id);
@@ -249,7 +248,7 @@ fn question_lines(app: &App, idea: &Idea, question: &Question, width: usize) -> 
         |draft| matches!(draft.purpose, Purpose::Answer { asked: about, .. } if about == asked),
     );
     if has_text || app.has_choice_for(asked) {
-        let text = cut(&format!("{UNSENT} Your answer is not sent"), width);
+        let text = cut(&format!("{UNSENT} {}", texts::ideas::UNSENT_ANSWER), width);
         lines.push(text.fg(theme::NEEDS_YOU).into());
     }
     lines
@@ -347,7 +346,7 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, area: Rect) {
     hints.extend(next_hint(idea));
     hints.extend(task_hint(idea));
     if has_more {
-        hints.push(("[ or ]", "scroll"));
+        hints.push(("[ or ]", texts::ideas::SCROLL_HINT));
     }
     draw_keys(frame, app, area, area.width, &hints);
 }
@@ -355,16 +354,16 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, area: Rect) {
 /// How to end the discussion.
 fn rest_hint(app: &App) -> Option<Hint> {
     let idea = app.ideas.chosen().filter(|idea| idea.is_open());
-    idea.map(|_| ("d", "decide the rest"))
+    idea.map(|_| ("d", texts::ideas::DECIDE_REST_HINT))
 }
 
 fn next_hint(idea: &Idea) -> Option<Hint> {
-    (idea.questions().len() > 1).then_some(("tab", "next"))
+    (idea.questions().len() > 1).then_some(("tab", texts::ideas::NEXT_QUESTION_HINT))
 }
 
 /// How to go to the tasks that came from the idea.
 fn task_hint(idea: &Idea) -> Option<Hint> {
-    (!idea.drafted.planned.is_empty()).then_some(("L", "next task"))
+    (!idea.drafted.planned.is_empty()).then_some(("L", texts::ideas::NEXT_TASK_HINT))
 }
 
 /// Leads from the conversation to the questions, the decisions and the draft, and back.
@@ -377,15 +376,15 @@ fn draw_switch(frame: &mut Frame<'_>, app: &App, idea: &Idea, area: Rect) {
     };
     let count = |name: &str, count: usize| (count > 0).then(|| format!("{name} {count}"));
     let counts = [
-        count("Questions", idea.questions().len()),
-        count("Decisions", idea.decisions.len()),
-        count("Draft", drafted),
-        count("In the plan", idea.drafted.planned.len()),
+        count(texts::ideas::QUESTIONS_TAB, idea.questions().len()),
+        count(texts::ideas::DECISIONS_TAB, idea.decisions.len()),
+        count(texts::ideas::DRAFT_TAB, drafted),
+        count(texts::ideas::IN_PLAN_TAB, idea.drafted.planned.len()),
     ];
     let counts: Vec<_> = counts.into_iter().flatten().collect();
     let mut x = area.x;
     for (name, is_current) in [
-        ("Conversation".to_owned(), !is_settled),
+        (texts::ideas::CONVERSATION_TAB.to_owned(), !is_settled),
         (counts.join(" \u{b7} "), is_settled),
     ] {
         // The mark of the current one, or the key of the other one, and the spaces.
@@ -439,7 +438,7 @@ fn draw_frame(
     inner
 }
 
-const BACK: (KeyCode, &str, &str) = (KeyCode::Char('i'), "i", "Back");
+const BACK: (KeyCode, &str, &str) = (KeyCode::Char('i'), "i", texts::ideas::BACK_BUTTON);
 
 /// What happens with an idea, in a few words, and its color.
 fn state(app: &App, idea: &Idea) -> (String, Color) {
@@ -538,13 +537,13 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let is_single = !app.ideas.shows_talk();
     let has_focus = app.form.is_none() && app.choosing().is_none();
     let buttons: &[_] = if is_single { &[BACK] } else { &[] };
-    let inner = draw_frame(frame, app, area, has_focus, "Ideas", buttons);
+    let inner = draw_frame(frame, app, area, has_focus, texts::ideas::TITLE, buttons);
     let width = usize::from(inner.width);
     let is_low = inner.height < TALL;
     let mut rows: Vec<Row> = Vec::new();
     let mut chosen = 0..0;
 
-    let mut button = style::action("n", "New idea");
+    let mut button = style::action("n", texts::ideas::NEW_BUTTON);
     button.push(unsent(app, None));
     let is_chosen = app.ideas.chosen_id().is_none();
     let bar = if is_chosen { SELECTED } else { " " };
@@ -561,7 +560,7 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
             rows.push((None, Line::default()));
         }
         if index == open.len() && has_others {
-            let heading = style::section_from_edge("PLANNED AND CLOSED", width);
+            let heading = style::section_from_edge(texts::ideas::PLANNED_AND_CLOSED, width);
             rows.push((None, heading));
         }
         let start = rows.len();
@@ -604,9 +603,9 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
         inner,
         [top, height, count],
     );
-    let mut hints: Vec<Hint> = vec![("\u{2191}\u{2193}", "choose")];
+    let mut hints: Vec<Hint> = vec![("\u{2191}\u{2193}", texts::ideas::CHOOSE_HINT)];
     if is_single {
-        hints.push(("enter", "open"));
+        hints.push(("enter", texts::windows::OPEN_HINT));
         hints.extend(change_hint(app));
     }
     if has_focus {
@@ -618,18 +617,18 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
 fn change_hint(app: &App) -> Option<Hint> {
     let idea = app.ideas.chosen()?;
     Some(match idea.is_open() {
-        true => ("x", "close idea"),
-        false => ("r", "open again"),
+        true => ("x", texts::ideas::CLOSE_IDEA_HINT),
+        false => ("r", texts::ideas::OPEN_AGAIN_HINT),
     })
 }
 
 fn draw_idea(frame: &mut Frame<'_>, app: &App, area: Rect) {
     app.hits.borrow_mut().add_area(area, Area::Idea);
     let idea = app.ideas.chosen();
-    let title = idea.map_or("New idea", |idea| &idea.summary.title);
+    let title = idea.map_or(texts::ideas::NEW_TITLE, |idea| &idea.summary.title);
     let mut buttons = vec![BACK];
     if !app.ideas.shows_list() {
-        buttons.push((KeyCode::Esc, "esc", "Ideas"));
+        buttons.push((KeyCode::Esc, "esc", texts::ideas::LIST_BUTTON));
     }
     let is_answering = app.choosing().is_some();
     let has_focus = !is_answering && (app.form.is_some() || !app.ideas.shows_list());
@@ -673,13 +672,13 @@ fn draw_idea(frame: &mut Frame<'_>, app: &App, area: Rect) {
     if let Some(verb) = app.linked_verb() {
         hints.extend([
             ("enter", verb),
-            ("L", "next link"),
-            ("esc", "leave the links"),
+            ("L", texts::ideas::NEXT_LINK_HINT),
+            ("esc", texts::ideas::LEAVE_LINKS_HINT),
         ]);
     } else {
         // Without it, the button to go on is in the place of the box.
         if app.can_write() {
-            hints.push(("enter", "write"));
+            hints.push(("enter", texts::ideas::WRITE_HINT));
             hints.extend(change_hint(app));
         }
         // The column has them, if there is one.
@@ -687,7 +686,7 @@ fn draw_idea(frame: &mut Frame<'_>, app: &App, area: Rect) {
             let settled = idea.filter(|_| app.ideas.shows_settled());
             // The button is there together with the draft.
             if settled.is_none() && idea.is_some_and(Idea::can_be_planned) {
-                hints.push(("A", "put into the plan"));
+                hints.push(("A", texts::ideas::ACCEPT_HINT));
             }
             hints.extend(rest_hint(app));
             hints.extend(settled.and_then(next_hint));
@@ -711,8 +710,8 @@ fn missing(app: &App, idea: Option<&Idea>) -> Option<String> {
         Some(Reading::Failed(problem)) => format!(
             "The conversation cannot be read: {problem}. Choose the idea again to try once more."
         ),
-        Some(Reading::Done) => "There are no messages.".into(),
-        Some(_) => "Loading the conversation\u{2026}".into(),
+        Some(Reading::Done) => texts::ideas::EMPTY.into(),
+        Some(_) => texts::ideas::LOADING.into(),
     })
 }
 
@@ -721,10 +720,10 @@ fn draw_over(frame: &mut Frame<'_>, app: &App, idea: &Idea, area: Rect) {
     let raised = Style::new().bg(theme::RAISED);
     frame.buffer_mut().set_style(area, raised);
     let text = match idea.summary.state {
-        IdeaState::Planned => "Its tasks are in the plan.",
-        _ => "This idea is closed.",
+        IdeaState::Planned => texts::ideas::IS_PLANNED,
+        _ => texts::ideas::IS_CLOSED,
     };
-    let button = style::action("r", "Open again");
+    let button = style::action("r", texts::ideas::OPEN_AGAIN_BUTTON);
     let width = style::width(&button);
     let button_place = Rect::new(area.x, area.y, width, area.height).intersection(area);
     let key = KeyCode::Char('r').into();

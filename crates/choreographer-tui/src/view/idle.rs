@@ -7,6 +7,7 @@ use choreographer_core::idea::IdeaSummary;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::TaskState;
 use choreographer_core::queue::Queue;
+use choreographer_texts::tui as texts;
 
 /// More numbers would not help.
 const NAMED: usize = 3;
@@ -177,7 +178,7 @@ fn verb(tasks: &[TaskId], one: &str, several: &str) -> String {
 /// Why nothing runs. What helps most comes first.
 pub fn nothing_runs(app: &App) -> String {
     let text = why_nothing_runs(app);
-    // The list NOW does not have the agents of ideas.
+    // The list NOW does not have the agents of ideas. The texts of `idle` begin with these words.
     let mut ideas = app.ideas.summaries();
     let works = |idea: &IdeaSummary| {
         idea.is_working || idea.architect_since.is_some() || idea.questions_with_architect > 0
@@ -202,35 +203,23 @@ fn why_nothing_runs(app: &App) -> String {
         // Also without any work.
         _ if matches!(project.state, ProjectState::Paused | ProjectState::Stopped) => {
             // The line below the header says why.
-            "Nothing runs."
+            texts::idle::NOTHING_RUNS
         }
-        _ if project.problem.is_some() || !project.untrusted.is_empty() => {
-            "Nothing runs: everything waits for you."
-        }
-        Some(Why::OtherProjects) => "Nothing runs: other projects use all workers.",
-        Some(Why::Limit) => "Nothing runs: a usage limit is reached. Press R to try now.",
-        Some(Why::Starts) => "Nothing runs yet. The next work waits for a free worker.",
-        _ if app.assignments.iter().any(waits_for_merge) => {
-            "Nothing runs yet. Approved work is merged next."
-        }
+        _ if project.problem.is_some() || !project.untrusted.is_empty() => texts::idle::NEEDS_YOU,
+        Some(Why::OtherProjects) => texts::idle::OTHER_PROJECTS,
+        Some(Why::Limit) => texts::idle::LIMIT,
+        Some(Why::Starts) => texts::idle::STARTS_SOON,
+        _ if app.assignments.iter().any(waits_for_merge) => texts::idle::MERGES_NEXT,
         // No task waits for an idea.
         _ if (app.decisions().iter())
             .any(|one| !matches!(one.kind, Kind::IdeaQuestion | Kind::IdeaDraft)) =>
         {
-            "Nothing runs: everything waits for you. Press o."
+            texts::idle::NEEDS_DECISION
         }
-        Some(Why::NoInstructions(_)) => {
-            "Nothing runs: no task has instructions yet. Press m and ask the planner."
-        }
-        Some(Why::OnHold) => {
-            "Nothing runs: all open tasks are on hold. Select one and press H to release it."
-        }
-        Some(Why::WorkPaused { with_held: false }) => {
-            "Nothing runs: all open work is paused. Select one and press H to resume it."
-        }
-        Some(Why::WorkPaused { with_held: true }) => {
-            "Nothing runs: all open work is paused or on hold. Select one and press H."
-        }
+        Some(Why::NoInstructions(_)) => texts::idle::NO_INSTRUCTIONS,
+        Some(Why::OnHold) => texts::idle::ON_HOLD,
+        Some(Why::WorkPaused { with_held: false }) => texts::idle::PAUSED,
+        Some(Why::WorkPaused { with_held: true }) => texts::idle::PAUSED_OR_ON_HOLD,
         Some(Why::AfterPaused(_, needs)) => {
             let paused = verb(&needs, "is", "are");
             return format!(
@@ -238,11 +227,9 @@ fn why_nothing_runs(app: &App) -> String {
                  press H to resume it."
             );
         }
-        _ if has_work => "Nothing runs. Press m and ask the planner how to go on.",
-        _ if tasks.is_empty() => {
-            "Nothing runs: there is no work yet. Press m and say what you want."
-        }
-        _ => "Nothing runs: all tasks are done. Press m to plan more.",
+        _ if has_work => texts::idle::ASK_PLANNER,
+        _ if tasks.is_empty() => texts::idle::NO_WORK,
+        _ => texts::idle::ALL_DONE,
     }
     .into()
 }
