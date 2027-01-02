@@ -291,7 +291,7 @@ function FileTitle({ name, above, label, onBack, onAsk, children }: TitleProps) 
         {above && <p class={COLORS.quiet}><ShortName name={above} /></p>}
         {children}
       </div>
-      {onAsk && <button class={styles.ask} type="button" onClick={onAsk}>Ask the planner</button>}
+      {onAsk && <button class={`${keys.small} ${styles.ask}`} type="button" onClick={onAsk}>Ask the planner</button>}
     </div>
   );
 }

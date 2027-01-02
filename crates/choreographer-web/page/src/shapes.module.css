@@ -103,11 +103,25 @@
   height: 3.2rem;
 }
 
+/* As high as the rows in `file-tree.module.css`. */
 .files {
-  padding: 0.9rem 1.25rem;
+  margin: 0 0.75rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-large);
+  background: var(--sheet);
 }
 
-.files .line + .line {
+.entry {
+  display: flex;
+  align-items: center;
+  height: max(44px, 2.75rem);
+  padding: 0 0.75rem;
+}
+
+.entry + .entry {
+  border-top: 1px solid var(--rail);
+}
+
+.entry + .entry .line {
   width: 45%;
-  margin-top: 1.9rem;
 }

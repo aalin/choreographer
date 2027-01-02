@@ -1,0 +1,37 @@
+/* A page that only says one thing, in the middle: `pairing.tsx` and `unreached.tsx`. It scrolls if
+   there is not enough room, such as above a keyboard. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: center;
+  justify-content: safe center;
+  position: fixed;
+  inset: 0;
+  padding: calc(var(--safe-top) + 1.5rem) calc(var(--safe-right) + 1rem)
+    calc(var(--safe-bottom) + 1.5rem) calc(var(--safe-left) + 1rem);
+  overflow-y: auto;
+}
+
+.page > * {
+  flex: none;
+  width: 100%;
+  max-width: 22rem;
+}
+
+.page > .logo {
+  width: 72px;
+  height: 72px;
+}
+
+.page h1 {
+  font-size: 1.25rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.box {
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-large);
+  background: var(--sheet);
+}

@@ -22,7 +22,7 @@
   --quiet: light-dark(#565b7c, #9aa0c4);
   /* What is chosen, and what leads somewhere: links, the current stop, the focus. */
   --accent: light-dark(#00658c, #5bc0eb);
-  /* The background of code in a text. */
+  /* The background of code in a text, and of the open file and the marked lines on the sheet. */
   --code: color-mix(in srgb, var(--accent) 10%, transparent);
   --planner-text: light-dark(#6a35c2, #c9b0ff);
   /* Moves through it while the planner works, so it has to be as easy to read. */
@@ -81,7 +81,7 @@
   /* The words in them that changed. */
   --added-word: light-dark(#b0e2b6, #385349);
   --removed-word: light-dark(#fabfc7, #5c3d4a);
-  /* What code consists of. Readable on the sheet and on all four backgrounds above. */
+  /* What code consists of. Readable on the sheet, also with `--code` on it, and on all four backgrounds above. */
   --code-keyword: light-dark(#6b2fb3, #d3b5ff);
   --code-literal: light-dark(#7a4300, #ffc79a);
   --code-comment: light-dark(#4a5374, #b5bde2);

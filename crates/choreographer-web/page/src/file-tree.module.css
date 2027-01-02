@@ -1,5 +1,17 @@
+/* The box around the rows, whose height is without its border. */
 .tree {
+  box-sizing: content-box;
   position: relative;
+  margin: 0 0.75rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-large);
+  overflow: clip;
+  background: var(--sheet);
+  font: var(--size-detail)/1.4 var(--mono);
+}
+
+.tree:empty {
+  display: none;
 }
 
 .row {
@@ -9,8 +21,13 @@
   position: absolute;
   right: 0;
   left: 0;
-  padding: 0 1rem 0 0.75rem;
+  padding: 0 0.75rem 0 0.5rem;
+  border-top: 1px solid var(--rail);
   cursor: pointer;
+}
+
+.row[data-at="0"] {
+  border-top-color: transparent;
 }
 
 /* It has the whole width, so it does not become smaller. */
@@ -24,11 +41,14 @@
 }
 
 .row svg {
+  width: 18px;
+  height: 18px;
   color: var(--quiet);
 }
 
-.folder svg {
-  color: var(--accent);
+/* Quieter than the files. */
+.folder {
+  color: var(--quiet);
 }
 
 /* A line for each level above the row, below the sign of its folder. */
@@ -40,8 +60,8 @@
   width: calc(var(--levels) * var(--step));
   background: repeating-linear-gradient(
     to right,
-    transparent 0 calc(var(--step) / 2 - 1px),
-    var(--rail) calc(var(--step) / 2 - 1px) calc(var(--step) / 2 + 1px),
+    transparent 0 calc(var(--step) / 2),
+    var(--rail) calc(var(--step) / 2) calc(var(--step) / 2 + 1px),
     transparent calc(var(--step) / 2 + 1px) var(--step)
   );
 }
@@ -58,9 +78,8 @@
 .sign {
   flex: none;
   width: 1rem;
-  color: var(--accent);
-  font-size: 1.375rem;
-  line-height: 1;
+  color: var(--quiet);
+  font: 1.25rem/1 var(--sans);
   text-align: center;
   transition: transform 0.12s;
 }
@@ -69,9 +88,21 @@
   transform: rotate(90deg);
 }
 
+/* The folder whose column is beside this one. */
 .row[aria-selected="true"] {
+  color: var(--text);
   background: var(--raised);
+}
+
+/* The open file. */
+.row[aria-selected="true"]:not(.folder) {
+  color: var(--accent);
+  background: var(--code);
   box-shadow: inset 3px 0 var(--accent);
+}
+
+.row[aria-selected="true"]:not(.folder) svg {
+  color: inherit;
 }
 
 /* At the end of a row in a column: the folder opens beside it. */
@@ -79,18 +110,13 @@
   flex: none;
   margin-left: auto;
   color: var(--quiet);
-  font-size: 1.375rem;
-  line-height: 1;
+  font: 1.25rem/1 var(--sans);
 }
 
 .name {
   display: flex;
   min-width: 0;
   white-space: pre;
-}
-
-.folder .name {
-  font-weight: 600;
 }
 
 .start {
@@ -105,6 +131,18 @@
 /* What a search has found. */
 .mark {
   border-radius: 3px;
-  color: inherit;
+  color: var(--text);
   background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* Otherwise the system removes the areas. */
+@media (forced-colors: active) {
+  .row[aria-selected="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  .row[aria-selected="true"]:focus-visible {
+    outline-width: 3px;
+  }
 }

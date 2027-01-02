@@ -200,7 +200,7 @@ function CodeLines({ lines, first = NaN, last = NaN, onAsk }: LinesProps) {
       </div>
       {marked !== undefined && (
         <button
-          class={styles.ask}
+          class={`${keys.key} ${styles.ask}`}
           type="button"
           onClick={() => {
             choose(undefined);
@@ -248,7 +248,7 @@ class CodePart extends Component<CodeProps> {
               data-line={number}
               data-marked={number >= first && number <= last ? "" : undefined}
             >
-              <span class={code.at}>{number}</span>
+              <span class={`${code.at} ${files.at}`}>{number}</span>
               {/* Without the break, an empty line would be missing in a copy. */}
               <span class={`can-select ${code.code}`} style={indentOf(text)}>
                 {text === "" ? <br /> : looks ? drawCode(text, looks) : text}

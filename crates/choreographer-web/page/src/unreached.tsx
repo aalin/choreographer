@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import * as centred from "./centred.module.css";
 import * as keys from "./keys.module.css";
 import * as styles from "./unreached.module.css";
 
@@ -47,9 +48,11 @@ export function Unreached() {
     };
   }, [isTrying]);
   return (
-    <main class={styles.page}>
+    <main class={centred.page}>
+      {/* The worker has a copy of it. */}
+      <img class={centred.logo} src="/icon-192.png" alt="" width="72" height="72" />
       <h1>Your computer cannot be reached</h1>
-      <div class={styles.checks}>
+      <div class={`${centred.box} ${styles.checks}`}>
         <p>Check this:</p>
         <ul>
           <li>Tailscale is connected on this phone.</li>

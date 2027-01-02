@@ -1,6 +1,9 @@
 /* Dark in both themes, and so is everything on it. */
 .page {
   --quiet: var(--on-dark);
+  --text: var(--on-dark);
+  --raised: color-mix(in srgb, var(--on-dark) 12%, var(--dark));
+  --rail: color-mix(in srgb, var(--on-dark) 28%, var(--dark));
   position: absolute;
   inset: 0;
   color: var(--on-dark);
@@ -49,20 +52,20 @@
   top: calc(var(--safe-top) + 10px);
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--dark) 72%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-dark) 25%, transparent);
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
+  background: var(--raised);
 }
 
 .close {
-  right: 12px;
+  right: calc(var(--safe-right) + 12px);
 }
 
-/* Beside it, as far from it as that is from the edge. */
+/* Beside it. */
 .download {
-  right: calc(12px + 48px + 12px);
+  right: calc(var(--safe-right) + 12px + 44px + 8px);
 }
 
 .button:focus-visible {

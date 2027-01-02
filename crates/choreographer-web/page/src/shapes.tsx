@@ -66,7 +66,7 @@ export function GraphsShape() {
 export function FilesShape() {
   return (
     <div class={styles.files} aria-hidden="true">
-      {[1, 2, 3, 4, 5, 6].map((key) => <div key={key} class={styles.line} />)}
+      {[1, 2, 3, 4, 5, 6].map((key) => <div key={key} class={styles.entry}><div class={styles.line} /></div>)}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { pair } from "./api";
+import * as centred from "./centred.module.css";
 import * as keys from "./keys.module.css";
 import * as styles from "./pairing.module.css";
 import { COLORS } from "./status";
@@ -18,10 +19,10 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
     }
   };
   return (
-    <main class={styles.page}>
-      <img class={styles.logo} src="/icon-192.png" alt="" width="96" height="96" />
+    <main class={centred.page}>
+      <img class={centred.logo} src="/icon-192.png" alt="" width="72" height="72" />
       <h1>Choreographer</h1>
-      <form class={styles.form} onSubmit={submit}>
+      <form class={`${centred.box} ${styles.form}`} onSubmit={submit}>
         <label for="code">
           Enter the code that <code>choreographer web</code> shows in the terminal.
         </label>

@@ -237,7 +237,15 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
     });
     let for_texts = [&everywhere[..], &places.code(accent), &[added, removed]].concat();
     let checked = mix(sheet, accent, CODE);
-    let lines = [sheet, raised, added, removed, added_word, removed_word];
+    let lines = [
+        sheet,
+        raised,
+        checked,
+        added,
+        removed,
+        added_word,
+        removed_word,
+    ];
     let on = |color, backgrounds: &[u32]| {
         move_until(color, strong, |text| is_readable(text, backgrounds, AIM))
     };
@@ -423,6 +431,8 @@ mod tests {
         readable("text", &lines);
         for name in colors.keys().filter(|name| name.starts_with("code-")) {
             readable(name, &lines);
+            // A line of a file that is marked.
+            readable(name, &[mix(color("sheet"), color("accent"), CODE)]);
         }
         for area in ["you", "working", "good", "bad", "rest"] {
             readable("sign", &[color(area)]);
