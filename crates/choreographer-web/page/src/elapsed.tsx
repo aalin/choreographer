@@ -27,7 +27,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 /** A text that depends on the time. Only draws it again when it is different. */
-function useCounting(textNow: () => string, isCounting: boolean): string {
+export function useCounting(textNow: () => string, isCounting: boolean): string {
   const [, setText] = useState("");
   const latest = useRef(textNow);
   latest.current = textNow;
@@ -50,7 +50,7 @@ const isSince = (time: Elapsed | null) => time?.type === "since";
 const wordsNow = (time: Elapsed) => (time.type === "since" ? durationWords(Date.now() - time.at) : time.words);
 
 /** Screen readers never say what has the role of a timer by themselves, only where the user reads. */
-const roleOf = (isCounting: boolean) => (isCounting ? "timer" : undefined);
+export const roleOf = (isCounting: boolean) => (isCounting ? "timer" : undefined);
 
 type Props = {
   /** Nothing is shown if it is not known. */

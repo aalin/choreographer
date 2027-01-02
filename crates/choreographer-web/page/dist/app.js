@@ -4296,7 +4296,7 @@ var button = "run_button_button";
 // src/sending.ts
 var SHORTEST = 600;
 var PATIENCE_FOR_CHANGES = 3e4;
-var sleep = (time3) => new Promise((resolve) => setTimeout(resolve, time3));
+var sleep = (time4) => new Promise((resolve) => setTimeout(resolve, time4));
 async function carryOut(request2, noAnswer) {
   const patience = request2.type === "request_changes" ? PATIENCE_FOR_CHANGES : void 0;
   const release4 = hold();
@@ -4338,7 +4338,7 @@ var ACTIONS = {
 };
 var NO_ANSWER = texts_default.run_button.no_answer.web;
 var LONGEST = 3e3;
-var sleep2 = (time3) => new Promise((resolve) => setTimeout(resolve, time3));
+var sleep2 = (time4) => new Promise((resolve) => setTimeout(resolve, time4));
 function useRun(project2, isCurrent) {
   const [pressed, setPressed] = s2();
   const [failure, setFailure] = s2();
@@ -4949,7 +4949,7 @@ function follow(element, follower) {
   let start2;
   let last2 = [];
   const placeOf5 = (point) => axis2 === "x" ? point.clientX : point.clientY;
-  const move = (point, time3) => {
+  const move = (point, time4) => {
     if (!from) return false;
     const place9 = placeOf5(point);
     if (start2 === void 0) {
@@ -4964,19 +4964,19 @@ function follow(element, follower) {
       start2 = place9;
       onBegin();
     }
-    last2 = [...last2.filter((one) => time3 - one.time < MOMENT), { time: time3, place: place9 }];
+    last2 = [...last2.filter((one) => time4 - one.time < MOMENT), { time: time4, place: place9 }];
     onMove(place9 - start2);
     return true;
   };
-  const end3 = (time3) => {
+  const end3 = (time4) => {
     const began = start2;
     from = start2 = void 0;
     const newest3 = last2.at(-1);
-    const oldest = last2.find((one) => time3 !== void 0 && time3 - one.time < MOMENT);
+    const oldest = last2.find((one) => time4 !== void 0 && time4 - one.time < MOMENT);
     last2 = [];
     if (began === void 0 || !newest3) return;
-    if (time3 === void 0) return onCancel();
-    const speed = oldest && time3 > oldest.time ? (newest3.place - oldest.place) / (time3 - oldest.time) : 0;
+    if (time4 === void 0) return onCancel();
+    const speed = oldest && time4 > oldest.time ? (newest3.place - oldest.place) / (time4 - oldest.time) : 0;
     onEnd(newest3.place - began, speed);
   };
   const onTouchStart = (event) => {
@@ -5067,8 +5067,8 @@ var Movement = class {
     }
     const path3 = spring(from, speed, goal);
     const places2 = [from];
-    for (let time3 = FRAME; time3 < LONGEST2; time3 += FRAME) {
-      const at5 = this.limit(path3(time3).at);
+    for (let time4 = FRAME; time4 < LONGEST2; time4 += FRAME) {
+      const at5 = this.limit(path3(time4).at);
       const left5 = (end3 - at5) * Math.sign(end3 - from);
       if (left5 < SMALLEST2) break;
       places2.push(at5);
@@ -5102,9 +5102,9 @@ var Movement = class {
 function spring(from, speed, goal) {
   const way = from - goal;
   const push2 = speed + PULL * way;
-  return (time3) => {
-    const rest5 = Math.exp(-PULL * time3);
-    const left5 = way + push2 * time3;
+  return (time4) => {
+    const rest5 = Math.exp(-PULL * time4);
+    const left5 = way + push2 * time4;
     return { at: goal + left5 * rest5, speed: (push2 - PULL * left5) * rest5 };
   };
 }
@@ -5343,10 +5343,10 @@ function Limit({ window: window2, now: now2 }) {
 }
 function timeOf(at5, now2) {
   const day2 = new Date(at5);
-  const time3 = day2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  if (day2.toDateString() === new Date(now2).toDateString()) return `at ${time3}`;
+  const time4 = day2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (day2.toDateString() === new Date(now2).toDateString()) return `at ${time4}`;
   const date = day2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" });
-  return `on ${date.replace(",", "")} at ${time3}`;
+  return `on ${date.replace(",", "")} at ${time4}`;
 }
 function ageOf(age2) {
   const minutes = Math.floor(age2 / MINUTE);
@@ -7064,12 +7064,14 @@ function ageOf2(at5) {
   if (minutes < 120) return `${minutes} min ago`;
   return minutes < 2880 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
 }
-function durationOf(since) {
-  const all7 = Math.max(0, Math.floor((Date.now() - since) / 1e3));
+var durationOf = (since) => exactWords(Date.now() - since);
+function exactWords(duration) {
+  const all7 = Math.max(0, Math.floor(duration / 1e3));
   const [hours, minutes, seconds] = [Math.floor(all7 / 3600), Math.floor(all7 / 60) % 60, all7 % 60];
   if (hours > 0) return `${hours}h ${minutes}m`;
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
+var stepWords = (duration) => duration < 2e3 ? "" : exactWords(duration);
 function durationWords(duration) {
   const seconds = Math.max(0, Math.floor(duration / 1e3));
   const [minutes, hours, days] = [60, 3600, 86400].map((unit) => Math.floor(seconds / unit));
@@ -7126,12 +7128,12 @@ function useCounting(textNow, isCounting) {
   }, [isCounting]);
   return textNow();
 }
-var isSince = (time3) => time3?.type === "since";
-var wordsNow = (time3) => time3.type === "since" ? durationWords(Date.now() - time3.at) : time3.words;
+var isSince = (time4) => time4?.type === "since";
+var wordsNow = (time4) => time4.type === "since" ? durationWords(Date.now() - time4.at) : time4.words;
 var roleOf = (isCounting) => isCounting ? "timer" : void 0;
-function ElapsedTime({ time: time3, after: after2 = "" }) {
-  const text15 = useCounting(() => time3 ? wordsNow(time3) : "", isSince(time3));
-  return time3 && /* @__PURE__ */ a3("span", { class: time, role: roleOf(isSince(time3)), children: [
+function ElapsedTime({ time: time4, after: after2 = "" }) {
+  const text15 = useCounting(() => time4 ? wordsNow(time4) : "", isSince(time4));
+  return time4 && /* @__PURE__ */ a3("span", { class: time, role: roleOf(isSince(time4)), children: [
     after2,
     text15
   ] });
@@ -7233,8 +7235,8 @@ var Gliding = class extends x {
     this.copies.current.append(copy3);
     return copy3;
   }
-  play(element, frames, time3, onEnd) {
-    const animation = element.animate(frames, time3);
+  play(element, frames, time4, onEnd) {
+    const animation = element.animate(frames, time4);
     if (onEnd) animation.onfinish = onEnd;
     this.running.push(animation);
   }
@@ -7474,7 +7476,7 @@ function ColumnOf({ project: project2, column: { column: column4, name: name8, n
     ] })
   ] });
 }
-function Card({ project: project2, column: column4, card: card6, item: item4, section: section3, icon: icon2, state: state9, after: after2, time: time3 }) {
+function Card({ project: project2, column: column4, card: card6, item: item4, section: section3, icon: icon2, state: state9, after: after2, time: time4 }) {
   const { task: task3, place: place9 } = card6;
   const isDone = column4 === "done";
   const title12 = /* @__PURE__ */ a3("span", { class: title4, children: [
@@ -7490,13 +7492,13 @@ function Card({ project: project2, column: column4, card: card6, item: item4, se
     /* @__PURE__ */ a3(Disc, { icon: item4.icon, isSmall: isDone }),
     isDone ? /* @__PURE__ */ a3("span", { class: ended, children: [
       title12,
-      /* @__PURE__ */ a3(ElapsedTime, { time: time3 })
+      /* @__PURE__ */ a3(ElapsedTime, { time: time4 })
     ] }) : /* @__PURE__ */ a3("span", { class: text4, children: [
       title12,
       about9 && /* @__PURE__ */ a3("span", { class: about, children: about9 }),
       /* @__PURE__ */ a3("span", { class: `${says} ${column4 === "working" ? line : ""} ${colorOf(icon2)}`, children: [
         /* @__PURE__ */ a3("span", { class: state2, children: state9 }),
-        /* @__PURE__ */ a3(ElapsedTime, { time: time3, after: after2 })
+        /* @__PURE__ */ a3(ElapsedTime, { time: time4, after: after2 })
       ] })
     ] })
   ] });
@@ -7822,7 +7824,10 @@ function joined(log, { entries, changed: changed4, first: first5 }, before4) {
   return { entries: all7, gaps: [...gaps] };
 }
 function runningIn(log) {
-  const running2 = log?.entries.filter(({ said: said2 }) => said2.type === "line" && said2.state === "running");
+  const running2 = log?.entries.filter(({ said: said2, since }) => (
+    // A wait for a turn has no state, only a beginning.
+    since !== void 0 || said2.type === "line" && said2.state === "running"
+  ));
   return running2?.map((entry3) => entry3.id).slice(-50) ?? [];
 }
 function droppedFrom({ entries, gaps }) {
@@ -7914,9 +7919,9 @@ function usePresses(choose) {
       press.current = { time: event.timeStamp, hadSelection: isSelecting() };
     },
     onClick: (event) => {
-      const { time: time3, hadSelection } = press.current;
+      const { time: time4, hadSelection } = press.current;
       press.current = { time: Infinity, hadSelection: false };
-      if (hadSelection || isSelecting() || event.timeStamp - time3 > LONG) return;
+      if (hadSelection || isSelecting() || event.timeStamp - time4 > LONG) return;
       choose(event.target);
     },
     onKeyDown: (event) => {
@@ -8230,6 +8235,8 @@ var call = "output_call";
 var opens2 = "output_opens";
 var result = "output_result";
 var what = "output_what";
+var time2 = "output_time";
+var counting2 = "output_counting";
 var running = "output_running";
 var worked = "output_worked";
 var failed3 = "output_failed";
@@ -8446,7 +8453,13 @@ var CALLS = {
   failed: [failed3, "failed"],
   unfinished: [unfinished, "not finished"]
 };
-function Line({ above: above5, entry: { id, said: said2, version: version2 }, isOpen: isOpen2, source, onToggle }) {
+function StepTime({ since, took }) {
+  const isCounting = since !== void 0;
+  const text15 = useCounting(() => stepWords(isCounting ? Date.now() - since : took ?? 0), isCounting);
+  if (!isCounting && !text15) return null;
+  return /* @__PURE__ */ a3("span", { class: `${time2} ${isCounting ? counting2 : ""}`, role: roleOf(isCounting), children: text15 });
+}
+function Line({ above: above5, entry: { id, said: said2, since, took, version: version2 }, isOpen: isOpen2, source, onToggle }) {
   const whole5 = useWhole(source, id, isOpen2, version2);
   const notice5 = isOpen2 && !whole5 && /* @__PURE__ */ a3("p", { class: `${notice4} ${COLORS.quiet}`, children: whole5 === null ? texts_default.output.entry_gone.web : source.canRead ? texts_default.output.reading_entry.web : texts_default.output.entry_not_connected.web });
   if (said2.type === "text") {
@@ -8460,7 +8473,8 @@ function Line({ above: above5, entry: { id, said: said2, version: version2 }, is
   const result3 = [words2, said2.result].filter(Boolean).join(": ");
   const content6 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("span", { class: what, children: said2.words }),
-    result3 && /* @__PURE__ */ a3("span", { class: result, children: result3 })
+    result3 && /* @__PURE__ */ a3("span", { class: result, children: result3 }),
+    /* @__PURE__ */ a3(StepTime, { since, took })
   ] });
   return /* @__PURE__ */ a3("li", { "data-entry": true, children: [
     version2 === void 0 ? /* @__PURE__ */ a3("div", { class: `can-select ${call} ${look}`, children: content6 }) : /* @__PURE__ */ a3("button", { class: `${call} ${opens2} ${look}`, type: "button", "aria-expanded": isOpen2, onClick: onToggle, children: content6 }),
@@ -10891,9 +10905,9 @@ var Camera = class {
     if (isCalm2()) return this.put(to);
     const from = this.at;
     let start2;
-    this.step = (time3) => {
-      start2 ??= time3;
-      const part6 = Math.min(1, (time3 - start2) / DURATION);
+    this.step = (time4) => {
+      start2 ??= time4;
+      const part6 = Math.min(1, (time4 - start2) / DURATION);
       this.at = part6 === 1 ? to : between(from, to, 1 - (1 - part6) ** 3);
       return part6 < 1;
     };
@@ -10904,9 +10918,9 @@ var Camera = class {
     if (isCalm2()) return;
     let { x: x3, y: y3 } = speed;
     let last2;
-    this.step = (time3) => {
-      const passed = time3 - (last2 ?? time3);
-      last2 = time3;
+    this.step = (time4) => {
+      const passed = time4 - (last2 ?? time4);
+      last2 = time4;
       const next3 = { ...this.at, x: this.at.x + x3 * passed, y: this.at.y + y3 * passed };
       this.at = limit3(next3);
       if (this.at.x !== next3.x) x3 = 0;
@@ -10919,9 +10933,9 @@ var Camera = class {
   }
   /** Draws it again where it is, such as in another size of the window. */
   request() {
-    this.frame ||= requestAnimationFrame((time3) => {
+    this.frame ||= requestAnimationFrame((time4) => {
       this.frame = 0;
-      if (this.step && !this.step(time3)) this.step = void 0;
+      if (this.step && !this.step(time4)) this.step = void 0;
       this.draw();
       if (this.step) this.request();
     });
@@ -11467,24 +11481,24 @@ function followAll(element, mover) {
     const now2 = grip();
     mover.onMove(before4.at, now2.at, now2.size / before4.size);
     if (pointers.size > 1) return;
-    const time3 = event.timeStamp;
-    last2 = [...last2.filter((one) => time3 - one.time < MOMENT2), { time: time3, at: now2.at }];
+    const time4 = event.timeStamp;
+    last2 = [...last2.filter((one) => time4 - one.time < MOMENT2), { time: time4, at: now2.at }];
   };
   const onUp = (event) => {
     if (!pointers.delete(event.pointerId)) return;
     if (pointers.size > 0) return void (last2 = []);
-    const time3 = event.timeStamp;
+    const time4 = event.timeStamp;
     if (isMoving) {
       isMoving = false;
-      const [oldest, newest3] = [last2.find((one) => time3 - one.time < MOMENT2), last2.at(-1)];
+      const [oldest, newest3] = [last2.find((one) => time4 - one.time < MOMENT2), last2.at(-1)];
       const took = oldest && newest3 ? newest3.time - oldest.time : 0;
       const speed = (axis2) => took > 0 ? (newest3.at[axis2] - oldest.at[axis2]) / took : 0;
       return mover.onEnd({ x: speed("x"), y: speed("y") }, event.type === "pointercancel");
     }
     if (event.type === "pointercancel") return;
     const at5 = pointOf(event);
-    const isDouble = tap && time3 - tap.time < DOUBLE.time && Math.hypot(at5.x - tap.at.x, at5.y - tap.at.y) < DOUBLE.way;
-    tap = isDouble ? void 0 : { time: time3, at: at5 };
+    const isDouble = tap && time4 - tap.time < DOUBLE.time && Math.hypot(at5.x - tap.at.x, at5.y - tap.at.y) < DOUBLE.way;
+    tap = isDouble ? void 0 : { time: time4, at: at5 };
     if (!isDouble) return;
     hasMoved = true;
     mover.onDoubleTap(at5);
@@ -12638,7 +12652,7 @@ var closed = "ideas_closed";
 
 // src/architect.module.css
 var line7 = "architect_line";
-var time2 = "architect_time";
+var time3 = "architect_time";
 var stop4 = "architect_stop";
 var question = "architect_question";
 var ended2 = "architect_ended";
@@ -12725,7 +12739,7 @@ function Time({ since }) {
     const timer4 = setInterval(() => tick2((count7) => count7 + 1), 1e3);
     return () => clearInterval(timer4);
   }, []);
-  return /* @__PURE__ */ a3("span", { class: time2, children: durationOf(since) });
+  return /* @__PURE__ */ a3("span", { class: time3, children: durationOf(since) });
 }
 
 // src/between.ts
@@ -14228,7 +14242,7 @@ function Title({ task: task3, title: title12, project: project2 }) {
   return /* @__PURE__ */ a3("p", { class: title10, children: project2 !== void 0 && task3 !== null ? /* @__PURE__ */ a3(PageLink, { class: whole3, to: { project: project2, task: task3 }, children: content6 }) : content6 });
 }
 function Row3({ project: project2, item: item4, agent: agent2, isCurrent, canShow, onShow }) {
-  const { icon: icon2, task: task3, title: title12, words: words2, time: time3 } = item4;
+  const { icon: icon2, task: task3, title: title12, words: words2, time: time4 } = item4;
   const row13 = _2(null);
   const [look] = SIGNS[icon2];
   const isWorking = isCurrent && look === "working";
@@ -14260,7 +14274,7 @@ function Row3({ project: project2, item: item4, agent: agent2, isCurrent, canSho
             ", together with ",
             links([agent2.task])
           ] }),
-          /* @__PURE__ */ a3(ElapsedTime, { time: time3, after: " " })
+          /* @__PURE__ */ a3(ElapsedTime, { time: time4, after: " " })
         ] })
       ] })
     }
@@ -16435,7 +16449,7 @@ async function feel(carryOut2) {
   navigator.vibrate?.(failed9 === void 0 ? SENT : FAILED);
   return failed9;
 }
-var sleep3 = (time3) => new Promise((resolve) => setTimeout(resolve, time3));
+var sleep3 = (time4) => new Promise((resolve) => setTimeout(resolve, time4));
 function follow4(handed2, projects) {
   const next3 = handed2.flatMap((one) => {
     const now2 = projects.find(({ project: project2 }) => project2 === one.item.project);
@@ -16714,10 +16728,10 @@ async function ask4(asked) {
   if (answer3.type === "notifications") return answer3.state;
   throw new Problem3(problemIn(answer3)?.[1] ?? NO_ANSWER6);
 }
-function within(time3, promise, problem9) {
+function within(time4, promise, problem9) {
   let timer4;
   const late = new Promise((_3, reject2) => {
-    timer4 = setTimeout(() => reject2(new Problem3(problem9)), time3);
+    timer4 = setTimeout(() => reject2(new Problem3(problem9)), time4);
   });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer4));
 }
@@ -17036,10 +17050,10 @@ var touched;
 var isTouch2 = false;
 function release3() {
   if (!touched) return;
-  const { element, time: time3 } = touched;
+  const { element, time: time4 } = touched;
   touched = void 0;
   const isOver2 = () => touched?.element !== element && element.removeAttribute("data-touched");
-  setTimeout(isOver2, Math.max(0, SHORTEST4 - (performance.now() - time3)));
+  setTimeout(isOver2, Math.max(0, SHORTEST4 - (performance.now() - time4)));
 }
 var isText = (event) => event.target instanceof Element && !!event.target.closest(TEXTS2);
 function reactToTouches() {

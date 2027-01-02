@@ -116,6 +116,21 @@ fn a_long_output_is_only_sent_in_parts() {
 }
 
 #[test]
+fn a_wait_that_ended_has_its_time_when_it_is_not_new_any_more() {
+    let mut all = vec![json!({ "type": "note", "text": "Waits" })];
+    all.extend(vec![call("worked", json!({})); ENTRIES]);
+    let mut log = log(all);
+    log[0].took = Some(134_000);
+    let (_, changed, _) = read(newest(&log, &["7 0".into()], Path::new(PROJECT)));
+    assert_eq!((changed[0].since, changed[0].took), (None, Some(134_000)));
+
+    // Its time is no reason to read all of a call again.
+    let version = open(&log, 1).1;
+    log[1].took = Some(5_000);
+    assert!(version.is_some() && open(&log, 1).1 == version);
+}
+
+#[test]
 fn an_opened_entry_is_complete_and_says_what_is_missing() {
     let changes = json!([{ "path": "/code/shop/a.rs", "kind": "changed", "added": 9, "removed": 1,
         "lines": [{ "removed": [3, "let a = 1;"] }, { "left_out": 8 }, { "added": [12, "let b = 1;"] }] }]);

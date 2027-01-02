@@ -45,7 +45,9 @@ export function joined(log: Log | undefined, { entries, changed, first }: Answer
 
 /** Those that can still change. The server also says how they are when they are not new any more. */
 export function runningIn(log: Log | undefined): string[] {
-  const running = log?.entries.filter(({ said }) => said.type === "line" && said.state === "running");
+  const running = log?.entries.filter(({ said, since }) =>
+    // A wait for a turn has no state, only a beginning.
+    since !== undefined || (said.type === "line" && said.state === "running"));
   return running?.map((entry) => entry.id).slice(-50) ?? [];
 }
 

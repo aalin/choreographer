@@ -1942,6 +1942,14 @@ pub struct Entry {
     /// Stays the same when the entry changes: the numbers of the run and of the entry in it.
     pub id: String,
     pub said: Said,
+    /// When it began, as long as it runs or waits. Milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub since: Option<i64>,
+    /// How long it took, in milliseconds, once it has ended. Nothing if that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub took: Option<u64>,
     /// Only there if [`FromPage::ReadEntry`] has more to show. Another number says that this has
     /// changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

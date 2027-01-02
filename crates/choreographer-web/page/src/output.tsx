@@ -5,6 +5,7 @@ import { Component, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import texts from "../../../choreographer-texts/texts.json";
 import { useAnchored } from "./anchored";
+import { roleOf, useCounting } from "./elapsed";
 import { useFollowing } from "./following";
 import * as headings from "./headings.module.css";
 import { useKeptState } from "./kept";
@@ -18,6 +19,7 @@ import { type Reading, type Source, useOutput, useWhole, type Wholes } from "./r
 import { addressOf, type Route } from "./route";
 import { COLORS } from "./status";
 import type { AssignmentId, CallState, Entry, ProjectId } from "./types";
+import { stepWords } from "./when";
 
 /** How far above the screen older entries are read. */
 const AHEAD = "200px";
@@ -214,9 +216,18 @@ const CALLS: Record<CallState, [look: string, words: string | undefined]> = {
   unfinished: [styles.unfinished, "not finished"],
 };
 
+/** How long a step took, or takes until now. On its own, because only this is drawn again each second. */
+function StepTime({ since, took }: Pick<Entry, "since" | "took">) {
+  const isCounting = since !== undefined;
+  const text = useCounting(() => stepWords(isCounting ? Date.now() - since : took ?? 0), isCounting);
+  // While it counts, it has its place from the beginning.
+  if (!isCounting && !text) return null;
+  return <span class={`${styles.time} ${isCounting ? styles.counting : ""}`} role={roleOf(isCounting)}>{text}</span>;
+}
+
 type LineProps = Omit<DrawnProps, "onToggle"> & { onToggle: (event: MouseEvent) => void };
 
-function Line({ above, entry: { id, said, version }, isOpen, source, onToggle }: LineProps) {
+function Line({ above, entry: { id, said, since, took, version }, isOpen, source, onToggle }: LineProps) {
   const whole = useWhole(source, id, isOpen, version);
   const notice = isOpen && !whole && (
     <p class={`${styles.notice} ${COLORS.quiet}`}>
@@ -244,6 +255,7 @@ function Line({ above, entry: { id, said, version }, isOpen, source, onToggle }:
     <>
       <span class={styles.what}>{said.words}</span>
       {result && <span class={styles.result}>{result}</span>}
+      <StepTime since={since} took={took} />
     </>
   );
   return (

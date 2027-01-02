@@ -20,11 +20,13 @@
   margin-top: 0.65rem;
 }
 
-/* A compact row. What was done gives way to its result. */
+/* A compact row. What was done gives way to its result, and both to its time. */
 .call {
+  --gap: 0.6rem;
+  --arrow: 0.85rem;
   position: relative;
   display: flex;
-  gap: 0.6rem;
+  gap: var(--gap);
   justify-content: space-between;
   padding: 0.35rem 0.6rem 0.35rem 1.5rem;
   border: 1px solid var(--rail);
@@ -57,6 +59,7 @@
 
 .opens::after {
   flex: none;
+  width: var(--arrow);
   color: var(--accent);
   font-size: 1.375rem;
   line-height: 1;
@@ -111,6 +114,24 @@
   flex: 0 1 auto;
   max-width: 50%;
   color: var(--quiet);
+}
+
+/* Its digits have equal width, as all of this font. */
+.time {
+  flex: none;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+/* Ends where it does in rows with an arrow. */
+.call:not(.opens) > .time {
+  margin-right: calc(var(--arrow) + var(--gap));
+}
+
+/* As wide as "59m 59s", so that the words beside it do not move when it gets longer. */
+.counting {
+  min-width: 7ch;
+  text-align: right;
 }
 
 .running {

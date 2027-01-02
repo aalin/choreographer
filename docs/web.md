@@ -139,6 +139,8 @@ A task that an agent works on opens with Work. If it waits for your decision, th
 
 Work begins with the newest output. Scroll back to read it from the beginning of the last run. A line with a `›` has more to show: tap it to see the whole command with its output, the changed lines of files, all steps or an error, and tap it again to close it. "Show all of it" does the same for a long message. What you opened stays open while new output arrives. If lines are missing in the middle of a long output, the page says how many.
 
+At the right edge, a line says how long its step took, or counts how long it has been running or waiting for its turn. Steps of less than 2 seconds have no time, and the time of an agent's own command includes its wait for a turn.
+
 ### List, board and graph
 
 **List**, **Board** and **Graph**, the switch below the name of the project, show the same tasks in three ways. The switch, the button with two bars that pauses the project (a triangle lets it go on) and the bar at the bottom stay where they are. The back gesture of your phone, `esc` or a tap on "Plan" leads from the board or the graph to the list, and "Inbox" to the Inbox at once. When you come back from the planner, you see what you left. Each view stays as you left it. On the board and in the graph with boxes, a sideways swipe never leads to another place: swipe on the name of the project, or tap a place in the bar. In a wide window, the board and the graph fill its width.

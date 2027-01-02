@@ -225,6 +225,14 @@ export type Entry = {
  */
 id: string, said: Said,
 /**
+ * When it began, as long as it runs or waits. Milliseconds since the Unix epoch.
+ */
+since?: number,
+/**
+ * How long it took, in milliseconds, once it has ended. Nothing if that is not known.
+ */
+took?: number,
+/**
  * Only there if [`FromPage::ReadEntry`] has more to show. Another number says that this has
  * changed.
  */

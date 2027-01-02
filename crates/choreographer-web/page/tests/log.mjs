@@ -31,6 +31,15 @@ test("an open entry stays open when new output arrives, also when it changes its
   assert.deepEqual(runningIn(log), []);
 });
 
+test("a wait that has ended gets its time, also when it is not new any more", () => {
+  const wait = (times) => ({ ...entry(0, undefined, null), ...times });
+  let log = joined(undefined, { ...answer(0, 0), entries: [wait({ since: 5_000 })] });
+  assert.deepEqual(runningIn(log), ["7 0"]);
+  log = joined(log, answer(1, 20, { changed: [wait({ took: 3_000 })] }));
+  assert.deepEqual([log.entries[0].since, log.entries[0].took], [undefined, 3_000]);
+  assert.deepEqual(runningIn(log), []);
+});
+
 test("older entries fill the gaps until the beginning", () => {
   let log = joined(undefined, answer(80, 99));
   assert.deepEqual([shown(log)[0], droppedFrom(log)], ["gap", 0]);

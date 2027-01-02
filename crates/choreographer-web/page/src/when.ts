@@ -15,14 +15,20 @@ export function ageOf(at: number): string {
   return minutes < 2880 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
 }
 
-/** How long something takes until now, such as "1m 12s", in the words of the TUI. */
-export function durationOf(since: number): string {
+/** How long something takes until now, such as "1m 12s". */
+export const durationOf = (since: number) => exactWords(Date.now() - since);
+
+/** A duration in milliseconds with its seconds, such as "1m 12s", in the words of the TUI. */
+function exactWords(duration: number): string {
   // The clock of the phone can be behind that of the computer.
-  const all = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  const all = Math.max(0, Math.floor(duration / 1000));
   const [hours, minutes, seconds] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, all % 60];
   if (hours > 0) return `${hours}h ${minutes}m`;
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
+
+/** The time of a step of a worker, in milliseconds. Short ones have none, so that the long ones stand out. */
+export const stepWords = (duration: number) => (duration < 2000 ? "" : exactWords(duration));
 
 /** A duration in milliseconds, such as "40s", "12m", "3h 5m" or "2d 4h". The same as `words` in the core's `times.rs`. */
 export function durationWords(duration: number): string {

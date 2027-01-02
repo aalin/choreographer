@@ -84,6 +84,8 @@ fn in_short(entry: &activity::Entry, project: &Path) -> Entry {
     Entry {
         id: name(entry.id),
         said,
+        since: entry.since,
+        took: entry.took,
         version: has_more.then(|| version(&entry.what)),
     }
 }
