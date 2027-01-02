@@ -116,7 +116,7 @@ export type Change = { kind: ChangeKind,
 task: TaskId | null, title: string, details: Array<ChangeDetail>, };
 export type ChangeDetail = { "type": "line", text: string, } | { "type": "text",
 /**
- * Such as "Specification". The description has none.
+ * Such as "Instructions". The description has none.
  */
 name: string | null, text: Array<Block>,
 /**

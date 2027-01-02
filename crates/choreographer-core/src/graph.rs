@@ -947,7 +947,7 @@ impl Graph {
                 !description.is_empty() && new.description.is_empty(),
                 "No description any more",
             ),
-            (spec_gone, "No specification any more"),
+            (spec_gone, "No instructions any more"),
             (
                 !paths.is_empty() && new.paths.is_empty(),
                 "No likely changes any more",
@@ -1005,7 +1005,7 @@ impl Graph {
         }
         lines.extend(Detail::text(None, &task.description));
         let specification = task.specification.as_deref().unwrap_or_default();
-        lines.extend(Detail::text(Some("Specification"), specification));
+        lines.extend(Detail::text(Some("Instructions"), specification));
         if !task.paths.is_empty() {
             let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
             lines.push(Detail::Line(format!(
@@ -1995,7 +1995,7 @@ mod tests {
             "Needs no other task any more",
             "Not in a milestone any more",
             "No description any more",
-            "No specification any more",
+            "No instructions any more",
             "No likely changes any more",
             "No model of its own any more",
             "No choice about the approach any more",
@@ -2147,7 +2147,7 @@ mod tests {
         let found = old.differences(&next);
         let expected = [
             text(None, "One\n\n- a\n- b", "One\n\n- a"),
-            text(Some("Specification"), "Do it", ""),
+            text(Some("Instructions"), "Do it", ""),
         ];
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].details, expected);

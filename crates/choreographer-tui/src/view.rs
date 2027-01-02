@@ -3340,7 +3340,7 @@ pub(crate) mod tests {
         let shown = sized(&app, 120, 40);
         for text in [
             "~ 1 Base",
-            "\u{258e} Specification:",
+            "\u{258e} Instructions:",
             "\u{258e} \u{2026}",
             "\u{258e}   \u{2022} new point",
             "\u{258e} \u{2502} let b = 3;",

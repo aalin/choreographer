@@ -220,7 +220,7 @@ For a question, choose an option and add a comment if you like, or write your ow
 
 ## Accept or reject a new plan
 
-For a new plan, you see who proposes it and why, and then each task and milestone that is added, changed or removed. Specifications are closed at first: tap one to read it. For a changed text, you can also open the one until now. "Accept" needs one tap. "Reject" asks for a comment for the planner, which may stay empty. If the plan changes while you read, the page shows the new state, and you can accept it after "Read it again".
+For a new plan, you see who proposes it and why, and then each task and milestone that is added, changed or removed. Instructions are closed at first: tap them to read them. For a changed text, you can also open the one until now. "Accept" needs one tap. "Reject" asks for a comment for the planner, which may stay empty. If the plan changes while you read, the page shows the new state, and you can accept it after "Read it again".
 
 ## Approve an approach
 

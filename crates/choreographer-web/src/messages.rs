@@ -1142,7 +1142,7 @@ pub enum ChangeDetail {
         text: String,
     },
     Text {
-        /// Such as "Specification". The description has none.
+        /// Such as "Instructions". The description has none.
         name: Option<String>,
         text: Vec<Block>,
         /// The text that it replaces. Empty if there was none.

@@ -432,7 +432,7 @@ fn a_proposal_is_sent_with_everything_that_it_changes() {
         ),
         (
             (ChangeKind::Changed, Some(2), "Task 2".into()),
-            vec![text(Some("Specification"), "# Goal\n\nNew", "Old")],
+            vec![text(Some("Instructions"), "# Goal\n\nNew", "Old")],
         ),
         ((ChangeKind::Removed, Some(5), "Task 5".into()), Vec::new()),
     ];
