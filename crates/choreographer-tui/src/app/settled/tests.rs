@@ -135,13 +135,24 @@ fn a_new_entry_does_not_move_the_list_and_stays_unread() {
     assert_eq!(row_of(&app, "Side 1?"), before);
     assert!(!shown(&app).contains("Side 3?"));
     assert_eq!(
-        click_text(&mut app, SIZE, "All as read"),
+        click_text(&mut app, SIZE, "Mark all as read"),
         mark(SettledRead::UpTo(SettledId(2)))
     );
     assert_eq!(press(&mut app, 'r'), mark(SettledRead::One(SettledId(2))));
     click_text(&mut app, SIZE, "1 newer");
     assert!(shown(&app).contains("Side 3?"));
     assert_eq!(press(&mut app, 'a'), mark(SettledRead::UpTo(SettledId(3))));
+}
+
+#[test]
+fn all_can_be_marked_as_read_where_the_button_has_no_room() {
+    for (width, text) in [(NARROW.0, "Mark all as read"), (50, "mark all as read")] {
+        let mut app = listing(vec![decision(1)], false);
+        assert_eq!(
+            click_text(&mut app, (width, NARROW.1), text),
+            mark(SettledRead::UpTo(SettledId(1)))
+        );
+    }
 }
 
 #[test]

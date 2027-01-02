@@ -6,7 +6,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 - Search the symbol. `rg '^//!' crates/<crate>/src` shows each module's purpose.
 - Never read whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
-- Unit tests are in `mod tests` at the end of a file, or in `tests.rs` of the module.
+- Unit tests: `mod tests` at the end of a file, or `tests.rs`.
 
 ## Crates (in `crates/`)
 
@@ -14,8 +14,9 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.
+- `choreographer-texts`: texts of TUI and page.
 - `choreographer-tui`: the terminal client.
-- `choreographer-web`: the web page and its server.
+- `choreographer-web`: web page and server.
 - `choreographer`: the binary with its commands (`main.rs`), the MCP server (`mcp.rs`) and the integration tests.
 
 ## Where changes begin
@@ -72,7 +73,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git sees no conflict if two changes raise it, so compare it when adapting.
 - **Colors are constants in `theme.rs`**, named by what they mean. Only `theme/` mentions others. Add new ones to `theme/palette.rs`, and their backgrounds to `theme/readable.rs`.
 - **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
-- **Texts for the user are plain and short**, with the same words. Take the names of states from the core's `state.rs`.
+- **Texts for the user are plain and short**, with the same words. Those of TUI and page: `crates/choreographer-texts/texts.json`, except built sentences. Names of states: core's `state.rs`.
 - **Start programs only with `choreographer_client::start`**, also in tests. Clippy rejects other ways, and `start.rs` says why.
 - **The core does no I/O**, and only the daemon opens the database.
 - **Texts of agents and commands can contain anything.** Clean them with `text.rs` in the daemon before they reach a client.
@@ -80,7 +81,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ## Tests
 
-Write few, focused tests, and run only yours, once. `bin/check` runs when you hand in.
+Write few, focused tests. Run only yours, once. `bin/check` runs when you hand in.
 
 `-q` and `tail` keep the output short. Always add `-p choreographer`, so Cargo reuses builds:
 
@@ -108,7 +109,7 @@ cargo fmt --all
 - `docs/architecture.md`: terms, and why things are as they are.
 - `docs/quirks.md`: surprises with agents, processes, git, terminals, Chrome and tests. Read it before such work.
 - `docs/mcp.md`: connected agents.
-- `docs/lessons-risks-questions.md`: known risks and open questions.
+- `docs/lessons-risks-questions.md`: risks, open questions.
 - `docs/decisions/`: experiments, such as stopping agents (0003) and worktrees with build output (0004).
 - `README.md`: how the program is used.
 

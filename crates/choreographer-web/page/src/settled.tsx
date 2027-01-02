@@ -3,6 +3,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { ask } from "./api";
 import * as boxes from "./boxes.module.css";
 import { joined, type List, markRead, upTo } from "./decisions";
@@ -153,7 +154,7 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
           disabled={!canRead || isMarking}
           onClick={() => mark(first.id, true)}
         >
-          All as read
+          {texts.decisions.mark_all_as_read}
         </button>
       )}
     </>

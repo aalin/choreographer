@@ -1,0 +1,9 @@
+{
+  "decisions": {
+    "mark_all_as_read": "Mark all as read",
+    "mark_all_as_read_hint": { "tui": "mark all as read" }
+  },
+  "ideas": {
+    "empty_new": "What do you have in mind? Describe your idea and we will come up with a proposal."
+  }
+}

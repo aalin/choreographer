@@ -7,6 +7,7 @@ members = [
     "crates/choreographer-core",
     "crates/choreographer-daemon",
     "crates/choreographer-syntax",
+    "crates/choreographer-texts",
     "crates/choreographer-tui",
     "crates/choreographer-web",
 ]
@@ -22,6 +23,7 @@ choreographer-client = { path = "crates/choreographer-client" }
 choreographer-core = { path = "crates/choreographer-core" }
 choreographer-daemon = { path = "crates/choreographer-daemon" }
 choreographer-syntax = { path = "crates/choreographer-syntax" }
+choreographer-texts = { path = "crates/choreographer-texts" }
 choreographer-tui = { path = "crates/choreographer-tui" }
 choreographer-web = { path = "crates/choreographer-web" }
 clap = { version = "4", features = ["derive"] }

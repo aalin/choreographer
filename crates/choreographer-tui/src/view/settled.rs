@@ -12,6 +12,7 @@ use choreographer_core::assignment::Assignment;
 use choreographer_core::graph::listed;
 use choreographer_core::question::title;
 use choreographer_core::settled::{Settled, SettledBy, Subject, Work};
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -36,8 +37,9 @@ pub fn buttons(app: &App) -> Vec<Vec<Span<'static>>> {
     texts.map(|text| style::action("E", &text)).to_vec()
 }
 
-/// The tabs of the window, in the line with its title.
-pub fn draw_tabs(frame: &mut Frame<'_>, app: &App, list: &PermissionList, window: Rect) {
+/// The tabs of the window, in the line with its title. Returns whether the button that marks all as
+/// read has no room there.
+pub fn draw_tabs(frame: &mut Frame<'_>, app: &App, list: &PermissionList, window: Rect) -> bool {
     let title = Rect::new(window.x + 1, window.y, window.width.saturating_sub(2), 1);
     let title = title.intersection(window);
     let count = |count| match count {
@@ -77,13 +79,16 @@ pub fn draw_tabs(frame: &mut Frame<'_>, app: &App, list: &PermissionList, window
         }
         frame.render_widget(Line::from(tab), place);
     }
-    let all = style::action("a", "All as read");
+    let all = style::action("a", texts::decisions::MARK_ALL_AS_READ);
     let width = style::width(&all);
-    if list.tab == Tab::Decisions && app.new_decisions() > 0 && x + width <= title.right() {
+    let is_wanted = list.tab == Tab::Decisions && app.new_decisions() > 0;
+    let has_room = x + width <= title.right();
+    if is_wanted && has_room {
         let place = Rect::new(title.right() - width, title.y, width, 1);
         hits.add(place, Target::Key(KeyCode::Char('a').into()));
         frame.render_widget(Line::from(all), place);
     }
+    is_wanted && !has_room
 }
 
 pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
@@ -99,7 +104,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
     let y = screen.y + (screen.height.saturating_sub(height)) / 2;
     let area = Rect::new(x, y, width, height).intersection(screen);
     let inner = find::draw_box(frame, app, "Connected agents", area, Area::Permissions);
-    draw_tabs(frame, app, list, area);
+    let lacks_button = draw_tabs(frame, app, list, area);
     let decisions = &list.decisions;
     decisions.is_narrow.set(is_narrow);
     let mut hints = vec![("esc", "close"), ("\u{2191}\u{2193}", "move")];
@@ -138,6 +143,10 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
         if decisions.chosen().is_some_and(|entry| !entry.is_read) {
             hints.insert(1, ("r", "mark as read"));
         }
+    }
+    if lacks_button {
+        // A narrow window has no room for the last ones.
+        hints.insert(1, ("a", texts::decisions::MARK_ALL_AS_READ_HINT));
     }
     hints.push(("tab", "permissions"));
     draw_keys(frame, app, area, area.width, &hints);

@@ -13,6 +13,7 @@ workspace = true
 choreographer-client.workspace = true
 choreographer-core.workspace = true
 choreographer-syntax.workspace = true
+choreographer-texts.workspace = true
 flate2.workspace = true
 image.workspace = true
 jiff.workspace = true

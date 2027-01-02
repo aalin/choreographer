@@ -2,6 +2,7 @@
 // conversation of the one that is open.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { hasNew, seenWith } from "./answers";
 import { Bar, BarRow } from "./bar";
 import { useCovered } from "./covered";
@@ -260,7 +261,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
           : isUnread && <p class={`can-select ${talks.hint} ${COLORS.bad}`} role="alert">{talk.problem}</p>}
         isNew={isNew || (isBegunHere && !messages)}
         isReady={isNew ? !!ideas : undefined}
-        hint="What do you have in mind? Describe it, and an agent looks at the code and asks what is still open. Nothing changes in the plan."
+        hint={texts.ideas.empty_new}
         answer={(question) => (
           <AnswerLink
             to={{ ...place, question: { work: null, id: question } }}

@@ -42,6 +42,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 | `choreographer-daemon` | Scheduling, storage, processes, git, worktrees, settings and the adapters for Claude Code and Codex |
 | `choreographer-client` | Connects to the daemon, starts it if necessary, knows where files are, and has the color themes |
 | `choreographer-syntax` | Finds keywords, strings, comments and more in code, and its functions and types, with tree-sitter. For the lines of a diff, also the words that changed. It knows no colors and no terminal |
+| `choreographer-texts` | The texts that the TUI and the web page show, from `texts.json` |
 | `choreographer-tui` | The terminal client |
 | `choreographer-web` | The page for the phone, and the server that protects it |
 | `choreographer` | The binary: commands, the MCP server and the daemon's entry point |
@@ -198,7 +199,7 @@ Good places to start reading:
   - *Nothing is claimed about decisions from before the record.* They have no row, clients get no author, and agents read that an approach was approved, but not by whom.
   - *Connected agents name a question or an approach with an `AskedId`*, such as `worker-12` or `approach-5-2`. It has the origin, because the numbers of different origins can be the same. `asked.rs` in the core writes and reads it.
   - *The decisions of connected agents are a list for you.* `Command::ListSettled` reads it in portions, newest first. `Command::MarkSettledRead` marks one, or all up to one that you saw, so a decision that has just arrived stays unread. This counts for all clients, which hear of it with `Event::SettledChanged`. What was read stays in the list.
-  - *The TUI reads all loaded portions again after each change*, because what was read can be anywhere in them. It keeps the chosen and the first visible entry by their numbers, so new ones do not move the list. “All as read” goes up to the newest one that was on the screen.
+  - *The TUI reads all loaded portions again after each change*, because what was read can be anywhere in them. It keeps the chosen and the first visible entry by their numbers, so new ones do not move the list. “Mark all as read” goes up to the newest one that was on the screen.
   - *Connected agents decide through `deciding.rs` in the daemon*, which checks the permission, whether the planner still has the question, and whether something was settled before. The store checks none of this except that a decision is made only once. A repeated decision is recognized by the name, the answers and the changes, and not by the reason.
   - *Those who asked never read the reason*, so that a worker does not take it for what it has to change.
   - *A decision of an idea belongs to the connected agent that answered its question*, whatever the agent of the idea says (`Store::connected_decider`). Workers and reviewers read such decisions under a heading of their own.
@@ -388,6 +389,18 @@ This does not stop an agent that hides. It runs as you, so it can detach its com
 - **The approval of a connected agent is not that of the user.** `reviews.reviewer` is `connected`. So work that is adapted afterwards is reviewed like before, and what is new is still compared with the version that the user saw.
 - **Connected agents can send the same work back only a few times in a row** (`Store::connected_requests`), counted since the last decision of the user. An approval is still possible then, because it ends the rounds. The number is only in the user's `config.toml`.
 - **A permission counts for all connected agents of the project**, because the name of an agent is only what its program says.
+
+## The texts of both apps
+
+`crates/choreographer-texts/texts.json` has the texts of the TUI and the web page, so that a person can find and change one without searching the code. They become part of the program when it is built. Nothing reads the file while it runs, and users cannot replace it.
+
+- **What belongs there:** texts that stand on their own, such as buttons, the words beside a key, titles, explanations and the texts of empty screens. New ones go there, too.
+- **What does not:** sentences built from parts, such as a state with the number of a task, because the file has no placeholders. Names of states, which are in the core's `state.rs`. Output of commands, errors of the daemon and what agents are told. Keys themselves, because the code reacts to them.
+- **Both apps use the same text for the same thing.** An entry has `.tui` or `.web` only where the apps differ, such as in a key, or if only one of them has the text. `"name": "..."` is for both, and `"name": { "tui": "...", "web": "..." }` for each its own, or for one of them if the other is left out.
+- **To add a text,** put it into the group of the place where it is shown. Use it in Rust as `texts::ideas::EMPTY_NEW`, after `use choreographer_texts::tui as texts`, and in the page as `texts.ideas.empty_new`, after `import texts from "../../../choreographer-texts/texts.json"`. There, a text only for the page ends with `.web`. Then run `bin/build-web`. A line break in a text is `\n`. The server of the page can use `choreographer_texts::web`.
+- **Mistakes do not reach users.** A wrong name does not compile, and neither does an empty text or a name that is there twice. A test finds entries that nothing uses, by searching the code of the apps for the name with its group. So always write both together. The compiler cannot do this, because it does not see what the page uses.
+- **The file is JSON, because both sides can read it.** TypeScript and esbuild import it, so there is no second file with the texts for the page. They cannot read TOML. For Rust, a `build.rs` makes constants that are not in the repository.
+- **The built page has the whole file**, also the texts of the TUI. So run `bin/build-web` after each change of it. `bin/check` says if that is missing. Importing only some groups would keep the others out, but then esbuild renames variables in the whole page with each new group.
 
 ## The web page
 
