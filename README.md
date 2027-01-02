@@ -183,6 +183,8 @@ If arrows cross tasks in the picture of D2, `d2 --pad 20 --layout elk - plan.svg
 
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 
+You can also ask the planner, the agent of an idea or the architect how Choreographer works or is set up. They look it up in this file and in [docs/mcp.md](docs/mcp.md), in the version that belongs to the daemon that runs, and so can your connected agents.
+
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
 
 **A repository's own agent settings do not apply**, also if you trust it in Claude Code or Codex, because they could run code without asking you. This is about `.claude/settings.json`, `.codex`, and skills with hooks or embedded commands. The output of a run says what was left out. If you want such a hook, put it into your own settings in `~/.claude` or `~/.codex`, which always apply, or use a [check](#settings). Instructions such as `CLAUDE.md` and `AGENTS.md` still count. If something was left out, agents read some of them and the skills as ordinary files.

@@ -11,6 +11,7 @@ mod conflicts;
 mod context;
 mod deciding;
 mod decisions;
+mod documentation;
 mod files;
 mod fresh;
 mod generated;

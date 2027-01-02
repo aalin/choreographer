@@ -1055,6 +1055,17 @@ fn planning_tools() -> Value {
                 "properties": { "text": { "type": "string", "description": "Words, or their beginnings, in any order. Nothing else has a meaning." } },
                 "required": ["text"]
             }
+        },
+        {
+            "name": "read_documentation",
+            "description": "Look up how Choreographer itself works, is used or is set up, in its own documentation, which has the keys, the settings, the web page and connected agents. If the user asks about that, use this instead of guessing, and say so if it has no answer. Not for other questions, because each call costs tokens. With words, it returns the best passages in short form, each with a number. With that number, it returns the passage in full. With neither, it returns all headings.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "words": { "type": "string", "description": "A few words, or their beginnings, in any order, such as the name of a setting, a key or a subject. The documentation is in English." },
+                    "passage": { "type": "integer", "minimum": 1, "description": "The number of a passage from an earlier answer, to read all of it. Leave out the words then." }
+                }
+            }
         }
     ])
 }
@@ -1483,6 +1494,7 @@ mod tests {
             let names = names(role);
             assert!(names.contains(&"read_plan".into()));
             assert!(names.contains(&"search".into()));
+            assert!(names.contains(&"read_documentation".into()));
             assert!(worker.iter().all(|name| !names.contains(&(*name).into())));
         }
     }

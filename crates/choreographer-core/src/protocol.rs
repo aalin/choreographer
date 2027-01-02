@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 60;
+pub const PROTOCOL: u32 = 61;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -727,6 +727,12 @@ pub enum PlanCall {
     },
     /// Find what was written in the project.
     Search { text: String },
+    /// Look up how Choreographer works, in its own documentation. Without both, all headings.
+    ReadDocumentation {
+        words: Option<String>,
+        /// The number of a passage, to read all of it. The words do not count then.
+        passage: Option<usize>,
+    },
     ChangePlan {
         /// The revision that the author looked at.
         revision: i64,

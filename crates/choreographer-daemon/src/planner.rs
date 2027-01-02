@@ -4,6 +4,7 @@
 use crate::agent::{Agent, Reader, Role};
 use crate::config::{ProjectConfig, Workspace};
 use crate::decisions;
+use crate::documentation;
 use crate::history;
 use crate::images::{self, Attached};
 use crate::server::{Server, State};
@@ -865,6 +866,9 @@ impl State {
                 history::read(&self.store, project, wanted)
             }
             PlanCall::Search { text } => Ok(listed(&self.store.search(project, &text)?)),
+            PlanCall::ReadDocumentation { words, passage } => {
+                documentation::look_up(words.as_deref(), passage)
+            }
             PlanCall::CancelWork { task, reason } => {
                 only_planner(author, "only the planner can cancel work by its task")?;
                 let assignment = self.work_on(project, task)?;

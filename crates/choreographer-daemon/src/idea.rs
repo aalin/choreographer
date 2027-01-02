@@ -44,6 +44,7 @@ pub(crate) fn may_call(call: &PlanCall) -> bool {
             | PlanCall::ReadTask { .. }
             | PlanCall::ReadHistory { .. }
             | PlanCall::Search { .. }
+            | PlanCall::ReadDocumentation { .. }
     )
 }
 
@@ -1183,6 +1184,7 @@ mod tests {
         };
         call(json!({ "tool": "read_plan" })).unwrap();
         call(json!({ "tool": "search", "text": "x" })).unwrap();
+        call(json!({ "tool": "read_documentation", "words": "max_workers" })).unwrap();
         for refused in [
             json!({ "tool": "change_plan", "revision": 0, "reason": "x", "edits": [] }),
             json!({ "tool": "cancel_work", "task": 1, "reason": "x" }),

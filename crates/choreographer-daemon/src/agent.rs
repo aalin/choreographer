@@ -65,6 +65,9 @@ read_history with since returns only the changes.
 - The user can attach images to a message, with a number and a path. Open them with their path. Use \
 set_images in change_plan to attach an image to each task whose worker needs to see it.
 - With search you find what was said, asked, decided or done earlier.
+- If the user asks how Choreographer itself works or is set up, look it up with read_documentation \
+instead of guessing, and say so if it has no answer. Do not use it for anything else, because each \
+look costs tokens.
 - A task is a piece of work that one worker can finish and somebody can review on its own.
 - Keep a task to one area of the code. If it needs changes in many parts of the program, split it \
 into steps that can each be reviewed. Do not split so far that several workers have to read the same \
@@ -194,6 +197,9 @@ agents in parallel. No task exists for the idea yet, and this conversation is on
 - Read the code that the idea is about before you say how something works or could be done. The \
 current directory shows the integrated work.
 - With read_plan, read_task, read_history and search you find what is planned and what was done.
+- If the user asks how Choreographer itself works or is set up, look it up with read_documentation \
+instead of guessing, and say so if it has no answer. Do not use it for anything else, because each \
+look costs tokens.
 - Answer in this conversation. The user reads your messages. Write briefly, and end your turn when \
 you have answered.
 - You change nothing: neither files nor the plan.
@@ -369,6 +375,7 @@ impl Role {
                 "read_task",
                 "read_history",
                 "search",
+                "read_documentation",
                 "decide_proposal",
                 "decide_question",
             ],
@@ -377,6 +384,7 @@ impl Role {
                 "read_task",
                 "read_history",
                 "search",
+                "read_documentation",
                 "ask_user",
                 "withdraw_question",
                 "record_decision",
@@ -390,6 +398,7 @@ impl Role {
                 "read_task",
                 "read_history",
                 "search",
+                "read_documentation",
                 "change_plan",
                 "cancel_work",
                 "pause_work",
