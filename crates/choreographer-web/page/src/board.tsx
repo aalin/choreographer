@@ -26,19 +26,21 @@ type BoardProps = {
   isStopped: boolean;
   heard: Heard;
   isCurrent: boolean;
+  /** Whether it looks as if it may be old. */
+  isOld: boolean;
 };
 
 type Props = BoardProps & ViewState & { isReplaced: boolean };
 
-export function BoardPage({ isOpen, hasKeys, isReplaced, project, isStopped, heard, isCurrent }: Props) {
+export function BoardPage({ isOpen, hasKeys, isReplaced, project, isStopped, heard, isCurrent, isOld }: Props) {
   return (
     <ViewPart {...{ isOpen, hasKeys, isReplaced, project }} name="Board">
-      <Board {...{ project, isStopped, heard, isCurrent }} />
+      <Board {...{ project, isStopped, heard, isCurrent, isOld }} />
     </ViewPart>
   );
 }
 
-function Board({ project, isStopped, heard, isCurrent }: BoardProps) {
+function Board({ project, isStopped, heard, isCurrent, isOld }: BoardProps) {
   const page = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const board = isStopped ? undefined : heard.board;
@@ -57,7 +59,7 @@ function Board({ project, isStopped, heard, isCurrent }: BoardProps) {
       <div ref={top} class={`${bars.rowGround} ${styles.top}`}>
         {board && hasCards && <Row columns={board.columns} inView={inView} onShow={show} />}
       </div>
-      <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>
+      <div class={`${styles.content} ${isOld ? states.old : ""}`}>
         {board && hasCards && (
           <Gliding changes={[board, heard.sections]}>
             <div

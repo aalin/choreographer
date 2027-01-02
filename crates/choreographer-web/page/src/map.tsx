@@ -23,13 +23,15 @@ type Props = {
   sections: Section[] | undefined;
   /** Otherwise nobody knows whether anything still runs, so nothing moves. */
   isCurrent: boolean;
+  /** Whether it looks as if it may be old. */
+  isOld: boolean;
   /** Scrolls to a task that is not finished. */
   onShow: (task: TaskId) => void;
 };
 
 const NEW = "New in a plan";
 
-export function PlanMap({ of, agents: known, handed = [], sections, isCurrent, onShow }: Props) {
+export function PlanMap({ of, agents: known, handed = [], sections, isCurrent, isOld, onShow }: Props) {
   const project = of.id;
   const agents = known ?? [];
   // The others are at their tasks, or in the conversation with the planner.
@@ -41,7 +43,7 @@ export function PlanMap({ of, agents: known, handed = [], sections, isCurrent, o
   const others = agents.filter(({ task }) => task === null || !stops.has(task));
   const link = (proposal: ProposalId) => ({ project, proposal });
   return (
-    <div ref={map}>
+    <div ref={map} class={isOld ? styles.old : ""}>
       {known?.length === 0 && <p class={`${styles.above} ${styles.nothing}`}>Nothing runs.</p>}
       {others.length > 0 && (
         <ul class={styles.above}>

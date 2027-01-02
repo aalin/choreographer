@@ -16,6 +16,7 @@ import * as keys from "./keys.module.css";
 import { keepScope, known, knownScope, type Scope } from "./known";
 import { PageLink } from "./links";
 import { useLive } from "./live";
+import { useLooksOld } from "./looks-old";
 import { TaskNumbers } from "./number";
 import { type Route, type ViewName } from "./route";
 import { CardShape } from "./shapes";
@@ -68,6 +69,8 @@ export function Inbox({ isShown, current, cards, viewOf, opening, problem, onLis
   // Without the daemon, no project is open. What waited before is still more than nothing.
   const isLost = !!last && !!problemIn(last);
   const isCurrent = waiting.isCurrent && !isLost;
+  const isOld = waiting.isOld || isLost;
+  const areLimitsOld = useLooksOld(now, isShown, !!areLimitsNew);
   const kept = useRef<{ open: Waiting[]; cards: Card[] }>(undefined);
   if (waiting.projects && !(isLost && kept.current)) kept.current = { open: waiting.projects, cards };
   const open = kept.current?.open.filter((one) => scope === "all" || one.project === current);
@@ -89,7 +92,7 @@ export function Inbox({ isShown, current, cards, viewOf, opening, problem, onLis
       ? { title: "Projects", state: projects ? countOf(projects) : now[1], status: now }
       : topOf(project ?? before, now)),
     limits,
-    areLimitsCurrent: areLimitsNew,
+    areLimitsOld,
   });
   return (
     <main ref={page} class={styles.page} aria-label="Inbox">
@@ -102,7 +105,7 @@ export function Inbox({ isShown, current, cards, viewOf, opening, problem, onLis
         )}
       </BarRow>
       <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
-      <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>
+      <div class={`${styles.content} ${isOld ? states.old : ""}`}>
         {shown.length > 0 ? <Cards cards={shown} projects={projects} viewOf={viewOf} /> : <Nothing {...nothing()} />}
       </div>
     </main>

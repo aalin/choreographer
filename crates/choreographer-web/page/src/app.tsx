@@ -146,7 +146,7 @@ function App() {
         Icon,
         route: routeIn(project, view, { files, idea }),
         again: again[place] && routeIn(project, place === 1 ? undefined : view, again[place]),
-        count: place === 0 ? { number, isCurrent: waiting.isCurrent } : place === 3 ? ideaCount : undefined,
+        count: place === 0 ? { number, isCurrent: waiting.isCurrent, isOld: waiting.isOld } : place === 3 ? ideaCount : undefined,
         pulse: place === 0 ? waiting.pulse : 0,
         isWorking: place === 2 && isPlanning,
       }));

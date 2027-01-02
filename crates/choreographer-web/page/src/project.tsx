@@ -17,6 +17,7 @@ import { IdeasPage, useSeenIdeas } from "./ideas";
 import { useKeptScroll } from "./kept";
 import { UsageSheet } from "./limits";
 import { type Heard, useIdeaTalk, useLive } from "./live";
+import { useLooksOld } from "./looks-old";
 import { PlanMap } from "./map";
 import { outboxAt } from "./outbox";
 import { type Count, Place } from "./places";
@@ -73,10 +74,13 @@ export function ProjectPage(props: Props) {
   const { id, isOpen, isShown, route, isCovered, files, idea, cards, decide, onIdeaCount, onPlanning, onCanCover, onNotPaired } = props;
   // A sheet above the Inbox stays as it is while it slides away.
   const [hasSheet, setHasSheet] = useState(false);
-  const [connection, heard, conversation] = useLive(id, isShown || hasSheet, onNotPaired, "place");
+  const isConnected = isShown || hasSheet;
+  const [connection, heard, conversation] = useLive(id, isConnected, onNotPaired, "place");
   const { project, overview } = heard;
   const now = status(connection, heard);
   const isCurrent = now[0] === "good";
+  const isOld = useLooksOld(now, isConnected);
+  const old = isOld ? states.old : "";
   // The server does not open a stopped project, so nobody knows what is in it.
   const isRunning = project?.state !== "stopped";
   const page = useRef<HTMLElement>(null);
@@ -95,8 +99,8 @@ export function ProjectPage(props: Props) {
   const seenIdeas = useSeenIdeas(id, ideas, isIdea ? openIdea : undefined);
   const ideaCount = ideas && waitingIdeas(ideas, seenIdeas);
   useEffect(
-    () => onIdeaCount(ideaCount === undefined ? undefined : { number: ideaCount, isCurrent }),
-    [ideaCount, isCurrent],
+    () => onIdeaCount(ideaCount === undefined ? undefined : { number: ideaCount, isCurrent, isOld }),
+    [ideaCount, isCurrent, isOld],
   );
   const hasArchitect = !!heard.architect?.is_there;
   /** The one whose images a viewer shows. */
@@ -122,8 +126,8 @@ export function ProjectPage(props: Props) {
   const inReview = useMemo(() => ({ project: id, known, isFromReview: true as const }), [id, known]);
   const isPlan = isOpen && !isPlanner && !isIdeas && !isFiles;
   const limits = isRunning ? heard.limits : undefined;
-  const areLimitsCurrent = isCurrent && !!heard.areLimitsNew;
-  useTop("project", { ...topOf(project, now), limits, areLimitsCurrent });
+  const areLimitsOld = useLooksOld(now, isConnected, !!heard.areLimitsNew);
+  useTop("project", { ...topOf(project, now), limits, areLimitsOld });
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
   // Nobody gets stuck in another view, and nothing jumps while it is not known.
   const hasSwitch = !!view || (isRunning && hasTasks !== false);
@@ -138,6 +142,7 @@ export function ProjectPage(props: Props) {
     isStopped: !isRunning,
     heard,
     isCurrent,
+    isOld,
   });
   return (
     <>
@@ -153,17 +158,20 @@ export function ProjectPage(props: Props) {
           </BarRow>
           <div class={styles.list} inert={!!view} data-view>
             <div class={`${bars.rowGround} ${styles.behind}`} />
-            <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
+            <div ref={map} class={styles.tasks}>
               {project && (
                 <Content
                   project={project}
                   heard={heard}
                   isCurrent={isCurrent}
+                  isOld={isOld}
                   onShow={(task) => map.current && showTask(map.current, task)}
                 />
               )}
-              {isRunning && isEmpty(heard) && <TasksShape />}
-              {decisions?.has_any && !hasNew && <AllDecisions place={{ project: id }} />}
+              <div class={old}>
+                {isRunning && isEmpty(heard) && <TasksShape />}
+                {decisions?.has_any && !hasNew && <AllDecisions place={{ project: id }} />}
+              </div>
             </div>
           </div>
           <GraphPage {...viewOf("graph")} />
@@ -178,13 +186,14 @@ export function ProjectPage(props: Props) {
             questions={heard.questions}
             architect={heard.architect}
             status={now}
+            isOld={isOld}
           />
         </Paths.Provider>
       </Place>
       <Place isCurrent={isOpen && !!isIdeas}>
         <Paths.Provider value={inMessages}>
           <IdeasPage
-            {...{ id, idea, heard, talk, view }}
+            {...{ id, idea, heard, talk, view, isOld, areLimitsOld }}
             seen={seenIdeas}
             onTell={compareFromNow}
             isActive={isOpen && !!isIdeas}
@@ -195,7 +204,7 @@ export function ProjectPage(props: Props) {
       </Place>
       <Place isCurrent={isOpen && !!isFiles}>
         <FilesPage
-          {...{ id, project, limits, areLimitsCurrent, view, list, onCanCover }}
+          {...{ id, project, limits, areLimitsOld, view, list, onCanCover, isOld }}
           place={files}
           isActive={isOpen && !!isFiles}
           status={now}
@@ -213,8 +222,8 @@ export function ProjectPage(props: Props) {
         <UnsentViewer key="unsent" frame={frame} route={sheet} outbox={outboxAt(id, route)} image={sheet.unsent} />
       )}
       {project && sheet?.usage && (
-        <UsageSheet key="usage" {...{ frame, isCurrent }} windows={limits} isStopped={!isRunning}>
-          <Graphs {...{ project, isCurrent, place }} sections={heard.sections} />
+        <UsageSheet key="usage" {...{ frame, isOld }} windows={limits} isStopped={!isRunning}>
+          <Graphs {...{ project, isCurrent, isOld, place }} sections={heard.sections} />
         </UsageSheet>
       )}
       {project && sheet?.decisions && (
@@ -327,14 +336,15 @@ type ContentProps = {
   project: Project;
   heard: Heard;
   isCurrent: boolean;
+  isOld: boolean;
   onShow: (task: TaskId) => void;
 };
 
-function Content({ project, heard, isCurrent, onShow }: ContentProps) {
+function Content({ project, heard, isCurrent, isOld, onShow }: ContentProps) {
   const { overview, sections } = heard;
   if (project.state === "stopped") {
     return (
-      <div class={styles.stopped}>
+      <div class={`${styles.stopped} ${isOld ? states.old : ""}`}>
         <p>This project is stopped. Start it to see its tasks.</p>
         {/* Otherwise it is in the Inbox. */}
         {project.problem && <p class={`can-select ${COLORS.bad}`}>{project.problem}</p>}
@@ -342,5 +352,5 @@ function Content({ project, heard, isCurrent, onShow }: ContentProps) {
     );
   }
   const { agents, with_architect: handed } = overview ?? {};
-  return <PlanMap of={project} {...{ agents, handed, sections, isCurrent, onShow }} />;
+  return <PlanMap of={project} {...{ agents, handed, sections, isCurrent, isOld, onShow }} />;
 }

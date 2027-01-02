@@ -1,6 +1,12 @@
 /* A card for each milestone: its head, which sticks to the top, and its rows below. They have their
    own borders, because a card that cuts off what is outside of it would keep the head from sticking. */
 
+/* What may be old. It is gray like `.old` in `states.module.css`, but only the cards: the ground of a
+   heading that sticks has to stay the same as that of the page beside it. */
+.old :is(.above, .head, .rows) {
+  filter: grayscale(1);
+}
+
 /* What runs besides the tasks, or that there is nothing. */
 .above {
   margin: 0 0.75rem 0.75rem;

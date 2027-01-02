@@ -49,9 +49,8 @@ impl Candidate {
     }
 }
 
-/// Gives the next slot to work that has begun before any new task, in whichever project. Among
-/// equals, the project with the fewest runs comes first, then the one whose last start is longest
-/// ago.
+/// Gives the next slot to the project with the fewest runs, then to the one whose last start is
+/// longest ago.
 pub fn next(slots: Slots, candidates: &[Candidate]) -> Option<(ProjectId, Work)> {
     if slots.used >= slots.max {
         return None;
@@ -61,10 +60,7 @@ pub fn next(slots: Slots, candidates: &[Candidate]) -> Option<(ProjectId, Work)>
         .filter(|c| c.may_start && c.runs < c.max_workers)
         .filter_map(|c| Some((c, c.work()?)))
         // `None` sorts first, so a project that never had a start comes before the others.
-        .min_by_key(|(c, work)| {
-            let is_new = matches!(work, Work::Task(_));
-            (is_new, c.runs, c.last_start, c.project)
-        })
+        .min_by_key(|(c, _)| (c.runs, c.last_start, c.project))
         .map(|(c, work)| (c.project, work))
 }
 
@@ -286,17 +282,6 @@ mod tests {
         let mut less_busy = candidate(2);
         (less_busy.runs, less_busy.last_start) = (1, Some(9));
         assert_eq!(chosen(&[busy, less_busy]), Some(2));
-    }
-
-    #[test]
-    fn work_that_has_begun_comes_before_new_tasks_of_other_projects() {
-        let mut begun = candidate(1);
-        begun.runs = 2;
-        begun.queued = Some(AssignmentId(1));
-        let new = candidate(2);
-        assert_eq!(chosen(&[new.clone(), begun.clone()]), Some(1));
-        begun.max_workers = 2;
-        assert_eq!(chosen(&[new, begun]), Some(2));
     }
 
     #[test]

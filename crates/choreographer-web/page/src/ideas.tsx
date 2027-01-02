@@ -42,6 +42,9 @@ type Props = {
   /** How the plan is shown. */
   view: ViewName | undefined;
   status: Status;
+  /** Whether it looks as if it may be old. The same for the limits. */
+  isOld: boolean;
+  areLimitsOld: boolean;
   /** The user writes to the agent, so its draft is compared with what is there now. */
   onTell: () => void;
 };
@@ -71,14 +74,13 @@ export function useSeenIdeas(project: ProjectId, ideas: ListedIdea[] | undefined
 }
 
 export function IdeasPage(props: Props) {
-  const { id, idea, heard, seen, isActive, isCovered, view, status } = props;
+  const { id, idea, heard, seen, isActive, isCovered, view, isOld } = props;
   const { project, ideas } = heard;
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useCovered({ page, title });
   useKeptScroll(list, `ideas ${id}`, undefined, true);
-  const isCurrent = status[0] === "good";
   const isStopped = project?.state === "stopped";
   const here = { project: id, isIdeas: true, view } as const;
 
@@ -118,7 +120,7 @@ export function IdeasPage(props: Props) {
       <main ref={page} class={styles.page} inert={idea !== undefined}>
         <BarRow bar={title} />
         <div class={styles.middle}>
-          <div ref={list} class={`${styles.list} ${isCurrent ? "" : states.old}`}>
+          <div ref={list} class={`${styles.list} ${isOld ? states.old : ""}`}>
             {ideas && (
               <div class={styles.top}>
                 <h2 class={styles.heading}>IDEAS</h2>
@@ -204,7 +206,7 @@ function Row({ project, idea, isNew, words }: RowProps) {
 }
 
 function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
-  const { id, idea, heard, talk, isActive, isBegunHere, view, status, onTell } = props;
+  const { id, idea, heard, talk, isActive, isBegunHere, view, status, isOld, areLimitsOld, onTell } = props;
   const { project, ideas } = heard;
   const [comes] = useState(() => isActive && mayMove());
   const place = { project: id, isIdeas: true, idea, view } as const;
@@ -227,7 +229,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
   return (
     <div class={`${styles.above} ${comes ? styles.coming : ""}`}>
       <Talk
-        {...{ place, isActive, status }}
+        {...{ place, isActive, status, isOld }}
         name={`idea ${id} ${idea}`}
         speaker={AGENT}
         thinks={!!project && startsRuns(project)}
@@ -248,7 +250,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
               <LimitsButton
                 windows={isStopped ? undefined : heard.limits}
                 place={place}
-                isCurrent={status[0] === "good" && !!heard.areLimitsNew}
+                isOld={areLimitsOld}
               />
             }
           >

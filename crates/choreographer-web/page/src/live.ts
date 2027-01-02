@@ -6,6 +6,7 @@ import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
 import type { Drafted } from "./drafted";
 import { keep, keepLimits, keepWaiting, known, knownLimits } from "./known";
+import { problemIn } from "./status";
 import { colors } from "./theme";
 import type { Architect } from "./to-architect";
 import { tidy } from "./tidy";
@@ -144,6 +145,9 @@ export function useLive(
         keepWaiting(message.projects);
       } else {
         if (message.type === "limits") keepLimits(message.windows);
+        // What else fails for a project says nothing about the others.
+        if (message.type === "no_daemon" || (project === null && problemIn(message))) waiting.setProblem(source, true);
+        else if (message.type === "projects" || message.type === "project") waiting.setProblem(source, false);
         hear(message);
       }
     };
@@ -151,6 +155,7 @@ export function useLive(
     const stop = connect({ project, idea: null }, onMessage, (connection) => {
       setConnection(connection);
       if (connection === "lost" || connection === "not_paired") waiting.lose(source);
+      if (connection === "connecting") waiting.reconnect(source);
       if (connection === "not_paired") onNotPaired();
     });
     return () => {
@@ -208,7 +213,10 @@ export function useIdeaTalk(project: ProjectId, idea: IdeaId | undefined, isShow
   return now;
 }
 
-/** Stays connected until the device is not paired any more, or until the result is called. */
+/**
+ * Stays connected until the device is not paired any more, or until the result is called. It begins
+ * with connecting, and only says so when it does that again without having lost the connection.
+ */
 function connect(
   live: Live,
   onMessage: (message: ToPage) => void,
@@ -220,10 +228,12 @@ function connect(
   let heard = 0;
   let wait = 1_000;
   let wake = () => {};
+  /** It ends the connection itself to begin a new one at once. */
+  let isAgain = false;
 
   const run = async () => {
-    onConnection("connecting");
     while (!isOver) {
+      isAgain = false;
       current = new AbortController();
       heard = Date.now();
       try {
@@ -245,9 +255,13 @@ function connect(
       } catch (error) {
         if (isOver) return;
         if (error instanceof NotPaired) return end("not_paired");
-        onConnection("lost");
+        if (!isAgain) onConnection("lost");
       }
       if (isOver) return;
+      if (isAgain) {
+        onConnection("connecting");
+        continue;
+      }
       await new Promise<void>((resolve) => {
         wake = resolve;
         setTimeout(resolve, wait);
@@ -274,6 +288,7 @@ function connect(
 
   const again = () => {
     wait = 1_000;
+    isAgain = true;
     current.abort();
     wake();
   };

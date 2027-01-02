@@ -5014,6 +5014,9 @@ img.attach_image {
 }
 
 /* src/map.module.css */
+.map_old :is(.map_above, .map_head, .map_rows) {
+  filter: grayscale(1);
+}
 .map_above {
   margin: 0 0.75rem 0.75rem;
   border: 1px solid var(--rail);
