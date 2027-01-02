@@ -54,7 +54,7 @@ function Board({ project, isStopped, heard, isCurrent }: BoardProps) {
       : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
   return (
     <div ref={page} class={styles.page} onKeyDown={release}>
-      <div ref={top} class={`${bars.ground} ${styles.top}`}>
+      <div ref={top} class={`${bars.rowGround} ${styles.top}`}>
         {board && hasCards && <Row columns={board.columns} inView={inView} onShow={show} />}
       </div>
       <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>

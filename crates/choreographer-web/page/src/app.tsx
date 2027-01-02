@@ -9,6 +9,7 @@ import { forgetAll, knownWaiting } from "./known";
 import { lastProject } from "./last-project";
 import { watchUser } from "./latest";
 import { Pairing } from "./pairing";
+import { SharedHeader } from "./header";
 import { CommentIcon, FolderIcon, InboxIcon, SIGNS } from "./icons";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
@@ -71,6 +72,7 @@ function App() {
   useLayoutEffect(() => colors.arrive(shown ?? null), [shown]);
   const [ideaCount, setIdeaCount] = useState<Count>();
   const [isPlanning, setPlanning] = useState(false);
+  const [canFileCover, setFileCover] = useState(true);
   /** How the plan of each project is shown, also while the user is elsewhere. */
   const [views] = useKeptState<Record<ProjectId, ViewName | undefined>>("views", () => ({}));
   /** What is open in the files of each project, also while the user is elsewhere. */
@@ -133,6 +135,9 @@ function App() {
   /** The same stop of any project, with what was open there last. */
   const sameStopOf = (id: ProjectId) =>
     PLACES[current]!.routeIn(id, view, { files: allFiles[id] ?? {}, idea: allIdeas[id] });
+  const here: Route = project === undefined || !isOpen ? {} : PLACES[current]!.routeIn(project, view, { files, idea });
+  /** The stops where something open has a bar of its own. */
+  const own = PLACES.map((_, place) => (place === 3 ? idea !== undefined : place === 4 && files.file !== undefined && canFileCover));
   const number = cards.filter(waitsForUser).length;
   const stops = project === undefined
     ? []
@@ -151,7 +156,16 @@ function App() {
       current={current}
       project={project}
       onArrive={(place) => setArrived({ place, project })}
+      own={own}
     >
+      <SharedHeader
+        // The one that is connected, so nothing changes before the user has arrived.
+        source={arrived.place === 0 ? "inbox" : "project"}
+        place={here}
+        usageAt={project === undefined ? undefined : isOpen ? here : { project, isInbox: true, view }}
+        isAtPlanner={current === 2}
+        isAway={own[current]!}
+      />
       <Place isCurrent={!isOpen}>
         <Inbox
           {...{ cards, opening, problem, onList, onNotPaired }}
@@ -176,6 +190,7 @@ function App() {
           decide={decideIn(project)}
           onIdeaCount={setIdeaCount}
           onPlanning={setPlanning}
+          onCanCover={setFileCover}
           onNotPaired={onNotPaired}
         />
       )}

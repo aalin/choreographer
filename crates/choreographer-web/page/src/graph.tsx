@@ -214,7 +214,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
   return (
     <>
       {mode === "rows" ? <GraphRows {...modeProps} /> : <Boxes {...modeProps} buttons={buttons} bottom={bottom} />}
-      <div ref={behind} class={`${bars.ground} ${styles.behind}`} />
+      <div ref={behind} class={`${bars.rowGround} ${styles.behind}`} />
       <div ref={top} class={styles.top}>
         {graph && (!!count || graph.boxes.length > 0) && (
           <div class={styles.controls}>

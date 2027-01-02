@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { hasNew, seenWith } from "./answers";
-import { Bar, projectTitle } from "./bar";
+import { Bar, BarRow } from "./bar";
 import { useCovered } from "./covered";
 import { AnswerLink } from "./handed-over";
 import { PartLinks } from "./idea-sheet";
@@ -116,13 +116,7 @@ export function IdeasPage(props: Props) {
   return (
     <>
       <main ref={page} class={styles.page} inert={idea !== undefined}>
-        <Bar
-          bar={title}
-          {...projectTitle(project, status, here)}
-          status={status}
-          runs={isStopped || project?.state === "paused" ? project : undefined}
-          limits={<LimitsButton windows={isStopped ? undefined : heard.limits} place={here} isCurrent={isCurrent} />}
-        />
+        <BarRow bar={title} />
         <div class={styles.middle}>
           <div ref={list} class={`${styles.list} ${isCurrent ? "" : states.old}`}>
             {ideas && (
@@ -254,7 +248,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
               <LimitsButton
                 windows={isStopped ? undefined : heard.limits}
                 place={place}
-                isCurrent={status[0] === "good"}
+                isCurrent={status[0] === "good" && !!heard.areLimitsNew}
               />
             }
           >

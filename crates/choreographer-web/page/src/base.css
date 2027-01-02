@@ -41,6 +41,8 @@
   --blur-behind: blur(2px);
   /* The bars that content scrolls behind: nearly solid, so that all texts on them stay readable. */
   --clear-sheet: color-mix(in srgb, var(--sheet) 94%, transparent);
+  /* The same for the rows below the header. */
+  --clear-ground: color-mix(in srgb, var(--ground) 95%, transparent);
   --blur: blur(6px);
   /* Only for what floats above the content, such as a menu or a button. It has a line as well. */
   --shadow: 0 2px 12px light-dark(color-mix(in srgb, var(--text) 16%, transparent), rgb(0 0 0 / 0.4));
@@ -130,6 +132,7 @@
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   :root {
     --clear-sheet: var(--sheet);
+    --clear-ground: var(--ground);
     --blur: none;
     --blur-behind: none;
   }
@@ -138,6 +141,7 @@
 @supports not (backdrop-filter: blur(1px)) {
   :root {
     --clear-sheet: var(--sheet);
+    --clear-ground: var(--ground);
   }
 }
 

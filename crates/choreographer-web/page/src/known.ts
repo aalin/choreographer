@@ -6,12 +6,14 @@ import { isPaired } from "./api";
 import { SIGNS } from "./icons";
 import { STATES } from "./status";
 import type { SeenDraft } from "./drafted";
-import type { IdeaId, Overview, Project, ProjectId, Section, Theme, Waiting } from "./types";
+import type { IdeaId, LimitWindow, Overview, Project, ProjectId, Section, Theme, Waiting } from "./types";
 
 const PREFIX = "known ";
 const LIST = `${PREFIX}projects`;
 const LAST = `${PREFIX}last`;
 const WAITING = `${PREFIX}waiting`;
+/** Those of the account, so they are the same for all projects. */
+const LIMITS = `${PREFIX}limits`;
 const keyOf = (project: ProjectId) => `${PREFIX}project ${project}`;
 /** The global one. It has no prefix, so that a device that is not connected any more keeps it. */
 const THEME = "theme";
@@ -69,6 +71,30 @@ function read(key: string): Record<string, unknown> {
 export function knownWaiting(): Waiting[] | undefined {
   const { projects } = read(WAITING);
   return isLike(projects, [{ project: 0, name: "", needs: [NEED], with_architect: [NEED] }]) ? (projects as Waiting[]) : undefined;
+}
+
+/** What may be nothing. */
+const orNull = (sample: unknown) => (value: unknown) => value === null || isLike(value, sample);
+const isLevel = (value: unknown) => ["good", "warning", "bad", "quiet"].includes(value as string);
+const LIMIT = { name: "", left: orNull(0), is_reached: true, words: "", level: isLevel, resets_at: orNull(0), reported_at: 0 };
+/** The same as in the storage, which can be full. */
+let limits: LimitWindow[] | undefined;
+
+/** What was left of the limits. Nothing if nobody has said it yet. */
+export function knownLimits(): LimitWindow[] | undefined {
+  const windows = limits ?? read(LIMITS).windows;
+  if (isLike(windows, [LIMIT])) limits = windows as LimitWindow[];
+  return limits;
+}
+
+/** Written at once, because it is small. */
+export function keepLimits(windows: LimitWindow[]) {
+  limits = windows;
+  try {
+    localStorage.setItem(LIMITS, JSON.stringify({ windows }));
+  } catch {
+    localStorage.removeItem(LIMITS);
+  }
 }
 
 /** What is known of a project, or of the list of all. */
@@ -250,7 +276,7 @@ export function keep(project: ProjectId | null, { projects, project: one, overvi
   if (project === null) {
     if (!projects) return;
     unwritten.set(LIST, { projects });
-    const keys = new Set([LIST, WAITING, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id), answersKeyOf(id), draftsKeyOf(id)])]);
+    const keys = new Set([LIST, WAITING, LIMITS, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id), answersKeyOf(id), draftsKeyOf(id)])]);
     if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key) => !keys.has(key));
   } else {
@@ -270,6 +296,7 @@ function forget(isGone: (key: string) => boolean) {
 
 /** For a device that is not connected any more. */
 export function forgetAll() {
+  limits = undefined;
   forget(() => true);
 }
 

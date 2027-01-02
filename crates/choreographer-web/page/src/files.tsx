@@ -3,7 +3,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Bar, projectTitle } from "./bar";
+import { Bar, BarRow } from "./bar";
 import * as bars from "./bar.module.css";
 import { Columns } from "./columns";
 import { useCovered } from "./covered";
@@ -50,12 +50,16 @@ type Props = {
   /** How the plan is shown. */
   view: ViewName | undefined;
   limits: LimitWindow[] | undefined;
+  areLimitsCurrent: boolean;
   status: Status;
   list: ListRead;
   onListAgain: () => void;
+  /** Whether an open file has the whole stop, with a bar of its own. */
+  onCanCover: (canCover: boolean) => void;
 };
 
-export function FilesPage({ id, project, place, isActive, view, limits, status, list, onListAgain }: Props) {
+export function FilesPage(props: Props) {
+  const { id, project, place, isActive, view, limits, areLimitsCurrent, status, list, onListAgain, onCanCover } = props;
   const { folder, file: path, line, lastLine, isFromReview } = place;
   const isCurrent = status[0] === "good";
   const isStopped = project?.state === "stopped";
@@ -99,7 +103,9 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   const opened = `${path}:${line ?? ""}-${lastLine ?? ""} ${openings}`;
   /** The file is above all else. */
   const isAbove = hasFile && !isBeside;
-  useCovered({ page, title });
+  const canCover = !isStopped && !isBeside;
+  useLayoutEffect(() => onCanCover(canCover), [canCover]);
+  useCovered({ page, title }, isAbove);
   useKeptScroll(tree, `files ${id}`, undefined, true);
   useKeptScroll(results, `found ${id}`, undefined, true);
 
@@ -170,31 +176,37 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   );
   return (
     <main ref={page} class={`${styles.page} ${isBeside ? styles.wide : ""}`}>
-      <Bar
-        bar={title}
-        {...(isAbove
-          ? { title: name, canSelect: true, state: above ? <ShortName name={above} /> : project ? nameOf(project) : status[1] }
-          : projectTitle(project, status, { ...here, ...place }))}
-        status={status}
-        back={isAbove ? back : undefined}
-        own={isAbove && onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : undefined}
-        runs={isStopped || project?.state === "paused" ? project : undefined}
-        limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={isCurrent} />}
-      >
-        {isAbove ? note : !isStopped && (
-          <div class={`${styles.tools} ${canSearch ? styles.withField : ""}`}>
-            <FilesSwitch view={filesView} onChoose={choose} />
-            {canSearch && (
-              <SearchField
-                {...{ field, text }}
-                onChange={setText}
-                onDown={() => result()?.focus()}
-                onEnter={() => result()?.click()}
-              />
-            )}
-          </div>
-        )}
-      </Bar>
+      {isAbove ? (
+        <Bar
+          bar={title}
+          title={name}
+          canSelect
+          state={above ? <ShortName name={above} /> : project ? nameOf(project) : status[1]}
+          status={status}
+          back={back}
+          own={onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : undefined}
+          runs={project?.state === "paused" ? project : undefined}
+          limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={areLimitsCurrent} />}
+        >
+          {note}
+        </Bar>
+      ) : (
+        <BarRow bar={title}>
+          {!isStopped && (
+            <div class={`${styles.tools} ${canSearch ? styles.withField : ""}`}>
+              <FilesSwitch view={filesView} onChoose={choose} />
+              {canSearch && (
+                <SearchField
+                  {...{ field, text }}
+                  onChange={setText}
+                  onDown={() => result()?.focus()}
+                  onEnter={() => result()?.click()}
+                />
+              )}
+            </div>
+          )}
+        </BarRow>
+      )}
       <div class={styles.middle}>
         {inColumns ? (
           <div class={`${isBeside ? styles.beside : ""} ${old}`}>

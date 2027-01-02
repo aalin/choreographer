@@ -6,7 +6,7 @@
   padding: 2px;
   border: 1px solid var(--rail);
   border-radius: var(--corner);
-  background: var(--ground);
+  background: var(--switch, var(--ground));
 }
 
 .link {

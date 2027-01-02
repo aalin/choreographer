@@ -1,14 +1,22 @@
+/* As wide as with two full windows, so that nothing beside it ever moves. What is in it is in the
+   middle. `--limits-signs` is the width without the padding. */
 .button {
   flex-direction: var(--limits-direction, row);
-  padding: 0.2rem 0.75rem;
+  gap: 0 0.35rem;
+  width: calc(var(--limits-signs, 13ch + 1.4rem) + 1.25rem + 8px);
   color: var(--quiet);
   font: 500 var(--size-least)/1.25 var(--mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.short {
+  display: flex;
+  gap: 0.35rem;
 }
 
 .short + .short::before {
   display: var(--limits-dot, inline);
-  margin: 0 0.3rem;
   content: "·";
 }
 

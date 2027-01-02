@@ -1,4 +1,4 @@
-// What is left of the subscription's limits: the button in the bar at the top of a project,
+// What is left of the subscription's limits: the button in the header,
 // and the sheet that it opens. The graphs in the sheet are in `usage.tsx`.
 
 import type { ComponentChildren } from "preact";
@@ -41,10 +41,11 @@ const kindOf = (window: LimitWindow, now: number): Kind => (hasReset(window, now
 /** Such as "5-hour limit" for "5h". */
 const fullName = (name: string) => `${name.replace(/h$/, "-hour").replace(/d$/, "-day")} limit`;
 
+/** At most four signs, which is what the button has room for. */
 function shortWords(window: LimitWindow, now: number): string {
   if (hasReset(window, now)) return "new";
   if (window.is_reached) return "full";
-  return window.left === null ? "in use" : `${window.left}%`;
+  return window.left === null ? "–" : `${window.left}%`;
 }
 
 function spoken(window: LimitWindow, now: number): string {
@@ -55,23 +56,22 @@ function spoken(window: LimitWindow, now: number): string {
 }
 
 type ButtonProps = {
-  /** Nothing until the server has said it. */
+  /** Nothing if nobody has ever said it, or if the project is stopped. */
   windows: LimitWindow[] | undefined;
   /** Where it is, without a sheet. */
   place: Route;
+  /** Otherwise they are only what was known last. */
   isCurrent: boolean;
 };
 
-/** Opens the sheet. For the bar at the top. */
-export function LimitsButton({ windows, place, isCurrent }: ButtonProps) {
-  return windows ? <Button {...{ windows, place, isCurrent }} /> : null;
-}
+const NONE: LimitWindow[] = [];
 
-function Button({ windows, place, isCurrent }: ButtonProps & { windows: LimitWindow[] }) {
+/** Opens the sheet. For the header, where it is always as wide. */
+export function LimitsButton({ windows = NONE, place, isCurrent }: ButtonProps) {
   const now = useNow(windows);
   const label = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now)).join(", ")}` : "Usage";
   return (
-    <PageLink class={`${keys.small} ${styles.button} ${isCurrent ? "" : states.old}`} to={{ ...place, usage: true }} label={label}>
+    <PageLink class={`${keys.small} ${styles.button} ${isCurrent || windows.length === 0 ? "" : states.old}`} to={{ ...place, usage: true }} label={label}>
       {windows.length === 0 && "Usage"}
       {windows.map((one) => (
         <span key={one.name} class={styles.short}>

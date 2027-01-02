@@ -4,16 +4,9 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  max-width: var(--column);
   height: 100%;
-  margin: 0 auto;
   overflow: hidden;
   background: var(--ground);
-}
-
-/* The whole window, for columns side by side. */
-.wide {
-  max-width: none;
 }
 
 /* In one row: the switch and the field. */
@@ -76,7 +69,15 @@
 .middle {
   grid-area: 1 / 1 / 3 / -1;
   position: relative;
+  width: 100%;
+  max-width: var(--column);
   min-height: 0;
+  margin: 0 auto;
+}
+
+/* The whole window, for columns side by side. */
+.wide > .middle {
+  max-width: none;
 }
 
 /* The columns, and right of them the open file. All of it is below the title. */

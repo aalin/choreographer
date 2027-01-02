@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useState } from "preac
 import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
 import type { Drafted } from "./drafted";
-import { keep, keepWaiting, known } from "./known";
+import { keep, keepLimits, keepWaiting, known, knownLimits } from "./known";
 import { colors } from "./theme";
 import type { Architect } from "./to-architect";
 import { tidy } from "./tidy";
@@ -58,7 +58,9 @@ export type Heard = {
   sections?: Section[];
   /** Which task is where on the board. For a moment, it can have others than the sections. */
   board?: Board;
+  /** Of the account. Until this connection has said them, they are what the device has seen last. */
   limits?: LimitWindow[];
+  areLimitsNew?: boolean;
   architect?: Architect;
   /** In their order. */
   ideas?: ListedIdea[];
@@ -71,7 +73,9 @@ export type Heard = {
 };
 
 function add(heard: Heard, message: ToPage | "nothing"): Heard {
-  if (message === "nothing") return { ...heard, last: undefined };
+  if (message === "nothing") {
+    return { ...heard, last: undefined, limits: knownLimits(), areLimitsNew: false };
+  }
   switch (message.type) {
     case "questions":
       return { ...heard, questions: message.questions };
@@ -96,7 +100,7 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
     case "architect":
       return { ...heard, architect: message };
     case "limits":
-      return { ...heard, limits: message.windows };
+      return { ...heard, limits: message.windows, areLimitsNew: true };
     case "graph_mark":
       return { ...heard, mark: message.mark };
     case "projects":
@@ -123,7 +127,7 @@ export function useLive(
   source: Source,
 ): [Connection, Heard, Conversation] {
   const [connection, setConnection] = useState<Connection>("connecting");
-  const [heard, hear] = useReducer(add, project, (project): Heard => known(project));
+  const [heard, hear] = useReducer(add, project, (project): Heard => ({ ...known(project), limits: knownLimits() }));
   const [conversation] = useState(() => new Conversation());
   // From now on it is only what was known last, also while a finger pulls it into view.
   useLayoutEffect(() => {
@@ -138,7 +142,10 @@ export function useLive(
       else if (message.type === "waiting") {
         waiting.hear(message, source);
         keepWaiting(message.projects);
-      } else hear(message);
+      } else {
+        if (message.type === "limits") keepLimits(message.windows);
+        hear(message);
+      }
     };
     waiting.open(source);
     const stop = connect({ project, idea: null }, onMessage, (connection) => {

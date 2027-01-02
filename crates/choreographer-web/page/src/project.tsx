@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApproachSheet } from "./approach";
-import { Bar, projectTitle } from "./bar";
+import { BarRow } from "./bar";
 import * as bars from "./bar.module.css";
 import { BoardPage } from "./board";
 import { useCovered } from "./covered";
@@ -10,11 +10,12 @@ import { FailedSheet } from "./failed";
 import { FilesPage } from "./files";
 import { FreshSheet } from "./fresh";
 import { GraphPage } from "./graph";
+import { topOf, useTop } from "./header";
 import { waitingIdeas } from "./answers";
 import { IdeaSheet } from "./idea-sheet";
 import { IdeasPage, useSeenIdeas } from "./ideas";
 import { useKeptScroll } from "./kept";
-import { LimitsButton, UsageSheet } from "./limits";
+import { UsageSheet } from "./limits";
 import { type Heard, useIdeaTalk, useLive } from "./live";
 import { PlanMap } from "./map";
 import { outboxAt } from "./outbox";
@@ -59,6 +60,8 @@ type Props = {
   onIdeaCount: (count: Count | undefined) => void;
   /** Whether the planner works now, as far as anybody knows. */
   onPlanning: (isPlanning: boolean) => void;
+  /** Whether an open file would have a bar of its own. */
+  onCanCover: (canCover: boolean) => void;
   onNotPaired: () => void;
 };
 
@@ -67,7 +70,7 @@ type Props = {
  * server opens the project once the user has arrived, and keeps it open when this page is gone.
  */
 export function ProjectPage(props: Props) {
-  const { id, isOpen, isShown, route, isCovered, files, idea, cards, decide, onIdeaCount, onPlanning, onNotPaired } = props;
+  const { id, isOpen, isShown, route, isCovered, files, idea, cards, decide, onIdeaCount, onPlanning, onCanCover, onNotPaired } = props;
   // A sheet above the Inbox stays as it is while it slides away.
   const [hasSheet, setHasSheet] = useState(false);
   const [connection, heard, conversation] = useLive(id, isShown || hasSheet, onNotPaired, "place");
@@ -119,6 +122,8 @@ export function ProjectPage(props: Props) {
   const inReview = useMemo(() => ({ project: id, known, isFromReview: true as const }), [id, known]);
   const isPlan = isOpen && !isPlanner && !isIdeas && !isFiles;
   const limits = isRunning ? heard.limits : undefined;
+  const areLimitsCurrent = isCurrent && !!heard.areLimitsNew;
+  useTop("project", { ...topOf(project, now), limits, areLimitsCurrent });
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
   // Nobody gets stuck in another view, and nothing jumps while it is not known.
   const hasSwitch = !!view || (isRunning && hasTasks !== false);
@@ -138,23 +143,16 @@ export function ProjectPage(props: Props) {
     <>
       <Place isCurrent={isPlan}>
         <main ref={page} class={styles.page}>
-          <Bar
-            bar={title}
-            {...projectTitle(project, now, { project: id, view })}
-            status={now}
-            runs={project}
-            limits={<LimitsButton windows={limits} place={{ project: id, view }} isCurrent={isCurrent} />}
-            hasOwnGround
-          >
+          <BarRow bar={title} hasOwnGround>
             {(hasSwitch || hasNew) && (
               <>
                 {hasSwitch && <ViewSwitch project={id} view={view} />}
                 {hasNew && <NewDecisions place={{ project: id, view }} unread={decisions.unread} />}
               </>
             )}
-          </Bar>
+          </BarRow>
           <div class={styles.list} inert={!!view} data-view>
-            <div class={`${bars.ground} ${styles.behind}`} />
+            <div class={`${bars.rowGround} ${styles.behind}`} />
             <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
               {project && (
                 <Content
@@ -175,7 +173,7 @@ export function ProjectPage(props: Props) {
       <Place isCurrent={isOpen && !!isPlanner}>
         <Paths.Provider value={inMessages}>
           <PlannerPage
-            {...{ id, project, conversation, limits }}
+            {...{ id, project, conversation }}
             isActive={isOpen && !!isPlanner}
             questions={heard.questions}
             architect={heard.architect}
@@ -197,7 +195,7 @@ export function ProjectPage(props: Props) {
       </Place>
       <Place isCurrent={isOpen && !!isFiles}>
         <FilesPage
-          {...{ id, project, limits, view, list }}
+          {...{ id, project, limits, areLimitsCurrent, view, list, onCanCover }}
           place={files}
           isActive={isOpen && !!isFiles}
           status={now}

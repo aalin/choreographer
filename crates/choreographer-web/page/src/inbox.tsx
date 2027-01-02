@@ -1,23 +1,23 @@
 // The Inbox: everything that waits for the user, in all projects that the server has open. It only
 // reads what the server says about them, and opens none by itself, because that can start work.
 
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Bar, projectTitle } from "./bar";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { BarRow } from "./bar";
 import { useCovered } from "./covered";
 import { type Card, waitsForUser } from "./decided";
 import { ElapsedTime } from "./elapsed";
 import { decidingWords } from "./handed-over";
+import { topOf, useTop } from "./header";
 import { inInbox, sheetOf } from "./history";
 import { SIGNS, TickIcon } from "./icons";
 import * as styles from "./inbox.module.css";
 import { useKeptScroll } from "./kept";
 import * as keys from "./keys.module.css";
-import { keepScope, knownScope, type Scope } from "./known";
-import { LimitsButton } from "./limits";
+import { keepScope, known, knownScope, type Scope } from "./known";
 import { PageLink } from "./links";
 import { useLive } from "./live";
 import { TaskNumbers } from "./number";
-import { goTo, type Route, type ViewName } from "./route";
+import { type Route, type ViewName } from "./route";
 import { CardShape } from "./shapes";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, problemIn, status } from "./status";
@@ -48,7 +48,7 @@ type Props = {
 
 export function Inbox({ isShown, current, cards, viewOf, opening, problem, onList, onNotPaired }: Props) {
   const [connection, heard] = useLive(null, isShown, onNotPaired, "inbox");
-  const { projects, last, limits } = heard;
+  const { projects, last, limits, areLimitsNew } = heard;
   useEffect(() => {
     if (last?.type === "projects") onList(last.projects);
   }, [last]);
@@ -81,27 +81,26 @@ export function Inbox({ isShown, current, cards, viewOf, opening, problem, onLis
     return () => tidy.show([]);
   }, [seen.join()]);
 
-  const isRunning = project && project.state !== "stopped";
+  // The header stays as it is until the list is there.
+  const isListed = !!projects;
+  const before = useMemo(() => (isListed || current === undefined ? undefined : known(current).project), [isListed, current, isShown]);
+  useTop("inbox", {
+    ...(current === undefined
+      ? { title: "Projects", state: projects ? countOf(projects) : now[1], status: now }
+      : topOf(project ?? before, now)),
+    limits,
+    areLimitsCurrent: areLimitsNew,
+  });
   return (
     <main ref={page} class={styles.page} aria-label="Inbox">
-      <Bar
-        bar={title}
-        {...(current === undefined
-          ? { title: "Projects", state: projects ? countOf(projects) : now[1], onSwitch: () => goTo(PROJECTS), hasLogo: true }
-          : projectTitle(project, now, {}))}
-        status={now}
-        runs={project}
-        limits={isRunning && (
-          <LimitsButton windows={limits} place={{ project: project.id, isInbox: true, view: viewOf(project.id) }} isCurrent={now[0] === "good"} />
-        )}
-      >
+      <BarRow bar={title}>
         {project && (
           <div class={views.switch} role="group" aria-label="What the Inbox shows">
             <ScopeButton name="All projects" cards={all} isChosen={scope === "all"} onChoose={() => choose("all")} />
             <ScopeButton name={nameOf(project)} cards={own} isChosen={scope === "current"} onChoose={() => choose("current")} />
           </div>
         )}
-      </Bar>
+      </BarRow>
       <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>
         {shown.length > 0 ? <Cards cards={shown} projects={projects} viewOf={viewOf} /> : <Nothing {...nothing()} />}

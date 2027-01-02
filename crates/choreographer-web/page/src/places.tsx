@@ -57,6 +57,18 @@ export function beyondEnds(at: number, last: number, change: (over: number) => n
   return at > last ? last + change(at - last) : at;
 }
 
+/**
+ * Where the header of all places is, in widths of the page. It stays, except beside a place with a bar
+ * of its own: then it comes and leaves with the place next to it. It is 1 or -1 when it is gone.
+ */
+export function headerAt(at: number, own: boolean[]): number {
+  const inside = Math.min(own.length - 1, Math.max(0, at));
+  const [before, after] = [Math.floor(inside), Math.ceil(inside)];
+  if (!own[before] && !own[after]) return 0;
+  if (own[before]) return own[after] ? 1 : after - inside;
+  return before - inside;
+}
+
 /** The place to go to when the finger leaves. Its way and speed are pixels to the right. */
 export function goalOf(at: number, way: number, speed: number, last: number): number {
   const isFlick = Math.abs(speed) > FLICK && Math.abs(way) > SHORTEST;
@@ -93,13 +105,15 @@ type Props = {
   current: number;
   /** That of the stops. Another one has places of its own. */
   project: ProjectId | undefined;
+  /** For each place, whether what is open there has a bar of its own. */
+  own: boolean[];
   /** The user is there, and nothing moves any more. */
   onArrive: (place: number) => void;
-  /** A `Place` for each stop. Sheets can be next to them. */
+  /** The header, and a `Place` for each stop. Sheets can be next to them. */
   children: ComponentChildren;
 };
 
-export function Places({ stops, current, project, onArrive, children }: Props) {
+export function Places({ stops, current, project, own, onArrive, children }: Props) {
   const all = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
   const stretch = useRef(pulled(current, 0));
@@ -123,6 +137,17 @@ export function Places({ stops, current, project, onArrive, children }: Props) {
       },
     ]);
 
+  const owned = useRef(own);
+  owned.current = own;
+  const headerPart = (): Part[] =>
+    [...all.current!.querySelectorAll<HTMLElement>(":scope > [data-header]")].map((element) => [
+      element,
+      (at) => {
+        const way = headerAt(at, owned.current);
+        return { transform: way === 0 ? "none" : `translateX(${way * 100}%)` };
+      },
+    ]);
+
   const slideFrom = (at: number) => {
     moving.current?.put(at);
     stretch.current = pulled(at, 0);
@@ -130,7 +155,7 @@ export function Places({ stops, current, project, onArrive, children }: Props) {
       element,
       (at) => ({ transform: at === index ? "none" : `translateX(${(index - at) * 100}%)` }),
     ]);
-    moving.current = new Movement([...parts, ...pillParts()], at, Math.max(0, stops.length - 1), GIVE);
+    moving.current = new Movement([...parts, ...headerPart(), ...pillParts()], at, Math.max(0, stops.length - 1), GIVE);
   };
 
   const arrive = (place: number) => {
@@ -170,6 +195,11 @@ export function Places({ stops, current, project, onArrive, children }: Props) {
     if (from === current || !mayMove()) return arrive(current);
     moveTo(current);
   }, [current, project]);
+
+  // Something with a bar of its own was opened or closed here. A movement looks again when it ends.
+  useLayoutEffect(() => {
+    if (moving.current!.now().at === goal.current) slideFrom(goal.current);
+  }, [own.join()]);
 
   useLayoutEffect(() => {
     const element = all.current!;

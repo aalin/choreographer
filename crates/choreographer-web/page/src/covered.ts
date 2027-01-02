@@ -12,7 +12,8 @@ type Parts = {
   title: Element;
 };
 
-export function useCovered({ page, title }: Parts) {
+/** `which` is another one if the title is another element. */
+export function useCovered({ page, title }: Parts, which?: unknown) {
   useLayoutEffect(() => {
     const all = page.current!;
     all.style.setProperty("--covered-below", "var(--safe-bottom)");
@@ -22,5 +23,5 @@ export function useCovered({ page, title }: Parts) {
     // Also its padding: on the board, only that grows when the title of the page does.
     observer.observe(title.current!, { box: "border-box" });
     return () => observer.disconnect();
-  }, []);
+  }, [which]);
 }

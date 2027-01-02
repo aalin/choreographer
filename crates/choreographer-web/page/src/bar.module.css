@@ -1,25 +1,53 @@
 /* As wide as the page. What is in it is in a column, and clear of a notch at the side. */
 .bar {
   --width: var(--column);
-  --side: max(0px, (100% - var(--width)) / 2) + 1rem;
+  --side: max(0px, (100% - var(--width)) / 2) + 0.75rem;
   /* From the edge of the screen to the page. */
   --beside: (100vw - 100%) / 2 - 0.5rem;
-  position: sticky;
-  z-index: 3;
-  top: 0;
-  flex: none;
-  grid-area: 1 / 1;
   container-type: inline-size;
   min-width: 0;
   padding: var(--safe-top) max(var(--side), var(--safe-right) - (var(--beside))) 0
     max(var(--side), var(--safe-left) - (var(--beside)));
 }
 
+/* In a stop: the bar of something open, or the room that the header of all stops covers, with the row. */
+.own,
+.room {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  flex: none;
+  grid-area: 1 / 1;
+}
+
+.room {
+  padding-top: var(--header);
+}
+
+/* The header of all stops lies in this, above them. Only what somebody can use catches a finger. All
+   else passes through to the stop, which scrolls. */
+.layer {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.layer :is(button, a, p) {
+  pointer-events: auto;
+}
+
 /* What scrolls passes behind it. */
-.ground {
+.ground,
+.rowGround {
   border-bottom: 1px solid var(--rail);
   background: var(--clear-sheet);
   backdrop-filter: var(--blur);
+}
+
+/* The row belongs to the stop, so it has the color of the page. */
+.rowGround {
+  background: var(--clear-ground);
 }
 
 .parts {
@@ -34,7 +62,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  margin-left: -0.75rem;
+  margin-left: -0.5rem;
   color: var(--quiet);
 }
 
@@ -46,7 +74,7 @@
 /* A finger on it only scrolls, and opens no menu for images. */
 .logo {
   grid-column: 1;
-  margin-right: 0.75rem;
+  margin-right: 0.5rem;
   pointer-events: none;
 }
 
@@ -55,7 +83,7 @@
   grid-column: 2;
   align-content: center;
   min-width: 0;
-  min-height: 3.25rem;
+  min-height: calc(3.25rem - 1px);
 }
 
 /* Only as wide as the name or the state, and a finger beside it still scrolls and swipes. */
@@ -66,9 +94,28 @@
 }
 
 .switching .names {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.5rem;
   max-width: 100%;
   min-width: 44px;
-  min-height: max(44px, 3.25rem);
+  min-height: max(44px, 3.25rem - 1px);
+  padding-left: 0.25rem;
+}
+
+/* The color of the state. */
+.dot {
+  grid-row: 1 / 3;
+  align-self: center;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Also beside the logo, which has no dot. */
+.switching .title,
+.switching .state {
+  grid-column: 2;
 }
 
 .names > *,
@@ -79,7 +126,7 @@
 }
 
 .title {
-  font: 600 var(--size-head)/1.25 var(--sans);
+  font: 600 var(--size-title)/1.25 var(--sans);
 }
 
 .switching .title {
@@ -89,8 +136,8 @@
 }
 
 .switching svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   color: var(--quiet);
 }
 
@@ -119,6 +166,11 @@
   padding-bottom: 0.5rem;
 }
 
+.room > .row {
+  padding-top: 0.5rem;
+  --switch: var(--sheet);
+}
+
 .problem,
 .notice p {
   margin: 0 0 0.5rem;
@@ -133,6 +185,7 @@
   .buttons {
     --limits-direction: column;
     --limits-dot: none;
+    --limits-signs: 6ch + 0.35rem;
   }
 }
 
@@ -154,6 +207,57 @@
       grid-column: 4;
       --limits-direction: column;
       --limits-dot: none;
+      --limits-signs: 6ch + 0.35rem;
     }
+  }
+}
+
+/* The same for the stops. The row is in the middle of the header, which leaves a gap there: its ground is
+   that of the stop, and its two ends cover the row while that moves. */
+@media (min-width: 560px) and (max-height: 500px) {
+  .shared,
+  .room {
+    --width: 64rem;
+  }
+
+  .shared {
+    border-color: transparent;
+    background: none;
+    backdrop-filter: none;
+  }
+
+  .shared .switching {
+    max-width: calc((100cqw - min(21rem, 100cqw - 17.5rem)) / 2);
+  }
+
+  .shared .names,
+  .shared .logo,
+  .shared .buttons {
+    background: var(--sheet);
+  }
+
+  .shared .buttons {
+    --limits-direction: column;
+    --limits-dot: none;
+    --limits-signs: 6ch + 0.35rem;
+  }
+
+  .room {
+    min-height: var(--header);
+    padding-top: var(--safe-top);
+  }
+
+  .room > .row {
+    display: grid;
+    align-content: center;
+    width: min(21rem, 100% - 17.5rem);
+    min-height: calc(3.25rem - 1px);
+    margin: 0 auto;
+    padding: 0.25rem 0;
+    --switch: var(--ground);
+  }
+
+  .rowGround {
+    background: var(--clear-sheet);
   }
 }
