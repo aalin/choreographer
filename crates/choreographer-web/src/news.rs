@@ -165,8 +165,9 @@ fn line(need: &Need) -> String {
     printable(&format!("{}: {}", need.words, need.title), LINE)
 }
 
-/// Where the page shows this: the same as `sheetOf` and `addressOf` in `page/src/history.ts`. What
-/// has neither a sheet nor a place is in NEEDS YOU of its project.
+/// Where the page shows this: the same as `inInbox`, `sheetOf` and `addressOf` in
+/// `page/src/history.ts`. All is above the Inbox, except for ideas, which have a place of their own.
+/// What cannot be opened is in the Inbox itself.
 fn address(project: ProjectId, about: Option<&About>) -> String {
     let sheet = match about {
         Some(About::Question { work: None, id }) => format!("&question={}", id.0),
@@ -184,7 +185,11 @@ fn address(project: ProjectId, about: Option<&About>) -> String {
         }
         None => String::new(),
     };
-    format!("/#project={}{sheet}", project.0)
+    let place = match about {
+        Some(About::Idea { .. }) => "",
+        _ => "&inbox",
+    };
+    format!("/#project={}{place}{sheet}", project.0)
 }
 
 #[cfg(test)]
@@ -309,7 +314,7 @@ mod tests {
         assert_eq!(first.title, "shop1: 4 things need you");
         let text = "Review: Work 3\nReview: Work 4\nReview: Work 5\nand 1 more";
         assert_eq!(first.text, text);
-        assert_eq!(first.target, "/#project=1");
+        assert_eq!(first.target, "/#project=1&inbox");
         assert_eq!(second.title, "Failed: Work 7");
 
         // And nothing is sent if all are.
@@ -338,30 +343,30 @@ mod tests {
         };
         let (work, id) = (AssignmentId(14), QuestionId(2));
         for (about, expected) in [
-            (About::Question { work: None, id }, "&question=2"),
+            (About::Question { work: None, id }, "&inbox&question=2"),
             (
                 About::Question {
                     work: Some(work),
                     id,
                 },
-                "&work=14&question=2",
+                "&inbox&work=14&question=2",
             ),
-            (About::Proposal { id: ProposalId(5) }, "&proposal=5"),
+            (About::Proposal { id: ProposalId(5) }, "&inbox&proposal=5"),
             (
                 About::Approach {
                     id: work,
                     version: 3,
                 },
-                "&work=14&approach=3",
+                "&inbox&work=14&approach=3",
             ),
-            (About::Review { id: work }, "&review=14"),
-            (About::Work { id: work }, "&failure=14"),
+            (About::Review { id: work }, "&inbox&review=14"),
+            (About::Work { id: work }, "&inbox&failure=14"),
             (idea(false), "&idea=6"),
             (idea(true), "&idea=6&draft"),
         ] {
             let address = address(ProjectId(3), Some(&about));
             assert_eq!(address, format!("/#project=3{expected}"));
         }
-        assert_eq!(address(ProjectId(3), None), "/#project=3");
+        assert_eq!(address(ProjectId(3), None), "/#project=3&inbox");
     }
 }

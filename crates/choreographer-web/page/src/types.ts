@@ -1076,13 +1076,9 @@ is_of_project: boolean, light: Look | null, dark: Look | null, };
 export type ThemeSetting = string | { light: string, dark: string, };
 export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "waiting",
 /**
- * Only those where something waits.
+ * Also those where nothing waits, so that the page can tell "nothing" from "unknown".
  */
-projects: Array<Waiting>,
-/**
- * All whose number is known now, so that the page can tell "nothing" from "unknown".
- */
-open: Array<ProjectId>, } | { "type": "project", project: Project,
+projects: Array<Waiting>, } | { "type": "project", project: Project,
 /**
  * Nothing for a stopped project, and until the server has opened it.
  */
@@ -1218,11 +1214,11 @@ micro_usd: number,
  */
 is_minimum: boolean, };
 export type UsageKind = "work" | "conflicts" | "failed_checks" | "requested_changes" | "planning" | "architect" | "reviews" | "other";
-export type Waiting = { project: ProjectId,
+export type Waiting = { project: ProjectId, name: string,
 /**
- * As many as [`Overview::needs`] has.
+ * The same as in [`Overview::needs`].
  */
-count: number, };
+needs: Array<Need>, };
 export type Way = { from: TaskId,
 /**
  * All tasks that this part leads to.

@@ -6,11 +6,12 @@ import { isPaired } from "./api";
 import { SIGNS } from "./icons";
 import { STATES } from "./status";
 import type { SeenDraft } from "./drafted";
-import type { IdeaId, Overview, Project, ProjectId, Section, Theme } from "./types";
+import type { IdeaId, Overview, Project, ProjectId, Section, Theme, Waiting } from "./types";
 
 const PREFIX = "known ";
 const LIST = `${PREFIX}projects`;
 const LAST = `${PREFIX}last`;
+const WAITING = `${PREFIX}waiting`;
 const keyOf = (project: ProjectId) => `${PREFIX}project ${project}`;
 /** The global one. It has no prefix, so that a device that is not connected any more keeps it. */
 const THEME = "theme";
@@ -33,8 +34,9 @@ const ANY = undefined;
 /** The page cannot draw any other. */
 const isIcon = (value: unknown) => typeof value === "string" && Object.hasOwn(SIGNS, value);
 const PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
+const NEED = { icon: isIcon, words: "", about: ANY, tasks: [0], title: "", since: ANY };
 const OVERVIEW = {
-  needs: [{ icon: isIcon, words: "", tasks: [0], title: "", since: ANY }],
+  needs: [NEED],
   agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY, time: ANY }],
 };
 const ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY, time: ANY };
@@ -60,6 +62,12 @@ function read(key: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/** What waited in all open projects. Nothing if nobody has said it yet. */
+export function knownWaiting(): Waiting[] | undefined {
+  const { projects } = read(WAITING);
+  return isLike(projects, [{ project: 0, name: "", needs: [NEED] }]) ? (projects as Waiting[]) : undefined;
 }
 
 /** What is known of a project, or of the list of all. */
@@ -146,6 +154,22 @@ export function keepFilesView(view: FilesView) {
   }
 }
 
+/** What the Inbox of this device shows. It has no prefix, as with the files. */
+const SCOPE = "inbox scope";
+export type Scope = "all" | "current";
+
+export function knownScope(): Scope {
+  return read(SCOPE).scope === "current" ? "current" : "all";
+}
+
+export function keepScope(scope: Scope) {
+  try {
+    localStorage.setItem(SCOPE, JSON.stringify({ scope }));
+  } catch {
+    // The storage is full. Then it is only for now.
+  }
+}
+
 /** The same as in the storage, which can be full. */
 const themes = new Map<string, Theme>();
 
@@ -176,7 +200,7 @@ export function keepTheme(project: ProjectId | null, theme: Theme) {
   }
 }
 
-const waiting = new Map<string, Known>();
+const unwritten = new Map<string, Known | { projects: Waiting[] }>();
 let timer: number | undefined;
 
 function write() {
@@ -184,7 +208,7 @@ function write() {
   timer = undefined;
   // The device can have been removed meanwhile.
   if (isPaired()) {
-    for (const [key, value] of waiting) {
+    for (const [key, value] of unwritten) {
       try {
         localStorage.setItem(key, JSON.stringify(value));
       } catch {
@@ -193,27 +217,33 @@ function write() {
       }
     }
   }
-  waiting.clear();
+  unwritten.clear();
+}
+
+/** Keeps what the server has just said about all open projects. */
+export function keepWaiting(projects: Waiting[]) {
+  unwritten.set(WAITING, { projects });
+  timer ??= setTimeout(write, PAUSE);
 }
 
 /** Keeps what the server has just said. */
 export function keep(project: ProjectId | null, { projects, project: one, overview, sections }: Known) {
   if (project === null) {
     if (!projects) return;
-    waiting.set(LIST, { projects });
-    const keys = new Set([LIST, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id), answersKeyOf(id), draftsKeyOf(id)])]);
+    unwritten.set(LIST, { projects });
+    const keys = new Set([LIST, WAITING, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id), answersKeyOf(id), draftsKeyOf(id)])]);
     if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key) => !keys.has(key));
   } else {
-    waiting.set(keyOf(project), { project: one, overview, sections });
+    unwritten.set(keyOf(project), { project: one, overview, sections });
   }
   timer ??= setTimeout(write, PAUSE);
 }
 
 function forget(isGone: (key: string) => boolean) {
-  for (const key of [...waiting.keys(), ...themes.keys(), ...Object.keys(localStorage)]) {
+  for (const key of [...unwritten.keys(), ...themes.keys(), ...Object.keys(localStorage)]) {
     if (!key.startsWith(PREFIX) || !isGone(key)) continue;
-    waiting.delete(key);
+    unwritten.delete(key);
     themes.delete(key);
     localStorage.removeItem(key);
   }

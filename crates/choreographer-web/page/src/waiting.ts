@@ -1,28 +1,28 @@
-// How many decisions wait in each project that is open on the server. The bar and the list of
-// projects both read it here, and it also says when their numbers pulse.
+// What waits in each project that is open on the server. The Inbox shows it, the bar and the list of
+// projects have the numbers, and it also says when those pulse.
 
 import { type Counts, Seen } from "./arrivals";
-import type { Count } from "./places";
 import { Store } from "./store";
-import type { ProjectId, ToPage } from "./types";
+import type { ProjectId, ToPage, Waiting as WaitingIn } from "./types";
 
-/** Changing the place connects the page again. Only if that takes longer, the numbers are old. */
+/** Changing the place connects the page again. Only if that takes longer, it is old. */
 const PATIENCE = 1_000;
 
-/** The connection of the place that the page shows, or that of the sheet with the projects above it. */
-export type Source = "place" | "sheet";
+/** The connection of the Inbox, of a place of a project, or of the sheet with the projects. */
+export type Source = "inbox" | "place" | "sheet";
 
 class Waiting extends Store {
+  /** Nothing until somebody has said it. */
+  projects: WaitingIn[] | undefined;
   private counts: Counts = new Map();
-  /** Who says the numbers now. Without anybody, they may be old. */
+  /** Who says it now. Without anybody, it may be old. */
   private readonly sources = new Set<Source>();
-  /** The project that the page is connected to, or the list. */
-  private place: ProjectId | null = null;
-  private hasSheet = false;
+  /** What the page shows now, whether or not it is connected. */
+  private readonly shown = new Set<Source>();
+  private readonly timers = new Map<Source, ReturnType<typeof setTimeout>>();
   private inBar = new Seen();
   private inList = new Seen();
   private readonly pulses = new Map<ProjectId, number>();
-  private timer: number | undefined;
   /** Changes when the number in the bar has to pulse. */
   pulse = 0;
 
@@ -31,72 +31,70 @@ class Waiting extends Store {
     document.addEventListener("visibilitychange", () => this.look());
   }
 
-  /** The page connects to a project now, or to the list. */
-  arrive(place: ProjectId | null) {
-    this.place = place;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.lose("place"), PATIENCE);
+  /** What this device has seen before, until the server says more. */
+  remember(projects: WaitingIn[] | undefined) {
+    this.projects ??= projects;
+  }
+
+  /** The page connects to this now. */
+  open(source: Source) {
+    this.shown.add(source);
+    this.loseSoon(source);
     this.look();
   }
 
-  /** The sheet with the projects opens above the place, which stays connected. */
-  openSheet() {
-    this.hasSheet = true;
-    this.look();
+  close(source: Source) {
+    this.shown.delete(source);
+    // The next place has a moment to say the same.
+    if (source === "sheet") this.lose(source);
+    else this.loseSoon(source);
   }
 
-  closeSheet() {
-    this.hasSheet = false;
-    this.lose("sheet");
-  }
-
-  hear({ projects, open }: Extract<ToPage, { type: "waiting" }>, source: Source) {
-    if (source === "place") clearTimeout(this.timer);
-    const counts = new Map(open.map((project) => [project, 0]));
-    for (const { project, count } of projects) counts.set(project, count);
-    this.counts = counts;
-    this.inBar.hear(counts);
-    this.inList.hear(counts);
+  hear({ projects }: Extract<ToPage, { type: "waiting" }>, source: Source) {
+    clearTimeout(this.timers.get(source));
+    this.projects = projects;
+    this.counts = new Map(projects.map(({ project, needs }) => [project, needs.length]));
+    this.inBar.hear(this.counts);
+    this.inList.hear(this.counts);
     // The bar only shows what arrives while the page is connected.
-    if (!this.isCurrent) this.inBar.look(counts);
+    if (!this.isCurrent) this.inBar.look(this.counts);
     this.sources.add(source);
     this.look();
   }
 
   /** The connection is gone. */
   lose(source: Source) {
-    if (source === "place") clearTimeout(this.timer);
+    clearTimeout(this.timers.get(source));
     this.sources.delete(source);
     this.changed();
   }
 
+  private loseSoon(source: Source) {
+    clearTimeout(this.timers.get(source));
+    this.timers.set(source, setTimeout(() => this.lose(source), PATIENCE));
+  }
+
   /** The device is not paired any more. */
   forget() {
+    this.projects = undefined;
     this.counts = new Map();
     this.inBar = new Seen();
     this.inList = new Seen();
-    this.sources.clear();
-    this.lose("place");
+    for (const source of [...this.sources]) this.lose(source);
+    this.changed();
   }
 
-  private get isCurrent(): boolean {
+  get isCurrent(): boolean {
     return this.sources.size > 0;
   }
 
   /** Nothing if it may be old. A project that is not open is missing. */
-  get known(): Counts | undefined {
-    return this.isCurrent ? this.counts : undefined;
+  get known(): WaitingIn[] | undefined {
+    return this.isCurrent ? this.projects : undefined;
   }
 
   in(project: ProjectId): number {
     return this.counts.get(project) ?? 0;
-  }
-
-  /** In all other projects. Nothing if nobody knows it. */
-  besides(project: ProjectId): Count | undefined {
-    const others = [...this.counts].filter(([one]) => one !== project);
-    if (others.length === 0) return undefined;
-    return { number: others.reduce((sum, [, count]) => sum + count, 0), isCurrent: this.isCurrent };
   }
 
   /** Changes when the number of this project in the list has to pulse. */
@@ -106,10 +104,10 @@ class Waiting extends Store {
 
   private look() {
     if (this.isCurrent && document.visibilityState === "visible") {
-      const isInList = this.place === null || this.hasSheet;
-      // In the list, the bar has no number.
-      const arrived = this.inBar.look(this.counts).filter((project) => project !== this.place);
-      if (!isInList && arrived.length > 0) this.pulse += 1;
+      const isInList = this.shown.has("sheet");
+      const arrived = this.inBar.look(this.counts);
+      // At the Inbox, the bar has no number, and what arrives is there itself.
+      if (!isInList && !this.shown.has("inbox") && arrived.length > 0) this.pulse += 1;
       if (isInList) {
         for (const project of this.inList.look(this.counts)) this.pulses.set(project, this.pulseOf(project) + 1);
       }

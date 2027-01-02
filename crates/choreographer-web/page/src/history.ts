@@ -20,7 +20,8 @@ function seenIn(text: string | null): string | undefined {
 const encode = (path: string) => encodeURIComponent(path).replaceAll("%2F", "/");
 
 /** The part of the address that names the place, if it is not the plan. */
-function placeIn({ isPlanner, isIdeas, idea, isFiles, folder, file, line, lastLine, isFromReview }: Route): string {
+function placeIn({ isInbox, isPlanner, isIdeas, idea, isFiles, folder, file, line, lastLine, isFromReview }: Route): string {
+  if (isInbox) return "&inbox";
   if (isPlanner) return "&planner";
   if (isIdeas) return idea === undefined ? "&ideas" : `&idea=${idea}`;
   if (!isFiles) return "";
@@ -32,16 +33,19 @@ function placeIn({ isPlanner, isIdeas, idea, isFiles, folder, file, line, lastLi
 }
 
 export function addressOf(route: Route): string {
-  const { project, seen } = route;
+  const { seen } = route;
   const below = addressBelow(route);
-  return project !== undefined && seen !== undefined ? `${below}&seen=${seen}` : below;
+  return below.startsWith("#project=") && seen !== undefined ? `${below}&seen=${seen}` : below;
 }
 
-/** The address without the image that is above everything else. */
+/**
+ * The address without the image that is above everything else. That of the Inbox names no project,
+ * because closing an item must not lead back to the project from before.
+ */
 function addressBelow(route: Route): string {
   const { project, view, question, proposal, approach, review, failure, task, usage, projects, decisions, fresh, image, picture, unsent, part } =
     route;
-  if (project === undefined) return location.pathname;
+  if (project === undefined) return projects ? "#projects" : location.pathname;
   const address = `#project=${project}${placeIn(route)}${view ? `&${view}` : ""}`;
   if (image !== undefined) return `${address}&image=${image}`;
   if (picture !== undefined) return `${address}&picture=${encode(picture)}`;
@@ -56,12 +60,13 @@ function addressBelow(route: Route): string {
   if (failure !== undefined) return `${address}&failure=${failure}`;
   if (task !== undefined) return `${address}&task=${task}`;
   if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;
-  if (!question) return address;
+  if (!question) return route.isInbox ? location.pathname : address;
   const work = question.work === null ? "" : `&work=${question.work}`;
   return `${address}${work}&question=${question.id}`;
 }
 
 function placeOf(parts: URLSearchParams): Route {
+  if (parts.has("inbox")) return { isInbox: true };
   if (parts.has("planner")) return { isPlanner: true };
   const idea = parts.get("idea");
   if (idea === "new") return { isIdeas: true, idea };
@@ -102,7 +107,7 @@ function routeBelow(parts: URLSearchParams): Route {
     return /^\d{1,15}$/.test(text) ? Number(text) : undefined;
   };
   const project = number("project");
-  if (project === undefined) return {};
+  if (project === undefined) return parts.has("projects") ? { projects: true } : {};
   const view = parts.has("board") ? "board" : parts.has("graph") ? "graph" : undefined;
   const place: Route = { project, ...placeOf(parts), view };
   const image = number("image");
@@ -139,7 +144,7 @@ function routeBelow(parts: URLSearchParams): Route {
 
 /**
  * Where the user decides about this, or for an idea, where they see it. Nothing if it is only a note.
- * `news.rs` has the same.
+ * It is above the plan, see `inInbox`.
  */
 export function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
   switch (about?.type) {
@@ -161,16 +166,41 @@ export function sheetOf(project: ProjectId, { about }: Need): Route | undefined 
 }
 
 /**
- * The addresses from the list of projects down to this route: going back leaves one after the other.
- * The planner, the ideas and the files take the place of the plan. An idea is below their list. The board and the graph are below the list of
- * tasks, and a file is below the tree, open at its folder. An image that an agent opened is below its
- * sheet.
+ * The same above the Inbox, for what has no place of its own. `news.rs` has the same addresses, and
+ * older notifications have those above the plan.
+ */
+export function inInbox(route: Route): Route {
+  const { project, isPlanner, isIdeas, isFiles } = route;
+  return project === undefined || isPlanner || isIdeas || isFiles ? route : { ...route, isInbox: true };
+}
+
+/** Whether it is something that waits in the Inbox, or did, and not only a place. */
+export const isItem = ({ question, proposal, approach, review, failure }: Route) =>
+  !!question || proposal !== undefined || !!approach || review !== undefined || failure !== undefined;
+
+/**
+ * The entries for what the Inbox or a notification leads to: going back from it leads to the Inbox,
+ * also from an idea.
+ */
+export function entriesFromInbox(route: Route): string[] {
+  const entries = entriesOf(inInbox(route));
+  if (typeof route.idea !== "number") return entries;
+  // Without the list of ideas, and without the conversation if its draft is opened at once.
+  return [addressOf({}), ...entries.slice(route.part ? 3 : 2)];
+}
+
+/**
+ * The addresses from the Inbox down to this route: going back leaves one after the other. The
+ * planner, the ideas and the files take the place of the plan. An idea is below their list. The board
+ * and the graph are below the list of tasks, and a file is below the tree, open at its folder. An
+ * image that an agent opened is below its sheet.
  */
 export function entriesOf(route: Route): string[] {
-  const { project, isPlanner, isIdeas, idea, isFiles, folder, file, view } = route;
+  const { project, isInbox, isPlanner, isIdeas, idea, isFiles, folder, file, view } = route;
   const entries = [addressOf({})];
-  if (project === undefined) return entries;
-  if (isPlanner) entries.push(addressOf({ project, isPlanner, view }));
+  if (project === undefined || isInbox) {
+    // Nothing is between the Inbox and what is above it.
+  } else if (isPlanner) entries.push(addressOf({ project, isPlanner, view }));
   else if (isIdeas) {
     entries.push(addressOf({ project, isIdeas, view }));
     if (idea !== undefined) entries.push(addressOf({ project, isIdeas, idea, view }));

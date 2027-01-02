@@ -157,9 +157,8 @@
   left: 7px;
 }
 
-/* The mark of `showStop` in `stops.ts`. */
-.disc::after,
-.heading::after {
+/* The mark of `showTask` in `stops.ts`. */
+.disc::after {
   position: absolute;
   inset: 0;
   border-radius: var(--corner);
@@ -167,11 +166,6 @@
   opacity: 0;
   pointer-events: none;
   content: "";
-}
-
-.heading::after {
-  inset: 1px 0.75rem 0;
-  border-radius: var(--corner-large);
 }
 
 .title {

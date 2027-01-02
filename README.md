@@ -199,7 +199,7 @@ It never decides by itself. Approaches, finished work and drafts of ideas are al
 
 ## On your phone
 
-`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it. The button below its name pauses, resumes or starts it.
+`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It starts with the Inbox, which has everything that waits for you in all your open projects. Tap the name at the top to see your projects with their states, and to open another one. The button beside the name pauses, resumes or starts the project.
 
 <table align="center">
   <tr>
@@ -224,9 +224,10 @@ It never decides by itself. Approaches, finished work and drafts of ideas are al
   </tr>
 </table>
 
-The page of an open project shows, in the same words as the TUI:
+**Inbox**, the first place in the bar at the bottom, shows what waits for your decision and the problems of your projects, in the same words as NEEDS YOU in the TUI. Each item says what it is, its project, its task and how long it has waited. Tap a question, a new plan, the approach of a worker, finished work or failed work to decide about it, and you are back in the Inbox afterwards. Tap an idea to open its conversation with its question at the end, or its draft to read it and put it into the plan. If the item belongs to another project, the page switches to that project. The switch at the top shows all projects or only the current one, and each device remembers your choice. The Inbox only knows the projects that you have opened on the page since you started `choreographer web`, and never opens one by itself, because that can start work. If none is open, it says so.
 
-- **NEEDS YOU**: what waits for your decision, and problems of the project. Tap a question, a new plan, the approach of a worker, finished work or failed work to decide about it. Tap an idea to open its conversation with its question at the end, or its draft to read it and put it into the plan.
+**Plan**, the second place, shows, also in the words of the TUI:
+
 - **NOW**: the agents that run, each with its step.
 - **The tasks** below their milestones, with their states. Tap "12 finished" to see the finished ones.
 
@@ -281,7 +282,7 @@ For failed work, you see why it failed and the last output of its worker, whose 
   </tr>
 </table>
 
-**Planner**, the third place in the bar at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. A soft light moves through its name and its icon while it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
+**Chat**, the third place in the bar at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. A soft light moves through its name and its icon while it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
 
 When the planner asks the [architect](#settings), its question has the title `Planner asks the architect`, and the whole answer comes from `Architect`, in its own color. Until then, the end of the conversation says `The architect is thinking` and for how long, or `Waiting for the architect` if the project is paused or has a problem. **Stop** in that line asks first, and the planner then goes on without the advice. In the conversation about an idea, it is the same, and the list says `asks architect`.
 
@@ -318,13 +319,13 @@ In the conversations with the planner and about ideas, and in reviews, the path 
 
 Markdown is formatted, and **Source** above it shows its text. A link to another file of the project opens it, and one to a heading of the same file scrolls there. Images of the project are shown in it. Those from the internet are never loaded: you see their description or their address. HTML stays text. PNG, JPEG, GIF and WebP files are shown with their size, and an SVG shows its source first, with **Picture** above it. Tap an image to see it on the whole screen, where you can zoom as in the conversation.
 
-It works like an app: swipe sideways to move between your projects and the plan, the planner, the ideas and the files of the one that you opened last, or tap one in the bar at the bottom. Each place has an icon there, and a soft pill behind the icon shows where you are. It follows your finger and stretches on its way to the next icon, unless your phone is set to reduce movement. A swipe on the cards of NEEDS YOU moves the cards, and the plan scrolls to the task that the card in front is about, and marks it for a moment. Tap the name of the project at the top to switch to another one: you see its state there, and stay at the same place. An orange number at "Projects" says how many decisions wait in your other projects, and in the list each project says it too: "2 need you". Both pulse a few times when something new arrives. This works for the projects that you have opened on the page since you started `choreographer web`: it does not know what waits in the others, because opening a project can start work. While you look at the list, a gray number at "Plan" says how many decisions waited there when you last saw it. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first, then leads from the board or the graph to the list, and then closes the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
+It works like an app: swipe sideways to move between the Inbox and the plan, the chat, the ideas and the files of the project that you opened last, or tap one in the bar at the bottom. Each place has an icon there, and a line above it shows where you are. It follows your finger and stretches on its way to the next icon, unless your phone is set to reduce movement. Tap the name of the project at the top to switch to another one: you see its state there, and stay at the same place. An orange number at "Inbox" says how much waits in all open projects, and in the list of projects each one says it too: "2 need you". Both pulse a few times when something new arrives. A number is gray if it is only what you last saw. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first, then leads from the board or the graph to the list, and then to the Inbox. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
 
-The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. A time such as `12m` after a state says since when the task is in it, on a card of NEEDS YOU how long it has been waiting for you, and at a finished task how long it took. Tap a task, also a finished one, to open its details. They say when its work started and ended, and how long it took with and without the time that it waited, as in the TUI. They have tabs, and you change them with a tap or a swipe to the side: Overview has its summary or why it failed, its description and what it waits for, Work has the steps and the newest output of its worker, and Instructions has the complete text. A task that an agent works on opens with Work. If it waits for your decision, the button at the bottom leads there in every tab. The output stays current while you look at it.
+The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. A time such as `12m` after a state says since when the task is in it, in the Inbox how long something has been waiting for you, and at a finished task how long it took. Tap a task, also a finished one, to open its details. They say when its work started and ended, and how long it took with and without the time that it waited, as in the TUI. They have tabs, and you change them with a tap or a swipe to the side: Overview has its summary or why it failed, its description and what it waits for, Work has the steps and the newest output of its worker, and Instructions has the complete text. A task that an agent works on opens with Work. If it waits for your decision, the button at the bottom leads there in every tab. The output stays current while you look at it.
 
 Work begins with the newest output. Scroll back to read it from the beginning of the last run. A line with a `›` has more to show: tap it to see the whole command with its output, the changed lines of files, all steps or an error, and tap it again to close it. "Show all of it" does the same for a long message. What you opened stays open while new output arrives. If lines are missing in the middle of a long output, the page says how many.
 
-**List**, **Board** and **Graph**, the switch below the name of the project, show the same tasks in three ways. The switch, the button with two bars that pauses the project (a triangle lets it go on) and the bar at the bottom stay where they are, and NEEDS YOU is in the list. The back gesture of your phone, `esc` or a tap on "Plan" leads from the board or the graph to the list, and "Projects" to your projects at once. When you come back from the planner, you see what you left. Each view stays as you left it. On the board and in the graph, a sideways swipe never leads to another place: swipe on the name of the project, or tap a place in the bar. In a wide window, the board and the graph fill its width.
+**List**, **Board** and **Graph**, the switch below the name of the project, show the same tasks in three ways. The switch, the button with two bars that pauses the project (a triangle lets it go on) and the bar at the bottom stay where they are. The back gesture of your phone, `esc` or a tap on "Plan" leads from the board or the graph to the list, and "Inbox" to the Inbox at once. When you come back from the planner, you see what you left. Each view stays as you left it. On the board and in the graph, a sideways swipe never leads to another place: swipe on the name of the project, or tap a place in the bar. In a wide window, the board and the graph fill its width.
 
 **Board** has all tasks as cards in the columns On hold, Next, Working, Needs you and Done, as in the TUI. It only shows them: you decide in the details of a task, and change the order in the TUI.
 
@@ -354,7 +355,7 @@ The number of a task is a small label before its title. Each stop has an icon, a
 - **Hourglass**: it waits for its turn. **Lines of text**: it needs instructions.
 - **Tick**, **cross** and **dash**: done, failed and cancelled.
 
-The cards of NEEDS YOU have the same icons. Those of a new plan, the planner, an idea and its draft are a map, a speech bubble, a light bulb and a sheet of paper, and a problem of the project has an exclamation mark.
+The items in the Inbox have the same icons. Those of a new plan, the planner, an idea and its draft are a map, a speech bubble, a light bulb and a sheet of paper, and a problem of the project has an exclamation mark.
 
 The page changes by itself while it is open, and is up to date again after your phone was asleep. After an update of Choreographer, open pages also move to the new version by themselves as soon as you run `choreographer web` again. For a stopped project, it only shows the state, without tasks, conversation and files.
 
@@ -381,7 +382,7 @@ If the app cannot reach your computer, it says what to check, and tries again by
 
 ### Notifications
 
-The page can notify you on your phone when something needs you, also while the phone is locked and the page is closed. A tap opens exactly that, such as the question, the review, the idea or its draft. Problems of a project open the project. You are not notified about progress or replies of the planner.
+The page can notify you on your phone when something needs you, also while the phone is locked and the page is closed. A tap opens exactly that, such as the question, the review, the idea or its draft. Going back then leads to the Inbox. Problems of a project, and several things at once, open the Inbox. You are not notified about progress or replies of the planner.
 
 - **Only projects that you opened on the page** since `choreographer web` was started send notifications. After you start it again, open them once.
 - What arrives in a project within 2 seconds becomes one notification.
@@ -389,7 +390,7 @@ The page can notify you on your phone when something needs you, also while the p
 - The switch of each device decides, and not `notifications` in the settings, which is for the terminal. You are also notified while you use the TUI.
 - When you open the page, notifications about what is decided already go away.
 
-Turn on **Notifications** below the list of projects, and choose "Allow" when your browser asks. A first test follows at once. "Send a test in 10 seconds" leaves you time to lock the phone. Each device has its own switch.
+Tap the name at the top, turn on **Notifications** below the list of projects, and choose "Allow" when your browser asks. A first test follows at once. "Send a test in 10 seconds" leaves you time to lock the phone. Each device has its own switch.
 
 Your computer has to be awake, and `choreographer web --tailscale` has to run. The push service of your browser passes the notifications on, which is Google's for Chrome and Brave on Android. It cannot read them. It sees the internet address of your computer, when a notification is sent and about how long it is. Your browser probably also tells it the address of the page, with the name of your computer and your tailnet.
 

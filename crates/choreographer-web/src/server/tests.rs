@@ -371,7 +371,7 @@ fn messages_go_to_the_daemon_and_back() {
     // First, so that nothing is drawn in the wrong colors.
     assert!(event().unwrap().starts_with(r#"{"type":"theme""#));
     assert_eq!(event().unwrap(), projects);
-    let waiting = r#"{"type":"waiting","projects":[],"open":[]}"#;
+    let waiting = r#"{"type":"waiting","projects":[]}"#;
     assert_eq!(event().unwrap(), waiting);
     daemon.join().unwrap();
     let ended = r#"{"type":"no_daemon","reason":"not_running"}"#;

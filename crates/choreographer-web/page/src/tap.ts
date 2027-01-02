@@ -1,7 +1,8 @@
 // Taps on notifications while the page is open. The worker brings it to the front and tells it where
 // to go, see `lead` in `worker/worker.ts`.
 
-import { addressOf, routeOf } from "./history";
+import { addressOf, entriesFromInbox, inInbox, routeOf } from "./history";
+import { lastProject } from "./last-project";
 import { hold } from "./latest";
 import { goBeside } from "./route";
 import { isCopy } from "./worker";
@@ -27,10 +28,12 @@ export function followTaps() {
 }
 
 function follow(target: string) {
-  const route = routeOf(target.slice(target.indexOf("#") + 1));
+  const route = inInbox(routeOf(target.slice(target.indexOf("#") + 1)));
   // Such as a test, which leads nowhere.
   if (route.project === undefined) return;
-  if (!isCopy) return goBeside(route);
+  // The address of the Inbox itself names no project.
+  lastProject.set(route.project);
+  if (!isCopy) return goBeside(route, entriesFromInbox(route));
   // The real page goes there, as soon as the computer can be reached. It adds what is above.
   history.replaceState(null, "", addressOf(route));
 }

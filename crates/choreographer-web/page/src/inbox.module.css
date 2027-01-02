@@ -1,0 +1,158 @@
+/* As wide as the window, like its title. What is in it is a column. */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  scroll-padding: var(--covered-above) 0 calc(var(--safe-bottom) + 0.75rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.problem,
+.content {
+  width: 100%;
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: 0.75rem 0.75rem 0;
+}
+
+.problem:empty {
+  display: none;
+}
+
+/* The last card can be scrolled clear of the bar. */
+.content {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(var(--safe-bottom) + 0.75rem);
+}
+
+.scope span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scope b {
+  color: var(--you-text);
+  font: 600 var(--size-least)/1.4 var(--mono);
+}
+
+/* The space below is part of it, so that it leaves with the card. */
+.item {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  padding-bottom: 0.5rem;
+}
+
+.card {
+  display: block;
+  position: relative;
+  padding: 0.6rem 0.8rem 0.7rem;
+  border: 1px solid var(--rail);
+  border-left: 3px solid var(--rest);
+  border-radius: var(--corner-large);
+}
+
+.open {
+  padding-right: 2rem;
+  border-left-color: var(--you);
+  background: var(--card);
+}
+
+.open::after {
+  position: absolute;
+  top: 50%;
+  right: 0.8rem;
+  color: var(--you-text);
+  font-size: 1.5rem;
+  line-height: 0;
+  content: "›";
+}
+
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--you-text);
+  font: 600 var(--size-least)/1.4 var(--mono);
+}
+
+.kind svg {
+  width: 16px;
+  height: 16px;
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.card h2 {
+  margin-top: 0.25rem;
+  font-size: var(--size-title);
+}
+
+/* The sheet has the whole title. What can only be read here is never cut off. */
+.open h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.decided {
+  border-left-color: var(--good);
+  background: var(--card);
+}
+
+.decided .kind {
+  color: var(--good-text);
+}
+
+.leaving {
+  overflow: hidden;
+  animation: leave 0.16s ease-in forwards;
+}
+
+@keyframes leave {
+  from {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  to {
+    grid-template-rows: minmax(0, 0fr);
+    padding-bottom: 0;
+    opacity: 0;
+  }
+}
+
+.hint {
+  padding: 0.25rem 0.5rem;
+  color: var(--quiet);
+  font-size: var(--size-detail);
+}
+
+.nothing {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  margin: auto;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.nothing h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nothing a {
+  margin-top: 0.5rem;
+}
+
+.shape {
+  display: grid;
+  gap: 0.5rem;
+}

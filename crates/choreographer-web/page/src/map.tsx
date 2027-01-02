@@ -70,7 +70,7 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
                 </div>
               )
               : (
-                <h2 class={styles.heading} data-heading data-proposal={proposal}>
+                <h2 class={styles.heading} data-heading>
                   <PageLink class={styles.head} to={link(proposal)}>
                     <span class={styles.milestone}>{title}</span> <span class={styles.note}>{NEW}</span>
                   </PageLink>
@@ -150,7 +150,7 @@ type RowProps = {
 };
 
 function Row({ project, item, agent, isCurrent, canShow, onShow }: RowProps) {
-  const { icon, work, task, title, words, time } = item;
+  const { icon, task, title, words, time } = item;
   const row = useRef<HTMLLIElement>(null);
   const [look] = SIGNS[icon];
   const isWorking = isCurrent && look === "working";
@@ -165,7 +165,6 @@ function Row({ project, item, agent, isCurrent, canShow, onShow }: RowProps) {
       ref={row}
       class={[styles.row, ...looks].filter(Boolean).join(" ")}
       data-stop={keyOf(item)}
-      data-work={work ?? undefined}
     >
       <div class={styles.body}>
         <RowDisc icon={icon} />
@@ -231,7 +230,7 @@ function Finished({ project, section, onClose }: FinishedProps) {
         </summary>
         <ul>
           {finished.map((item) => (
-            <li key={keyOf(item)} class={`${styles.row} ${styles.body} ${styles.small}`} data-work={item.work ?? undefined}>
+            <li key={keyOf(item)} class={`${styles.row} ${styles.body} ${styles.small}`}>
               <RowDisc icon={item.icon} isSmall />
               <Title task={item.task} title={item.title} project={project} />
               <ElapsedTime time={item.time} />
@@ -246,7 +245,7 @@ function Finished({ project, section, onClose }: FinishedProps) {
 /** A task that does not exist yet. */
 function SketchRow({ sketch, to }: { sketch: Sketch; to: { project: ProjectId; proposal: ProposalId } }) {
   return (
-    <li class={`${styles.row} ${styles.sketch}`} data-proposal={sketch.proposal}>
+    <li class={`${styles.row} ${styles.sketch}`}>
       <PageLink class={styles.body} to={to}>
         <RowDisc icon="added" />
         <Title task={sketch.task} title={sketch.title} />

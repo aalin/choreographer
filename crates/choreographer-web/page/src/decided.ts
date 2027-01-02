@@ -1,12 +1,12 @@
-// What the user has just decided stays in NEEDS YOU for a moment, and says so, also if the server
+// What the user has just decided stays in the Inbox for a moment, and says so, also if the server
 // does not have it any more.
 
 import { useState } from "preact/hooks";
-import type { About, Need } from "./types";
+import type { About, Need, ProjectId, Waiting } from "./types";
 
 /** How long it says what was decided. Its sheet slides away in the first part of this. */
 const SHOWN = 1_700;
-/** As long as the animation in `needs.module.css`. */
+/** As long as the animation in `inbox.module.css`. */
 const LEAVING = 160;
 /** How long the server may take to leave it out. */
 const LONGEST = 3_000;
@@ -15,16 +15,21 @@ type Phase = "sending" | "decided" | "leaving" | "gone";
 
 export type Card = {
   key: string;
+  project: ProjectId;
+  /** What the project is called. */
+  name: string;
   need: Need;
   /** Such as "Sent", once it is decided. */
   result?: string;
   isLeaving?: boolean;
 };
 
-type Decided = { key: string; need: Need; index: number; result: string; phase: Phase };
+type Item = Pick<Card, "key" | "project" | "name" | "need">;
+
+type Decided = { item: Item; index: number; result: string; phase: Phase };
 
 /**
- * Sends a decision with `carryOut`, which returns what went wrong. The card in NEEDS YOU turns into
+ * Sends a decision with `carryOut`, which returns what went wrong. The card in the Inbox turns into
  * `result` after that. Without `about`, there is no card. Returns what went wrong as well.
  */
 export type Decide = (
@@ -45,18 +50,19 @@ async function feel(carryOut: () => Promise<string | undefined>): Promise<string
 
 const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
-/** The cards of NEEDS YOU, and what decides about them. */
-export function useDecided(needs: Need[]): [Card[], Decide] {
+/** The cards of the Inbox, and what decides about those of a project. */
+export function useDecided(projects: Waiting[]): [Card[], (project: ProjectId) => Decide] {
   const [decided, setDecided] = useState<Decided[]>([]);
-  const decide: Decide = async (about, result, carryOut) => {
-    const index = needs.findIndex((need) => about && need.about && isSame(need.about, about));
-    const need = needs[index];
+  const items = projects.flatMap(({ project, name, needs }) =>
+    needs.map((need): Item => ({ key: `${project} ${keyOf(need)}`, project, name, need })));
+  const decideIn = (project: ProjectId): Decide => async (about, result, carryOut) => {
+    const index = items.findIndex((item) =>
+      about && item.project === project && item.need.about && isSame(item.need.about, about));
+    const item = items[index];
     // It can be decided without a card, such as a question of paused work.
-    if (!need) return feel(carryOut);
-    const key = keyOf(need);
-    const others = (all: Decided[]) => all.filter((one) => one.key !== key);
-    const enter = (phase: Phase) =>
-      setDecided((all) => [...others(all), { key, need, index, result, phase }]);
+    if (!item) return feel(carryOut);
+    const others = (all: Decided[]) => all.filter((one) => one.item.key !== item.key);
+    const enter = (phase: Phase) => setDecided((all) => [...others(all), { item, index, result, phase }]);
     enter("sending");
     const failed = await feel(carryOut);
     if (failed !== undefined) {
@@ -74,16 +80,14 @@ export function useDecided(needs: Need[]): [Card[], Decide] {
     })();
     return undefined;
   };
-  return [cardsOf(needs, decided), decide];
+  return [cardsOf(items, decided), decideIn];
 }
 
-function cardsOf(needs: Need[], decided: Decided[]): Card[] {
-  const cards: Card[] = needs
-    .map((need) => ({ key: keyOf(need), need }))
-    .filter(({ key }) => !decided.some((one) => one.key === key));
-  for (const { key, need, index, result, phase } of [...decided].sort((a, b) => a.index - b.index)) {
+function cardsOf(items: Item[], decided: Decided[]): Card[] {
+  const cards: Card[] = items.filter(({ key }) => !decided.some(({ item }) => item.key === key));
+  for (const { item, index, result, phase } of [...decided].sort((a, b) => a.index - b.index)) {
     if (phase === "gone") continue;
-    const card = phase === "sending" ? { key, need } : { key, need, result, isLeaving: phase === "leaving" };
+    const card = phase === "sending" ? item : { ...item, result, isLeaving: phase === "leaving" };
     cards.splice(index, 0, card);
   }
   return cards;

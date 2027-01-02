@@ -1,21 +1,20 @@
 // The places of the page, side by side, and the bar with a stop for each. Swiping and tapping a stop
-// slide to another place. A project that is opened with its card grows out of it instead, and
-// shrinks back with the back gesture. One movement does either, so nobody sees both at once.
+// slide to another place.
 
 import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { follow } from "./finger";
-import { Growing, growOutOf } from "./growing";
 import { useIsKeyboardOpen } from "./keyboard";
 import { isCalm, Movement, type Part } from "./motion";
 import { pulled, sent } from "./pill";
 import * as styles from "./places.module.css";
 import { usePulse } from "./pulse";
 import { addressOf, goBeside, mayMove, type Route } from "./route";
+import type { ProjectId } from "./types";
 import * as shimmer from "./shimmer.module.css";
 import { needYou } from "./status";
 
-/** How many decisions wait there. */
+/** How much waits for the user there. */
 export type Count = {
   number: number;
   /** Otherwise it is only what was known last. */
@@ -73,7 +72,7 @@ const FIELDS = "input, textarea";
 
 /** Whether a sideways pull from here can only mean the places. */
 function isFree(from: Element, all: Element): boolean {
-  // A sheet is above the places. The cards never move them, also if there is only one.
+  // A sheet is above the places. What scrolls sideways never moves them, also if all of it is visible.
   if (from.closest("dialog, [data-sideways]")) return false;
   const field = from.closest(FIELDS);
   // There it moves the cursor.
@@ -87,35 +86,28 @@ function isFree(from: Element, all: Element): boolean {
   return true;
 }
 
-type Moving = {
-  movement: Movement;
-  /** Otherwise it slides. */
-  isGrowing: boolean;
-  onRest?: () => void;
-};
-
 type Props = {
-  /** The first is the list, and all others belong to the project. */
+  /** The first is the Inbox, and all others belong to the project. */
   stops: Stop[];
   /** Counts from 0. */
   current: number;
-  /** The ID of the element with the card of the project as its only child. */
-  card: string | undefined;
+  /** That of the stops. Another one has places of its own. */
+  project: ProjectId | undefined;
   /** The user is there, and nothing moves any more. */
   onArrive: (place: number) => void;
   /** A `Place` for each stop. Sheets can be next to them. */
   children: ComponentChildren;
 };
 
-export function Places({ stops, current, card, onArrive, children }: Props) {
+export function Places({ stops, current, project, onArrive, children }: Props) {
   const all = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
   const stretch = useRef(pulled(current, 0));
   /** Always there, also while nothing moves. Its places count from 0. */
-  const moving = useRef<Moving | undefined>(undefined);
+  const moving = useRef<Movement | undefined>(undefined);
   /** Where it moves to, or is. */
   const goal = useRef(current);
-  const shownCard = useRef(card);
+  const shownProject = useRef(project);
   const isKeyboardOpen = useIsKeyboardOpen();
 
   const elements = () => [...all.current!.querySelectorAll<HTMLElement>(":scope > [data-place]")];
@@ -132,23 +124,13 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
     ]);
 
   const slideFrom = (at: number) => {
-    moving.current?.movement.put(at);
-    moving.current?.onRest?.();
+    moving.current?.put(at);
     stretch.current = pulled(at, 0);
     const parts = elements().map((element, index): Part => [
       element,
       (at) => ({ transform: at === index ? "none" : `translateX(${(index - at) * 100}%)` }),
     ]);
-    const movement = new Movement([...parts, ...pillParts()], at, Math.max(0, stops.length - 1), GIVE);
-    moving.current = { movement, isGrowing: false };
-  };
-  const growFrom = (at: number) => {
-    slideFrom(at);
-    const [list, project] = elements();
-    if (!list || !project || !card) return;
-    list.style.transform = project.style.transform = "none";
-    const { parts, onRest } = growOutOf(card, project);
-    moving.current = { movement: new Movement([...parts, ...pillParts()], at), isGrowing: true, onRest };
+    moving.current = new Movement([...parts, ...pillParts()], at, Math.max(0, stops.length - 1), GIVE);
   };
 
   const arrive = (place: number) => {
@@ -157,14 +139,11 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
     // For the keyboard and screen readers, which go on there. A stop that was used keeps the focus.
     const { activeElement } = document;
     if (activeElement?.closest("nav") || elements()[place]?.contains(activeElement)) return;
-    const next = place === 0
-      ? card && document.getElementById(card)?.querySelector("a")
-      : elements()[place]?.querySelector<HTMLElement>("[tabindex]");
-    if (next) next.focus({ preventScroll: true });
+    elements()[place]?.querySelector<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
   };
   const moveTo = (place: number, speed?: number) => {
     goal.current = place;
-    const { movement } = moving.current!;
+    const movement = moving.current!;
     const { at } = movement.now();
     stretch.current = sent(at, place, stretch.current(at));
     void movement.to(place, speed).then((hasArrived) => hasArrived && newest.current.arrive(place));
@@ -180,26 +159,22 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
   const newest = useRef({ arrive, goTo, stops });
   newest.current = { arrive, goTo, stops };
 
-  // Something else than the finger or a stop has changed the place: a card, or the browser.
+  // Something else than the finger or a stop has changed the place: an item, or the browser.
   useLayoutEffect(() => {
     const from = goal.current;
-    const isOther = shownCard.current !== card;
-    shownCard.current = card;
+    const isOther = shownProject.current !== project;
+    shownProject.current = project;
     if (!moving.current || isOther) slideFrom(from);
     if (from === current && !isOther) return;
     goal.current = current;
     if (from === current || !mayMove()) return arrive(current);
-    const { movement, isGrowing } = moving.current!;
-    // Back from the middle of sliding goes on sliding. A card is only there to tap when that is over.
-    const isResting = movement.now().at === from;
-    if (from + current === 1 && !isGrowing && (current === 1 || isResting)) growFrom(from);
     moveTo(current);
-  }, [current, card]);
+  }, [current, project]);
 
   useLayoutEffect(() => {
     const element = all.current!;
     let from = 0;
-    const last = () => (moving.current!.isGrowing ? 1 : Math.max(0, newest.current.stops.length - 1));
+    const last = () => Math.max(0, newest.current.stops.length - 1);
     const stop = follow(element, {
       axis: "x",
       isOurs: (target, _way, isMouse, start) => {
@@ -208,22 +183,21 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
         return isFree(target, element);
       },
       onBegin: () => {
-        const { at } = moving.current!.movement.now();
+        const { at } = moving.current!.now();
         stretch.current = pulled(at, stretch.current(at));
         from = beyondEnds(at, last(), ungive);
       },
       onMove: (way) =>
-        moving.current!.movement.put(beyondEnds(from - way / element.offsetWidth, last(), give)),
+        moving.current!.put(beyondEnds(from - way / element.offsetWidth, last(), give)),
       onEnd: (way, speed) => {
-        const place = goalOf(moving.current!.movement.now().at, way, speed, last());
+        const place = goalOf(moving.current!.now().at, way, speed, last());
         newest.current.goTo(place, -speed / element.offsetWidth);
       },
       onCancel: () => newest.current.goTo(goal.current),
     });
     return () => {
       stop();
-      moving.current!.movement.put(goal.current);
-      moving.current!.onRest?.();
+      moving.current!.put(goal.current);
     };
   }, []);
 
@@ -279,7 +253,7 @@ function StopLink({ stop: { name, route, again, count, pulse, isWorking, Icon },
 export function Place({ isCurrent, children }: { isCurrent: boolean; children: ComponentChildren }) {
   return (
     <div class={styles.place} data-place inert={!isCurrent}>
-      <Growing>{children}</Growing>
+      <div class={styles.inside} tabIndex={-1}>{children}</div>
     </div>
   );
 }

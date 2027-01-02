@@ -983,6 +983,7 @@ impl Site {
             let now = now.unwrap_or_else(|problem| problem.into());
             page.show_theme(self.theme(&now))?;
             page.show(now)?;
+            page.show_limits(self.open.limits())?;
             page.show_waiting(self.open.waiting())?;
             // This notices at once when the daemon ends.
             let waited = client.as_mut().map(|client| client.wait(REFRESH));
@@ -1139,8 +1140,10 @@ struct Feed {
     stream: Stream,
     last: Option<Now>,
     theme: Option<Theme>,
-    /// How many decisions wait in the open projects.
+    /// What waits in the open projects.
     waiting: Option<ToPage>,
+    /// Only for the list, because a project has them itself.
+    limits: Option<ToPage>,
     /// When the page last got something that is not only a sign of life.
     shown: Option<Instant>,
     sent: Instant,
@@ -1153,6 +1156,7 @@ impl Feed {
             last: None,
             theme: None,
             waiting: None,
+            limits: None,
             shown: None,
             sent: Instant::now(),
         })
@@ -1180,6 +1184,18 @@ impl Feed {
         let message = serde_json::to_string(&waiting)?;
         self.stream.send(&format!("data: {message}\n\n"))?;
         self.waiting = Some(waiting);
+        self.sent = Instant::now();
+        Ok(())
+    }
+
+    /// Nothing if nobody knows them now. Then the page keeps those that it has.
+    fn show_limits(&mut self, limits: Option<ToPage>) -> io::Result<()> {
+        let Some(limits) = limits.filter(|limits| self.limits.as_ref() != Some(limits)) else {
+            return Ok(());
+        };
+        let message = serde_json::to_string(&limits)?;
+        self.stream.send(&format!("data: {message}\n\n"))?;
+        self.limits = Some(limits);
         self.sent = Instant::now();
         Ok(())
     }

@@ -23,7 +23,17 @@
   inset: 0;
   /* The bar is above the places. Its room is always free, so that nothing jumps when it comes. */
   --safe-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bar));
-  transform-origin: 0 0;
+}
+
+.inside {
+  height: 100%;
+  overflow: clip;
+  background: var(--ground);
+}
+
+/* It has the focus only so that screen readers begin here. */
+.inside:focus {
+  outline: 0;
 }
 
 .withoutBar > .place {

@@ -15,7 +15,7 @@ declare const self: ServiceWorkerGlobalScope;
 const NAME = "page";
 const COPY = "?copy";
 const FILES = ["/app.js", "/app.css"];
-/** At the top of the projects. The page asks for it without `?copy`, so it comes from the server if that answers. */
+/** At the top of the Inbox before any project is open. The page asks for it without `?copy`, so it comes from the server if that answers. */
 const LOGO = "/icon-192.png";
 /**
  * They come from the copy whenever it has them, because they never change and a phone should not load them each time.

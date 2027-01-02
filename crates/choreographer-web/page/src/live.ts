@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useState } from "preac
 import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
 import type { Drafted } from "./drafted";
-import { keep, known } from "./known";
+import { keep, keepWaiting, known } from "./known";
 import { colors } from "./theme";
 import type { Architect } from "./to-architect";
 import { tidy } from "./tidy";
@@ -112,14 +112,15 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
 }
 
 /**
- * What the server says about a project, or about the list of all, while `isShown`. The list can also be
- * in the sheet above a project, which has a connection of its own beside this one.
+ * What the server says about a project, or about the list of all, while `isShown`. Each `source` has a
+ * connection of its own: the Inbox and the sheet with the projects have the list, and both can be
+ * there beside a project.
  */
 export function useLive(
   project: ProjectId | null,
   isShown: boolean,
   onNotPaired: () => void,
-  source: Source = "place",
+  source: Source,
 ): [Connection, Heard, Conversation] {
   const [connection, setConnection] = useState<Connection>("connecting");
   const [heard, hear] = useReducer(add, project, (project): Heard => known(project));
@@ -134,11 +135,12 @@ export function useLive(
     const onMessage = (message: ToPage) => {
       if (message.type === "conversation") conversation.hear(message);
       else if (message.type === "theme") colors.hear(project, message.theme);
-      else if (message.type === "waiting") waiting.hear(message, source);
-      else hear(message);
+      else if (message.type === "waiting") {
+        waiting.hear(message, source);
+        keepWaiting(message.projects);
+      } else hear(message);
     };
-    if (source === "sheet") waiting.openSheet();
-    else waiting.arrive(project);
+    waiting.open(source);
     const stop = connect({ project, idea: null }, onMessage, (connection) => {
       setConnection(connection);
       if (connection === "lost" || connection === "not_paired") waiting.lose(source);
@@ -146,7 +148,7 @@ export function useLive(
     });
     return () => {
       stop();
-      if (source === "sheet") waiting.closeSheet();
+      waiting.close(source);
     };
   }, [project, isShown]);
   const { last } = heard;

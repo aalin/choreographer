@@ -47,7 +47,7 @@ type Props = {
   task: TaskId;
   sections: Section[] | undefined;
   overview: Overview | undefined;
-  /** Those of NEEDS YOU. */
+  /** Those of the project in the Inbox. */
   cards: Card[];
 };
 

@@ -138,6 +138,19 @@ impl Shown {
         }
     }
 
+    /// The project, unless a problem took its place.
+    pub fn project(&self) -> Option<&Project> {
+        match &self.first {
+            ToPage::Project { project, .. } => Some(project),
+            _ => None,
+        }
+    }
+
+    /// As [`ToPage::Limits`]. Nothing if the project is not open.
+    pub fn limits(&self) -> Option<&ToPage> {
+        self.limits.as_ref()
+    }
+
     /// Whether this work is part of the project, as far as the server knows now.
     pub fn has_work(&self, work: AssignmentId) -> bool {
         self.works.contains(&work)

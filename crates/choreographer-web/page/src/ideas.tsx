@@ -16,7 +16,7 @@ import * as message from "./message.module.css";
 import { PageLink } from "./links";
 import type { Heard, IdeaTalk } from "./live";
 import { type Outbox, outboxOf } from "./outbox";
-import { goOver, goUpTo, type IdeaPlace, mayMove, type ViewName } from "./route";
+import { goOver, goUpTo, type IdeaPlace, isFromInbox, mayMove, type ViewName } from "./route";
 import { carryOut } from "./sending";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, startsRuns, type Status } from "./status";
@@ -238,7 +238,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
             canSelect={!!one}
             state={project ? nameOf(project) : status[1]}
             status={status}
-            back={{ label: "Back to all ideas", onBack: () => goUpTo({ project: id, isIdeas: true, view }) }}
+            back={{ label: isFromInbox() ? "Back to the Inbox" : "Back to all ideas", onBack: () => goUpTo({ project: id, isIdeas: true, view }) }}
             runs={isStopped || project?.state === "paused" ? project : undefined}
             limits={
               <LimitsButton

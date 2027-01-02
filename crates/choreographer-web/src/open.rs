@@ -158,21 +158,24 @@ impl OpenProjects {
         self.all.lock().unwrap().get(&id).cloned()
     }
 
-    /// How many decisions wait in each project, as [`ToPage::Waiting`].
+    /// What waits in each project, as [`ToPage::Waiting`].
     pub fn waiting(&self) -> ToPage {
         // A copy, so that only one lock is held at a time.
         let all = self.all.lock().unwrap().clone();
-        let known = all
-            .into_iter()
-            .filter_map(|(project, open)| Some((project, open.waiting()?)));
-        let known: Vec<_> = known.collect();
-        let some = known.iter().filter(|(_, count)| *count > 0);
+        let known = all.into_iter().filter_map(|(id, open)| open.waiting(id));
         ToPage::Waiting {
-            projects: some
-                .map(|&(project, count)| Waiting { project, count })
-                .collect(),
-            open: known.iter().map(|&(project, _)| project).collect(),
+            projects: known.collect(),
         }
+    }
+
+    /// What is left of the limits, as [`ToPage::Limits`]. It is the same for all projects. Nothing if
+    /// none is open.
+    pub fn limits(&self) -> Option<ToPage> {
+        let all = self.all.lock().unwrap().clone();
+        all.values().find_map(|open| {
+            let now = open.now.lock().unwrap();
+            now.shown.limits().cloned()
+        })
     }
 }
 
@@ -199,9 +202,14 @@ impl OpenProject {
         now.clone()
     }
 
-    /// How many decisions wait. Nothing if the project is not open.
-    fn waiting(&self) -> Option<usize> {
-        Some(self.now.lock().unwrap().shown.needs()?.len())
+    /// What waits for the user. Nothing if the project is not open.
+    fn waiting(&self, project: ProjectId) -> Option<Waiting> {
+        let now = self.now.lock().unwrap();
+        Some(Waiting {
+            project,
+            name: name_of(now.shown.project()?),
+            needs: now.shown.needs()?.to_vec(),
+        })
     }
 
     pub fn has_work(&self, work: AssignmentId) -> bool {
@@ -477,27 +485,27 @@ mod tests {
     }
 
     #[test]
-    fn only_opened_projects_with_decisions_have_a_number() {
+    fn what_waits_in_all_open_projects_is_sent_and_nothing_of_others() {
         let project = |id: i64, state: &str| -> Project {
             let nothing = serde_json::json!({ "micro_usd": 0, "is_minimum": false });
             let project = serde_json::json!({
-                "id": id, "path": "/code/shop", "state": state, "clients": 1, "runs": 0,
+                "id": id, "path": format!("/code/shop{id}"), "state": state, "clients": 1, "runs": 0,
                 "max_workers": 4, "planning": false, "problem": null, "mistakes": ["A typo"],
                 "untrusted": [], "usage": { "total": nothing, "planner": nothing },
             });
             serde_json::from_value(project).unwrap()
         };
-        let shown = |project: Project, needs: usize| {
-            let need = crate::messages::Need {
-                icon: crate::messages::Icon::Review,
-                words: "Review".into(),
-                about: None,
-                since: None,
-                tasks: Vec::new(),
-                title: "Pay".into(),
-            };
+        let need = |title: &str| Need {
+            icon: crate::messages::Icon::Review,
+            words: "Review".into(),
+            about: None,
+            since: None,
+            tasks: Vec::new(),
+            title: title.into(),
+        };
+        let shown = |project: Project, needs: &[Need]| {
             let overview = Some(crate::messages::Overview {
-                needs: vec![need; needs],
+                needs: needs.to_vec(),
                 agents: Vec::new(),
             });
             let project = Box::new(project);
@@ -505,11 +513,15 @@ mod tests {
         };
         let all = OpenProjects::new(std::sync::mpsc::channel().0);
         for (id, now) in [
-            (1, shown(project(1, "active"), 2)),
-            (2, shown(project(2, "idle"), 0)),
+            (
+                1,
+                shown(project(1, "active"), &[need("Pay"), need("Log in")]),
+            ),
+            (2, shown(project(2, "idle"), &[])),
             // It has a mistake in its settings, but the page shows nothing of a stopped project.
             (3, not_open(project(3, "stopped"))),
             (4, daemon::not_running().into()),
+            (5, shown(project(5, "paused"), &[need("Search")])),
         ] {
             let open = OpenProject {
                 now: Mutex::new(now),
@@ -523,10 +535,17 @@ mod tests {
                 .unwrap()
                 .insert(ProjectId(id), Arc::new(open));
         }
-        let (project, count) = (ProjectId(1), 2);
+        let waiting = |id: i64, needs: &[Need]| Waiting {
+            project: ProjectId(id),
+            name: format!("shop{id}"),
+            needs: needs.to_vec(),
+        };
         let expected = ToPage::Waiting {
-            projects: vec![Waiting { project, count }],
-            open: vec![ProjectId(1), ProjectId(2)],
+            projects: vec![
+                waiting(1, &[need("Pay"), need("Log in")]),
+                waiting(2, &[]),
+                waiting(5, &[need("Search")]),
+            ],
         };
         assert_eq!(all.waiting(), expected);
     }

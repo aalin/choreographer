@@ -7,10 +7,10 @@
   background: var(--ground);
 }
 
-/* The view with the tasks and the tray. The two others cover it. */
+/* The view with the tasks. The two others cover it. */
 .list {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   grid-area: 1 / 1 / -1 / -1;
   isolation: isolate;
@@ -23,9 +23,9 @@
   width: 100%;
   max-width: var(--column);
   margin: 0 auto;
-  /* What is above what in it is no matter of the bar and the tray. */
+  /* What is above what in it is no matter of the bar. */
   isolation: isolate;
-  /* The last task can be scrolled clear of the tray. */
+  /* The last task can be scrolled clear of the bar. */
   padding: 0 0 calc(var(--covered-below) + 1.25rem);
   scroll-padding: var(--covered-above) 0 var(--covered-below);
   overflow-y: auto;
@@ -47,14 +47,6 @@
   align-self: start;
   height: var(--covered-above);
   pointer-events: none;
-}
-
-.low {
-  z-index: 2;
-  grid-area: 2 / 1;
-  width: 100%;
-  max-width: var(--column);
-  margin: 0 auto var(--safe-bottom);
 }
 
 .stopped {

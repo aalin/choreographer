@@ -5,14 +5,14 @@ import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import { LastOutput } from "./output";
 import { WorkTitle, wordsOf } from "./number";
-import type { ViewName } from "./route";
+import type { Route } from "./route";
 import { Sheet } from "./sheet";
 import { COLORS } from "./status";
 import type { About, AssignmentId, OpenFailure, Section } from "./types";
 
 type Props = SheetProps & {
-  /** The graph or the board is below it. */
-  view: ViewName | undefined;
+  /** What is below the sheet. */
+  place: Route;
   work: AssignmentId;
   /** All that has failed now. Nothing until the server has said it. */
   failures: OpenFailure[] | undefined;
@@ -21,7 +21,7 @@ type Props = SheetProps & {
 
 /** Failed work, which the user lets try again or cancels. */
 export function FailedSheet(props: Props) {
-  const { frame, project, view, work, failures, sections, isCurrent } = props;
+  const { frame, project, place, work, failures, sections, isCurrent } = props;
   const [isCancelling, setCancelling] = useState(false);
   const open = failures?.find((one) => one.work === work);
   // It stays readable when it is over.
@@ -91,7 +91,7 @@ export function FailedSheet(props: Props) {
         )}
       <LastOutput
         key={work}
-        above={{ project: project.id, view, failure: work }}
+        above={{ ...place, project: project.id, failure: work }}
         work={work}
         canRead={isCurrent && project.state !== "stopped" && !!open}
       />

@@ -35,10 +35,6 @@ function ItemShape() {
   );
 }
 
-export function NeedsShape() {
-  return <div class={`${styles.line} ${styles.needs}`} aria-hidden="true" />;
-}
-
 export function TalkShape() {
   return (
     <div class={styles.talk} aria-hidden="true">

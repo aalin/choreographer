@@ -377,12 +377,10 @@ pub enum ToPage {
     Projects {
         projects: Vec<Project>,
     },
-    /// How many decisions wait in all projects that the server has open, whatever the page shows.
+    /// What waits for the user in all projects that the server has open, whatever the page shows.
     Waiting {
-        /// Only those where something waits.
+        /// Also those where nothing waits, so that the page can tell "nothing" from "unknown".
         projects: Vec<Waiting>,
-        /// All whose number is known now, so that the page can tell "nothing" from "unknown".
-        open: Vec<ProjectId>,
     },
     /// A project with the small part that changes often.
     Project {
@@ -854,8 +852,9 @@ pub enum SessionState {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Waiting {
     pub project: ProjectId,
-    /// As many as [`Overview::needs`] has.
-    pub count: usize,
+    pub name: String,
+    /// The same as in [`Overview::needs`].
+    pub needs: Vec<Need>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

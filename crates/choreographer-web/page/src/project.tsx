@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApproachSheet } from "./approach";
 import { Bar, projectTitle } from "./bar";
 import * as bars from "./bar.module.css";
 import { BoardPage } from "./board";
 import { useCovered } from "./covered";
-import { useDecided } from "./decided";
+import type { Card, Decide } from "./decided";
 import { TaskSheet } from "./details";
 import { FailedSheet } from "./failed";
 import { FilesPage } from "./files";
@@ -33,9 +33,7 @@ import { TasksShape } from "./shapes";
 import { type Frame, useSheet } from "./sheet";
 import * as states from "./states.module.css";
 import { COLORS, isEmpty, status } from "./status";
-import { showStop, showTask } from "./stops";
-import { tidy } from "./tidy";
-import { Tray } from "./tray";
+import { showTask } from "./stops";
 import type { AssignmentId, Project, ProjectId, TaskId } from "./types";
 import { Graphs } from "./usage";
 import { FileViewer, ImageViewer, SeenViewer, UnsentViewer } from "./viewer";
@@ -43,9 +41,9 @@ import { ViewSwitch } from "./views";
 
 type Props = {
   id: ProjectId;
-  /** Whether the list is not the current place. */
+  /** Whether the Inbox is not the current place. */
   isOpen: boolean;
-  /** Whether the user has arrived. Otherwise it shows what was known last. */
+  /** Whether the user has arrived, also at something above the Inbox. Otherwise it shows what was known last. */
   isShown: boolean;
   route: Route;
   /** The sheet with all projects is above it. It is not part of the route here. */
@@ -54,9 +52,10 @@ type Props = {
   files: FilesPlace;
   /** The idea that is open, the same way. */
   idea: IdeaPlace | undefined;
-  /** How many decisions wait. Nothing if nobody knows it. */
-  onCount: (count: Count | undefined) => void;
-  /** The same for ideas. */
+  /** What waits in this project, as in the Inbox. */
+  cards: Card[];
+  decide: Decide;
+  /** How many ideas wait. Nothing if nobody knows it. */
   onIdeaCount: (count: Count | undefined) => void;
   /** Whether the planner works now, as far as anybody knows. */
   onPlanning: (isPlanning: boolean) => void;
@@ -68,30 +67,23 @@ type Props = {
  * server opens the project once the user has arrived, and keeps it open when this page is gone.
  */
 export function ProjectPage(props: Props) {
-  const { id, isOpen, isShown, route, isCovered, files, idea, onCount, onIdeaCount, onPlanning, onNotPaired } = props;
-  const [connection, heard, conversation] = useLive(id, isShown, onNotPaired);
+  const { id, isOpen, isShown, route, isCovered, files, idea, cards, decide, onIdeaCount, onPlanning, onNotPaired } = props;
+  // A sheet above the Inbox stays as it is while it slides away.
+  const [hasSheet, setHasSheet] = useState(false);
+  const [connection, heard, conversation] = useLive(id, isShown || hasSheet, onNotPaired, "place");
   const { project, overview } = heard;
   const now = status(connection, heard);
   const isCurrent = now[0] === "good";
   // The server does not open a stopped project, so nobody knows what is in it.
   const isRunning = project?.state !== "stopped";
-  const [cards, decide] = useDecided(overview?.needs ?? []);
-  const count = isRunning && overview ? cards.filter(({ result }) => !result).length : undefined;
-  useEffect(() => onCount(count === undefined ? undefined : { number: count, isCurrent }), [count, isCurrent]);
-  const newest = isCurrent && isRunning ? overview?.needs : undefined;
-  useEffect(() => {
-    tidy.show(id, newest);
-    return () => tidy.show(id, undefined);
-  }, [newest]);
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLElement>(null);
   const map = useRef<HTMLDivElement>(null);
-  const low = useRef<HTMLDivElement>(null);
-  useCovered({ page, title, low });
+  useCovered({ page, title });
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
-  const { isPlanner, isIdeas, isFiles, view } = route;
+  const { isInbox, isPlanner, isIdeas, isFiles, view } = route;
   const { ideas } = heard;
   const isIdea = isShown && isOpen && !!isIdeas && isCurrent && !!ideas?.some((one) => one.id === idea);
   const openIdea = typeof idea === "number" ? idea : undefined;
@@ -106,11 +98,12 @@ export function ProjectPage(props: Props) {
   /** The one whose images a viewer shows. */
   const imagesOf = isIdeas ? talk.conversation : conversation;
   /** What is below a sheet. */
-  const place: Route = { project: id, isPlanner, isIdeas, idea: route.idea, isFiles, ...filesPlaceOf(route), view };
+  const place: Route = { project: id, isInbox, isPlanner, isIdeas, idea: route.idea, isFiles, ...filesPlaceOf(route), view };
   /** Without the image of an agent, which can be above a sheet. */
   const below = useMemo((): Route => ({ ...route, seen: undefined }), [route]);
   const [sheet, frame] = useSheet(below, place, now);
   const [above, imageFrame] = useSheet(route, below, now);
+  useEffect(() => setHasSheet(!!sheet), [!!sheet]);
   // While the user reads a file that a review has led to, the review stays as it is, but closed.
   const review = useRef<AssignmentId>(undefined);
   if (sheet?.review !== undefined) review.current = sheet.review;
@@ -172,15 +165,6 @@ export function ProjectPage(props: Props) {
               )}
               {isRunning && isEmpty(heard) && <TasksShape />}
               {decisions?.has_any && !hasNew && <AllDecisions place={{ project: id }} />}
-            </div>
-            <div ref={low} class={styles.low}>
-              <Tray
-                project={id}
-                cards={isRunning && overview ? cards : undefined}
-                isEmpty={isRunning && isEmpty(heard)}
-                isCurrent={isCurrent}
-                onSwipe={({ about }) => about && map.current && showStop(map.current, about)}
-              />
             </div>
           </div>
           <GraphPage {...viewOf("graph")} />
@@ -315,7 +299,7 @@ export function ProjectPage(props: Props) {
       {project && sheet?.failure !== undefined && (
         <FailedSheet
           key={addressOf(sheet)}
-          {...{ frame, project, view, isCurrent, decide }}
+          {...{ frame, project, place, isCurrent, decide }}
           work={sheet.failure}
           failures={heard.failures}
           sections={heard.sections}
@@ -349,7 +333,7 @@ function Content({ project, heard, isCurrent, onShow }: ContentProps) {
     return (
       <div class={styles.stopped}>
         <p>This project is stopped. Start it to see its tasks.</p>
-        {/* Otherwise it is in NEEDS YOU. */}
+        {/* Otherwise it is in the Inbox. */}
         {project.problem && <p class={`can-select ${COLORS.bad}`}>{project.problem}</p>}
       </div>
     );

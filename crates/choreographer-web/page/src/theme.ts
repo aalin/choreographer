@@ -23,16 +23,19 @@ class Colors extends Store {
     dark.addEventListener("change", () => this.show());
   }
 
-  /** The user is in a project now, or in the list. Before that, nothing changes. */
+  /**
+   * The project that the user has arrived with. Before that, nothing changes. At the Inbox, its theme
+   * is what this device has seen last, because nothing is connected to the project.
+   */
   arrive(place: ProjectId | null) {
     this.place = place;
     this.show();
   }
 
-  /** The server says which theme a project has, or the list. */
+  /** The server says which theme a project has, or those that name none. */
   hear(place: ProjectId | null, theme: Theme) {
     keepTheme(place, theme);
-    if (place === this.place) this.show();
+    if (place === this.place || place === null) this.show();
   }
 
   private show() {

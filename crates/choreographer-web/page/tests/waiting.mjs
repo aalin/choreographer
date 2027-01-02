@@ -1,4 +1,4 @@
-// Who says how many decisions wait, while the sheet with the projects is above one of them. Run by
+// The number for all projects, and who says it while several connections do. Run by
 // `bin/check`, with `node --test`.
 
 import assert from "node:assert/strict";
@@ -18,37 +18,48 @@ registerHooks({
 });
 const { waiting } = await import("../src/waiting.ts");
 
-const counts = (...some) => ({
+const waits = (...some) => ({
   type: "waiting",
-  projects: some.map(([project, count]) => ({ project, count })),
-  open: some.map(([project]) => project),
+  projects: some.map(([project, count]) => ({ project, name: `shop${project}`, needs: Array(count).fill({}) })),
 });
+const numberOf = (projects) => projects?.reduce((sum, { needs }) => sum + needs.length, 0);
 
-test("the sheet with the projects does not disturb the numbers of the project below", () => {
+test("the number is that of all projects, and pulses for each except where the user sees it", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
-  waiting.arrive(1);
-  waiting.hear(counts([1, 1], [2, 0]), "place");
-  waiting.openSheet();
-  waiting.hear(counts([1, 1], [2, 0]), "sheet");
-  // It pulses in the sheet, and only once, although both connections say it.
-  waiting.hear(counts([1, 1], [2, 1]), "sheet");
-  waiting.hear(counts([1, 1], [2, 1]), "place");
-  assert.deepEqual([waiting.pulseOf(2), waiting.pulse], [1, 0]);
-  // Its own connection ends, and then the sheet is closed.
-  waiting.lose("sheet");
-  waiting.closeSheet();
-  assert.deepEqual(waiting.besides(1), { number: 1, isCurrent: true });
-  // The bar pulses again for what comes now, and not for what was in the sheet.
-  waiting.hear(counts([1, 1], [2, 2]), "place");
-  assert.deepEqual([waiting.pulseOf(2), waiting.pulse], [1, 1]);
-
-  // A project that is gone says nothing, so only the sheet knows the numbers.
-  waiting.arrive(3);
-  mock.timers.tick(1_000);
   assert.equal(waiting.known, undefined);
-  waiting.openSheet();
-  waiting.hear(counts([1, 1]), "sheet");
-  assert.equal(waiting.besides(3).isCurrent, true);
-  waiting.closeSheet();
-  assert.equal(waiting.besides(3).isCurrent, false);
+  waiting.open("inbox");
+  waiting.hear(waits([1, 1], [2, 2]), "inbox");
+  assert.equal(numberOf(waiting.known), 3);
+  // It is in the list itself.
+  waiting.hear(waits([1, 1], [2, 3]), "inbox");
+  assert.equal(waiting.pulse, 0);
+
+  // To the plan of project 1. Its connection follows in a moment.
+  waiting.close("inbox");
+  waiting.open("place");
+  assert.equal(numberOf(waiting.known), 4);
+  waiting.hear(waits([1, 1], [2, 3]), "place");
+  mock.timers.tick(1_000);
+  assert.equal(numberOf(waiting.known), 4);
+  assert.equal(waiting.pulse, 0);
+  // Something arrives in the project that is shown, and then in the other one.
+  waiting.hear(waits([1, 2], [2, 3]), "place");
+  waiting.hear(waits([1, 2], [2, 4]), "place");
+  assert.deepEqual([numberOf(waiting.known), waiting.pulse], [6, 2]);
+
+  // The sheet with the projects has its own numbers, and both connections say them.
+  waiting.open("sheet");
+  waiting.hear(waits([1, 2], [2, 4]), "sheet");
+  const before = waiting.pulseOf(2);
+  waiting.hear(waits([1, 2], [2, 5]), "sheet");
+  waiting.hear(waits([1, 2], [2, 5]), "place");
+  assert.deepEqual([waiting.pulseOf(2) - before, waiting.pulse], [1, 2]);
+  waiting.lose("sheet");
+  waiting.close("sheet");
+  assert.equal(numberOf(waiting.known), 7);
+
+  // Without a connection, it is only what was known last.
+  waiting.lose("place");
+  assert.equal(waiting.known, undefined);
+  assert.equal(numberOf(waiting.projects), 7);
 });

@@ -1,9 +1,10 @@
-// What is shown: the list, a project, or something in a project. It is in the address, so that
+// What is shown: the Inbox, a place of a project, or something above them. It is in the address, so that
 // loading the page again leads to it. Each one is an entry in the history, so that the back gesture
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
-import { addressOf, entriesOf, filesPlaceOf, routeOf, wayTo } from "./history";
+import { addressOf, entriesFromInbox, entriesOf, filesPlaceOf, isItem, routeOf, wayTo } from "./history";
+import { lastProject } from "./last-project";
 import { hold } from "./latest";
 import type { AssignmentId, IdeaId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
@@ -23,7 +24,10 @@ export type IdeaPart = "all" | "draft";
 export type ViewName = "board" | "graph";
 
 export type Route = {
+  /** Without one, the place is the Inbox. */
   project?: ProjectId;
+  /** The place is the Inbox, with something of the project above it. */
+  isInbox?: true;
   /** The place is the conversation with the planner, and not the plan. */
   isPlanner?: true;
   /** The place is the ideas: their list, or one of them with its conversation. */
@@ -84,7 +88,7 @@ let isInPlace = true;
 let isGoingBack = false;
 let hasGoneBack = () => {};
 /** The place to go to after that, if the user has changed it again meanwhile. */
-let next: Route | undefined;
+let next: { route: Route; entries: string[] } | undefined;
 /** Whether the page hears where the browser goes. Before that, it goes nowhere. */
 let isListening = false;
 
@@ -99,10 +103,23 @@ export function mayMove(): boolean {
  */
 function addAbove() {
   const route = current();
-  if (route.project === undefined || history.state) return;
-  const [first, ...others] = entriesOf(route);
-  history.replaceState(null, "", first);
-  for (const address of others) history.pushState({ isFromAbove: true }, "", address);
+  const { project, isInbox, projects } = route;
+  if (history.state || (project === undefined && !projects)) return;
+  // The address of the Inbox has no project.
+  if (isInbox && project !== undefined) lastProject.set(project);
+  // Something that waits belongs above the Inbox, also with the address of an older notification.
+  const isForInbox = isInbox || isItem(route) || typeof route.idea === "number";
+  const entries = isForInbox ? entriesFromInbox(route) : entriesOf(route);
+  history.replaceState(null, "", entries[0]);
+  addBelow(entries, 1);
+}
+
+/** Adds these entries from this index on. Each knows what is above it. */
+function addBelow(entries: string[], from: number) {
+  for (let index = from; index < entries.length; index += 1) {
+    const state: Entry = { isFromAbove: true, above: entries.slice(0, index) };
+    history.pushState(state, "", entries[index]);
+  }
 }
 
 addAbove();
@@ -133,7 +150,7 @@ export function useRoute(): Route {
 function goToNext() {
   const after = next;
   next = undefined;
-  if (after) goBeside(after);
+  if (after) goBeside(after.route, after.entries);
 }
 
 /** What an entry knows about itself. */
@@ -166,6 +183,9 @@ export function cameFrom(): "planner" | "idea" | "review" | undefined {
   return above?.idea !== undefined ? "idea" : above?.isPlanner && "planner";
 }
 
+/** Whether going back leads to the Inbox at once. */
+export const isFromInbox = () => entry()?.above?.at(-1) === addressOf({});
+
 /** The review that going back leads to, also if something else comes first. */
 export const reviewAbove = (): AssignmentId | undefined =>
   routesAbove().find(({ review }) => review !== undefined)?.review;
@@ -176,7 +196,8 @@ export let openings = 0;
 /** Goes to something below what is shown now. */
 export function goTo(route: Route) {
   // What is above the planner, the ideas or the files does not know how the plan is shown.
-  const place = route.isPlanner || route.isIdeas || route.isFiles ? { ...route, view: current().view } : route;
+  const isOther = route.isPlanner || route.isIdeas || route.isFiles;
+  const place = isOther ? { ...route, view: current().view ?? route.view } : route;
   if (route.file !== undefined && !current().isFiles) openings += 1;
   history.pushState({ isFromAbove: true, above: entriesNow() } satisfies Entry, "", addressOf(place));
   dispatchEvent(new Event(CHANGED));
@@ -191,7 +212,10 @@ export function goAside(route: Route) {
 
 /** Goes to something in the place of what is shown now, so that going back leaves both. */
 export function goOver(route: Route) {
-  history.replaceState(history.state, "", addressOf(route));
+  const { isInbox, view } = current();
+  // A sheet above the Inbox that leads to another one stays there.
+  const place = isInbox && isItem(route) ? { ...route, isInbox, view } : route;
+  history.replaceState(history.state, "", addressOf(place));
   dispatchEvent(new Event(CHANGED));
 }
 
@@ -213,23 +237,23 @@ export function goUpTo(route: Route) {
  * Changes to another place, see `places.tsx`, or to another view of the plan. What is above both
  * stays in the history, and nothing else, so it does not grow. See `entriesOf`.
  */
-export function goBeside(route: Route) {
+export function goBeside(route: Route, entries = entriesOf(route)) {
   if (isGoingBack || !isListening) {
-    next = route;
+    next = { route, entries };
     return;
   }
   const from = current();
   if (addressOf(route) === addressOf(from)) return;
-  const { back, over, below } = wayTo(entriesNow(), entriesOf(route));
+  const { back, over, below } = wayTo(entriesNow(), entries);
   if (back > 0) {
     isGoingBack = true;
     hasGoneBack = hold();
     // What is left to do follows when the browser is there.
-    next = route;
+    next = { route, entries };
     history.go(-back);
     return;
   }
   if (over !== undefined) history.replaceState(history.state, "", over);
-  for (const address of below) history.pushState({ isFromAbove: true }, "", address);
+  addBelow(entries, entries.length - below.length);
   dispatchEvent(new Event(CHANGED));
 }

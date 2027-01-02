@@ -1,77 +1,38 @@
-// Finds stops in the list of the plan, to show where something is and what has changed. A stop is a
+// Finds stops in the list of the plan, to show where a task is and what has changed. A stop is a
 // row or the head of a milestone. `map.tsx` draws them, with these attributes:
 // - `data-stop`: its key
-// - `data-work`, `data-proposal`: what it is about
 // - `data-disc`: the part that moves
 // - `data-heading`: the head of its section, which sticks to the top
 
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { About, Item, Section, TaskId } from "./types";
+import type { Item, Section, TaskId } from "./types";
 
 const EASE = "cubic-bezier(0.22, 0.9, 0.24, 1)";
-/** The marks of what was shown last. */
-let marks: Animation[] = [];
+/** The mark of what was shown last. */
+let mark: Animation | undefined;
 
 const isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function find(about: About): string | undefined {
-  switch (about.type) {
-    case "proposal":
-      return `[data-proposal="${about.id}"]`;
-    case "question":
-      // The planner has no stop.
-      return about.work === null ? undefined : `[data-work="${about.work}"]`;
-    case "idea":
-      return undefined;
-    default:
-      return `[data-work="${about.id}"]`;
-  }
-}
-
-/** Shows the stop that a decision is about. */
-export function showStop(map: HTMLElement, about: About) {
-  const what = find(about);
-  const found = what === undefined ? [] : [...map.querySelectorAll<HTMLElement>(what)];
-  // Finished ones stay folded, so their common stop is shown.
-  const stops = found.map((stop) => stop.closest("details:not([open])")?.querySelector("summary") ?? stop);
-  // Work on a group is at the first of its tasks, but a proposal can add several.
-  show(map, about.type === "proposal" ? stops : stops.slice(0, 1));
-}
-
-/** Shows the stop of a task that is not finished. */
-export function showTask(map: HTMLElement, task: TaskId) {
-  show(map, [...map.querySelectorAll<HTMLElement>(`[data-stop="${keyOfTask(task)}"]`)]);
-}
 
 /** What is shown below a heading that is stuck keeps this distance from it, in pixels. */
 const BELOW_HEADING = 8;
 
-/** The parts of the map behind the title and the tray, from `project.module.css`. */
+/** The parts of the map behind the title and the bar, from `project.module.css`. */
 function coveredOf(map: HTMLElement): { above: number; below: number } {
   const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(map);
   return { above: parseFloat(scrollPaddingTop) || 0, below: parseFloat(scrollPaddingBottom) || 0 };
 }
 
-/** Where a heading would be if it did not stick. */
-const topOf = (section: HTMLElement) =>
-  section.getBoundingClientRect().top + parseFloat(getComputedStyle(section).paddingTop);
-
-/** Scrolls to the first of these stops, and marks all of them for a moment. */
-function show(map: HTMLElement, shown: HTMLElement[]) {
-  for (const mark of marks) mark.cancel();
-  marks = [];
-  const [first] = shown;
-  if (!first) return;
-  const { height } = first.getBoundingClientRect();
-  const section = first.closest("section")!;
-  const heading = section.querySelector<HTMLElement>("[data-heading]")!;
-  const isHeading = first === heading;
-  // A heading that is stuck is not at its place in the list, but its section is.
-  const top = isHeading ? topOf(section) : first.getBoundingClientRect().top;
+/** Scrolls to the stop of a task that is not finished, and marks it for a moment. */
+export function showTask(map: HTMLElement, task: TaskId) {
+  mark?.cancel();
+  const stop = map.querySelector<HTMLElement>(`[data-stop="${keyOfTask(task)}"]`);
+  if (!stop) return;
+  const { top, height } = stop.getBoundingClientRect();
+  const heading = stop.closest("section")!.querySelector<HTMLElement>("[data-heading]")!;
   const { above, below } = coveredOf(map);
   const free = map.clientHeight - above - below;
-  const covered = isHeading ? 0 : heading.offsetHeight + BELOW_HEADING;
+  const covered = heading.offsetHeight + BELOW_HEADING;
   map.scrollTo({
     top: map.scrollTop + top - map.getBoundingClientRect().top - above - Math.max(covered, (free - height) / 3),
     behavior: isCalm() ? "auto" : "smooth",
@@ -84,10 +45,8 @@ function show(map: HTMLElement, shown: HTMLElement[]) {
         { opacity: 1, transform: "none", offset: 0.75 },
         { opacity: 0, transform: "none" },
       ];
-  for (const stop of shown) {
-    const disc = stop.querySelector("[data-disc]") ?? stop;
-    marks.push(disc.animate(look, { duration: 2_400, pseudoElement: "::after" }));
-  }
+  const disc = stop.querySelector("[data-disc]") ?? stop;
+  mark = disc.animate(look, { duration: 2_400, pseudoElement: "::after" });
 }
 
 /** Scrolls up to a part of a section if it is behind the heading, or further up. */

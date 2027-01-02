@@ -1,7 +1,0 @@
-/* What waits for the user, where the thumb is. The tasks scroll behind it. */
-.tray {
-  padding: 0.8rem 0 0.1rem;
-  border-top: 1px solid var(--rail);
-  background: var(--clear-sheet);
-  backdrop-filter: var(--blur);
-}

@@ -20,6 +20,8 @@ const draw = (path: string, isFilled = false) => () => (
   </svg>
 );
 
+// A tray with an opening for what comes in.
+export const InboxIcon = draw("M4 13.5L6.5 5h11L20 13.5V19H4zM4 13.5h4.5l1.5 2.5h4l1.5-2.5H20");
 // Four tiles.
 export const ProjectsIcon = draw("M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z");
 export const PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");

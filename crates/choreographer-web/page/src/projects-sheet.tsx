@@ -5,21 +5,23 @@ import { useLive } from "./live";
 import { NotificationSwitch } from "./notifications";
 import { ProjectList } from "./project-list";
 import * as styles from "./projects-sheet.module.css";
-import { goBeside, type Route } from "./route";
+import type { Route } from "./route";
 import { type Frame, Sheet } from "./sheet";
 import { status } from "./status";
 import type { ProjectId } from "./types";
 
 type Props = {
   frame: Omit<Frame, "status">;
-  /** The project below. */
-  shown: ProjectId;
+  /** The project below, if there is one. */
+  shown: ProjectId | undefined;
   /** The same stop of another project. */
   routeTo: (project: ProjectId) => Route;
+  /** Goes there. The sheet closes itself if the project stays the same. */
+  onOpen: (route: Route, project: ProjectId) => void;
   onNotPaired: () => void;
 };
 
-export function ProjectsSheet({ frame, shown, routeTo, onNotPaired }: Props) {
+export function ProjectsSheet({ frame, shown, routeTo, onOpen, onNotPaired }: Props) {
   // The project below only says how it is itself, and nothing at all if it is gone.
   const [connection, heard] = useLive(null, true, onNotPaired, "sheet");
   const now = status(connection, heard);
@@ -28,7 +30,10 @@ export function ProjectsSheet({ frame, shown, routeTo, onNotPaired }: Props) {
       <ProjectList
         {...{ heard, shown, routeTo }}
         isCurrent={now[0] === "good"}
-        onOpen={(route, project) => (project === shown ? frame.onLeave() : goBeside(route))}
+        onOpen={(route, project) => {
+          onOpen(route, project);
+          if (project === shown) frame.onLeave();
+        }}
       />
       <div class={styles.notifications}><NotificationSwitch isConnected={connection === "connected"} /></div>
     </Sheet>

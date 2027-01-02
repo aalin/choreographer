@@ -1,4 +1,4 @@
-// The cards of all projects, at their stop and in the sheet that switches the project.
+// The cards of all projects, in the sheet that switches the project.
 
 import * as styles from "./project-list.module.css";
 import type { Heard } from "./live";
@@ -17,15 +17,13 @@ type Props = {
   isCurrent: boolean;
   /** The project that the page shows, if that is marked. */
   shown?: ProjectId;
-  /** The ID of the element around a card. Each can only be in the page once. */
-  idOf?: (project: ProjectId) => string;
   /** Where a card leads. */
   routeTo: (project: ProjectId) => Route;
   /** Goes there. Only this may open the project, because that can start work. */
   onOpen: (route: Route, project: ProjectId) => void;
 };
 
-export function ProjectList({ heard, isCurrent, shown, idOf, routeTo, onOpen }: Props) {
+export function ProjectList({ heard, isCurrent, shown, routeTo, onOpen }: Props) {
   useStore(waiting);
   const { projects } = heard;
   if (isEmpty(heard)) {
@@ -38,7 +36,7 @@ export function ProjectList({ heard, isCurrent, shown, idOf, routeTo, onOpen }: 
   return (
     <ul class={`${styles.list} ${isCurrent ? "" : states.old}`}>
       {projects.map((project) => (
-        <li key={project.id} id={idOf?.(project.id)}>
+        <li key={project.id}>
           <Card project={project} isShown={project.id === shown} to={routeTo(project.id)} onOpen={onOpen} />
         </li>
       ))}

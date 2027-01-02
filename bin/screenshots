@@ -208,7 +208,8 @@ Wait+Screen /Write my own answer/
 END
 
 phone question question <<'END'
-tap "Log in with a password" nth 2
+tap link "Inbox"
+tap "Log in with a password"
 wait "Take argon2"
 END
 
@@ -260,7 +261,8 @@ phone project review <<'END'
 END
 
 phone review review <<'END'
-tap "Store orders in the database" nth 2
+tap link "Inbox"
+tap "Store orders in the database"
 wait gone "Reading the changes"
 wait image "opened" nth 2
 END
