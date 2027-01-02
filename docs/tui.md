@@ -185,7 +185,9 @@ The top of the screen says what goes on. Click an item to go there. If not all f
 
 - The output shows what a worker or reviewer did, one block after the other: messages, commands with their results, changed files as a diff, and lists of steps. The mark says how it went: green for finished, red with the error for failed, blue while it runs, and an open circle if the run ended first. What a subagent did has a bar `┊` at its left.
 - Long results in the output are closed: click `+ 34 lines` or the title to open one, and press `e` to open or close all.
-- While the agent works, the last line of the output says what it does now and for how long. The output follows what is new only while you are at its end.
+- While the agent works, the last line of the output says what it does now, or that it waits for its turn, and for how long. The output follows what is new only while you are at its end.
+- A finished step shows at its right how long it took, such as `2m 14s`. Steps of less than 2 seconds show no time, so that the long ones stand out, and a very narrow pane shows none.
+- If a command of the agent had to wait for its turn, its time includes the wait. The line `Waits for its turn to run ...` shows how long the wait alone was.
 - Very long results show their beginning and end. Everything is in `~/.local/share/choreographer/runs`.
 - Each command shows what it changed in the files, also if it was a script, and for Claude and Codex alike. A closed block names all changed files with the number of added and removed lines. The files are compared after a command has ended, so if several run at the same time, or one goes on in the background, the block says that another command may have made some of the changes. Files that git ignores are left out, and binary files, links and files above 1 MB are only named.
 
