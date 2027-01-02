@@ -574,7 +574,7 @@ mod tests {
             assert_eq!(added, is_left_out.then_some(temp.path()));
             let mut env = command.get_envs();
             assert_eq!(
-                env.any(|(name, _)| name == INSTRUCTIONS_OF_ADDED),
+                env.any(|(name, value)| name == INSTRUCTIONS_OF_ADDED && value.is_some()),
                 is_left_out
             );
             let told = after("--append-system-prompt").unwrap();
