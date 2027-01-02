@@ -319,12 +319,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "choreographer-texts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "choreographer-tui"
 version = "0.1.0"
 dependencies = [
  "choreographer-client",
  "choreographer-core",
  "choreographer-syntax",
+ "choreographer-texts",
  "flate2",
  "image",
  "jiff",

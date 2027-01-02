@@ -23,6 +23,7 @@ use choreographer_core::doing::short;
 use choreographer_core::graph::Author;
 use choreographer_core::idea::{Decision, IdeaId, IdeaState};
 use choreographer_core::protocol::Speaker;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -706,9 +707,7 @@ fn missing(app: &App, idea: Option<&Idea>) -> Option<String> {
         return None;
     }
     Some(match idea.map(|idea| &idea.reading) {
-        None => "What do you have in mind? Describe it, and an agent looks at the code and \
-                 asks what is still open. Nothing changes in the plan."
-            .into(),
+        None => texts::ideas::EMPTY_NEW.into(),
         Some(Reading::Failed(problem)) => format!(
             "The conversation cannot be read: {problem}. Choose the idea again to try once more."
         ),

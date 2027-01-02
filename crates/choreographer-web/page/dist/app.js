@@ -5463,6 +5463,17 @@ function Line({ above: above5, entry: { id, said: said2, version: version2 }, is
   ] });
 }
 
+// ../../choreographer-texts/texts.json
+var texts_default = {
+  decisions: {
+    mark_all_as_read: "Mark all as read",
+    mark_all_as_read_hint: { tui: "mark all as read" }
+  },
+  ideas: {
+    empty_new: "What do you have in mind? Describe your idea and we will come up with a proposal."
+  }
+};
+
 // src/decisions.ts
 function joined2(list9, portion) {
   if (!list9) return portion;
@@ -5642,7 +5653,7 @@ function DecisionsSheet({ frame: frame2, project: project2, place: place9, isSto
         type: "button",
         disabled: !canRead || isMarking,
         onClick: () => mark6(first5.id, true),
-        children: "All as read"
+        children: texts_default.decisions.mark_all_as_read
       },
       "all"
     )
@@ -10427,7 +10438,7 @@ function IdeaPage(props) {
       missing: missing ? /* @__PURE__ */ a3("p", { class: hint4, children: missing }) : isUnread && /* @__PURE__ */ a3("p", { class: `can-select ${hint4} ${COLORS.bad}`, role: "alert", children: talk3.problem }),
       isNew: isNew || isBegunHere && !messages,
       isReady: isNew ? !!ideas : void 0,
-      hint: "What do you have in mind? Describe it, and an agent looks at the code and asks what is still open. Nothing changes in the plan.",
+      hint: texts_default.ideas.empty_new,
       answer: (question2) => /* @__PURE__ */ a3(
         AnswerLink,
         {

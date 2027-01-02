@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run the checks that the changes since choreographer/integration can affect. If only the web page
-# changed, these are few. If only the TUI, documents or the page changed, the integration tests are
-# left out, which take by far the longest. Otherwise, with --all and in CI, these are all checks.
+# changed, these are few. If only the TUI, texts, documents or the page changed, the integration tests
+# are left out, which take by far the longest. Otherwise, with --all and in CI, these are all checks.
 #
 # Parts that do not wait for each other run at the same time. Each writes to its own file. A line
 # says when a part ends, and the files are shown after all of them.
@@ -53,7 +53,7 @@ what_changed() {
 		case $file in
 		crates/choreographer-web/page/*) [ "$found" = untested ] || found=page ;;
 		# The integration tests never open the TUI, and read no documents.
-		crates/choreographer-tui/src/* | docs/*) found=untested ;;
+		crates/choreographer-tui/src/* | crates/choreographer-texts/texts.json | docs/*) found=untested ;;
 		# The pattern below would also match Markdown files in other directories.
 		*/*) found=other && break ;;
 		*.md) found=untested ;;
@@ -165,7 +165,8 @@ finish() {
 changed=other
 [ -n "$all" ] || changed=$(what_changed)
 
-# Only choreographer-web reads the files of the page. With `-p choreographer`, its tests have the
+# Only choreographer-web reads the files of the page, and choreographer-texts looks there for texts
+# that nothing uses. With `-p choreographer`, its tests have the
 # same features as in the other builds, so nothing is compiled a second time.
 if [ "$changed" = page ]; then
 	left_out="Left out: clippy, doc-tests, integration-tests, and the unit-tests of the other crates."
@@ -175,7 +176,8 @@ if [ "$changed" = page ]; then
 	start format cargo fmt --all --check
 	start web bin/build-web --check
 	start page-tests node --test crates/choreographer-web/page/tests/*.mjs
-	start unit-tests cargo test -p choreographer -p choreographer-web --locked --lib
+	start unit-tests cargo test -p choreographer -p choreographer-texts -p choreographer-web \
+		--locked --lib
 	finish
 	echo "$left_out"
 	echo "bin/check passed"
@@ -183,7 +185,7 @@ if [ "$changed" = page ]; then
 fi
 
 if [ "$changed" = untested ]; then
-	left_out="Left out: integration-tests. Only the TUI, documents or the web page changed."
+	left_out="Left out: integration-tests. Only the TUI, texts, documents or the web page changed."
 	left_out+=" bin/check --all runs everything."
 	echo "$left_out"
 fi
