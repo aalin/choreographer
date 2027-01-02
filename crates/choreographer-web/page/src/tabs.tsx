@@ -7,7 +7,7 @@ import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { follow } from "./finger";
 import { useKeptScroll, useKeptState } from "./kept";
 import { Movement, type Part } from "./motion";
-import { beyondEnds, EDGE, GIVE, give, goalOf, ungive } from "./places";
+import { beyondEnds, EDGE, GIVE, give, goalOf, ungive } from "./swipe";
 import * as styles from "./tabs.module.css";
 
 export type Tab = {

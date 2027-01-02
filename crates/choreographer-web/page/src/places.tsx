@@ -13,6 +13,7 @@ import { addressOf, goBeside, mayMove, type Route } from "./route";
 import type { ProjectId } from "./types";
 import * as shimmer from "./shimmer.module.css";
 import { needYou } from "./status";
+import { beyondEnds, EDGE, GIVE, give, goalOf, ungive } from "./swipe";
 
 /** How much waits for the user there. */
 export type Count = {
@@ -33,30 +34,6 @@ export type Stop = {
   Icon: () => JSX.Element;
 };
 
-/** Pixels in one millisecond. A quicker finger changes the place, however short its way is. */
-const FLICK = 0.4;
-/** But not one that only trembles. */
-const SHORTEST = 16;
-/** A slow finger has to pull a place by this part of its width. */
-const FAR = 1 / 3;
-/** The back gesture of Android begins in this strip at both edges, in pixels. */
-export const EDGE = 32;
-/** The first and the last place give way by less than this part of their width. */
-export const GIVE = 0.12;
-/** The part of the finger's way that they follow at first. */
-const LOOSE = 0.35;
-
-
-/** Where a finger that pulls beyond an end has it. */
-export const give = (over: number) => (GIVE * over) / (over + GIVE / LOOSE);
-/** The other way round, so that nothing jumps when a finger takes it over there. */
-export const ungive = (given: number) => (given * GIVE) / LOOSE / (GIVE - given);
-
-export function beyondEnds(at: number, last: number, change: (over: number) => number): number {
-  if (at < 0) return -change(-at);
-  return at > last ? last + change(at - last) : at;
-}
-
 /**
  * Where the header of all places is, in widths of the page. It stays, except beside a place with a bar
  * of its own: then it comes and leaves with the place next to it. It is 1 or -1 when it is gone.
@@ -67,17 +44,6 @@ export function headerAt(at: number, own: boolean[]): number {
   if (!own[before] && !own[after]) return 0;
   if (own[before]) return own[after] ? 1 : after - inside;
   return before - inside;
-}
-
-/** The place to go to when the finger leaves. Its way and speed are pixels to the right. */
-export function goalOf(at: number, way: number, speed: number, last: number): number {
-  const isFlick = Math.abs(speed) > FLICK && Math.abs(way) > SHORTEST;
-  const isOnward = (isFlick ? speed : way) < 0;
-  const before = Math.floor(at);
-  const part = at - before;
-  const needed = isFlick ? 0 : FAR;
-  const goal = isOnward ? (part > needed ? before + 1 : before) : part < 1 - needed ? before : before + 1;
-  return Math.min(last, Math.max(0, goal));
 }
 
 const FIELDS = "input, textarea";

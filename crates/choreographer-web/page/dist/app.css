@@ -5826,11 +5826,26 @@ button.review_reject {
   inset: 0;
   color: var(--on-dark);
   background: var(--dark);
+  outline: none;
 }
 .viewer_surface {
   position: absolute;
   inset: 0;
   overflow: clip;
+}
+.viewer_track,
+.viewer_slide {
+  position: absolute;
+  inset: 0;
+}
+.viewer_slide {
+  overflow: clip;
+}
+.viewer_slideBefore {
+  transform: translateX(calc(-100% - 24px));
+}
+.viewer_slideAfter {
+  transform: translateX(calc(100% + 24px));
 }
 .viewer_surface,
 .viewer_surface * {
@@ -5857,6 +5872,22 @@ button.review_reject {
 .viewer_text > button {
   pointer-events: auto;
 }
+.viewer_count {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  left: calc(var(--safe-left) + 12px);
+  pointer-events: none;
+}
+.viewer_count:not(:empty) {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
+  background: var(--raised);
+  font-variant-numeric: tabular-nums;
+}
 .viewer_button {
   position: absolute;
   top: calc(var(--safe-top) + 10px);
@@ -5873,6 +5904,29 @@ button.review_reject {
 }
 .viewer_download {
   right: calc(var(--safe-right) + 12px + 44px + 8px);
+}
+.viewer_before,
+.viewer_after {
+  top: calc(50% - 22px);
+}
+.viewer_before {
+  left: calc(var(--safe-left) + 12px);
+}
+.viewer_after {
+  right: calc(var(--safe-right) + 12px);
+}
+.viewer_button[aria-disabled=true] {
+  cursor: default;
+}
+.viewer_button[aria-disabled=true] svg {
+  opacity: 0.35;
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  .viewer_before:not(:focus-visible),
+  .viewer_after:not(:focus-visible) {
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
 }
 .viewer_button:focus-visible {
   outline-color: var(--on-dark);

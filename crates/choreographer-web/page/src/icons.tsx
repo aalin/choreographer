@@ -68,6 +68,7 @@ export const SubmoduleIcon = draw("M4.5 4.5h15v15h-15zM10 10h4v4h-4z");
 // An arrow head down, for what opens a list.
 export const ChooseIcon = draw("M6 9.5l6 6 6-6");
 export const BackIcon = draw("M14.5 5.5L8 12l6.5 6.5");
+export const NextIcon = draw("M9.5 5.5L16 12l-6.5 6.5");
 
 export const MinusIcon = draw("M6 12h12");
 export const PlusIcon = draw("M12 5.5v13M5.5 12h13");

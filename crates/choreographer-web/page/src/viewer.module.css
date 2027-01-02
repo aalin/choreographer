@@ -8,12 +8,34 @@
   inset: 0;
   color: var(--on-dark);
   background: var(--dark);
+  outline: none;
 }
 
 .surface {
   position: absolute;
   inset: 0;
   overflow: clip;
+}
+
+/* The script moves it with all images, and back when another one is the visible one. */
+.track,
+.slide {
+  position: absolute;
+  inset: 0;
+}
+
+/* An image that is zoomed in is never above the next one. */
+.slide {
+  overflow: clip;
+}
+
+/* The same gap as in `viewer.tsx`. */
+.slideBefore {
+  transform: translateX(calc(-100% - 24px));
+}
+
+.slideAfter {
+  transform: translateX(calc(100% + 24px));
 }
 
 /* All fingers are for the image. */
@@ -47,6 +69,24 @@
   pointer-events: auto;
 }
 
+.count {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  left: calc(var(--safe-left) + 12px);
+  pointer-events: none;
+}
+
+.count:not(:empty) {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
+  background: var(--raised);
+  font-variant-numeric: tabular-nums;
+}
+
 .button {
   position: absolute;
   top: calc(var(--safe-top) + 10px);
@@ -66,6 +106,36 @@
 /* Beside it. */
 .download {
   right: calc(var(--safe-right) + 12px + 44px + 8px);
+}
+
+.before,
+.after {
+  top: calc(50% - 22px);
+}
+
+.before {
+  left: calc(var(--safe-left) + 12px);
+}
+
+.after {
+  right: calc(var(--safe-right) + 12px);
+}
+
+.button[aria-disabled="true"] {
+  cursor: default;
+}
+
+.button[aria-disabled="true"] svg {
+  opacity: 0.35;
+}
+
+/* A finger swipes, so there they are only for the keyboard and for screen readers. */
+@media not ((hover: hover) and (pointer: fine)) {
+  .before:not(:focus-visible),
+  .after:not(:focus-visible) {
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
 }
 
 .button:focus-visible {

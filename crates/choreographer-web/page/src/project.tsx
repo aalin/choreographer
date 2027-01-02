@@ -203,14 +203,14 @@ export function ProjectPage(props: Props) {
         />
       </Place>
       {project && sheet?.image !== undefined && (
-        <ImageViewer key={sheet.image} {...{ frame, isCurrent }} conversation={imagesOf} project={id} image={sheet.image} />
+        <ImageViewer key="image" {...{ frame, isCurrent }} route={sheet} conversation={imagesOf} project={id} image={sheet.image} />
       )}
       {project && isRunning && sheet?.picture !== undefined && (
         <FileViewer key={sheet.picture} {...{ frame, isCurrent }} project={id} path={sheet.picture} />
       )}
       {/* It is on this device, so nothing has to be known about the project. */}
       {sheet?.unsent !== undefined && (
-        <UnsentViewer key={sheet.unsent} frame={frame} outbox={outboxAt(id, route)} image={sheet.unsent} />
+        <UnsentViewer key="unsent" frame={frame} route={sheet} outbox={outboxAt(id, route)} image={sheet.unsent} />
       )}
       {project && sheet?.usage && (
         <UsageSheet key="usage" {...{ frame, isCurrent }} windows={limits} isStopped={!isRunning}>
@@ -310,7 +310,8 @@ export function ProjectPage(props: Props) {
       {/* The last one, so that it is above a sheet that opens at the same time. */}
       {project && above?.seen !== undefined && (
         <SeenViewer
-          key={`seen ${above.seen}`}
+          key="seen"
+          route={above}
           isCurrent={isCurrent}
           conversation={imagesOf}
           frame={imageFrame}

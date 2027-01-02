@@ -1,15 +1,16 @@
 // Follows fingers, the mouse and the wheel that move and zoom something in all directions.
 // `finger.ts` is for what moves in only one.
 
+import type { Pull } from "./swipe";
 import type { Point } from "./view";
 
 export type Mover = {
-  /** Something begins to pull, so everything else has to stop. */
-  onBegin: () => void;
+  /** Something begins to pull, so everything else has to stop. Without `pull`, it is two fingers or the wheel. */
+  onBegin: (pull?: Pull) => void;
   /** What was at `from` is at `to` now, and `factor` times as large. */
   onMove: (from: Point, to: Point, factor: number) => void;
-  /** The speed is in pixels for one millisecond. */
-  onEnd: (speed: Point) => void;
+  /** The speed is in pixels for one millisecond. The browser can also take the finger away. */
+  onEnd: (speed: Point, isCancelled: boolean) => void;
   onDoubleTap: (at: Point) => void;
 };
 
@@ -49,12 +50,12 @@ export function followAll(element: HTMLElement, mover: Mover): () => void {
     // Fingers that nearly touch would zoom much too fast.
     return { at, size: Math.max(24, Math.hypot(one.x - other.x, one.y - other.y)) };
   };
-  const begin = () => {
+  const begin = (pull?: Pull) => {
     isMoving = hasMoved = true;
     tap = undefined;
     // Otherwise it would end where the pointer leaves the element.
     for (const id of pointers.keys()) element.setPointerCapture(id);
-    mover.onBegin();
+    mover.onBegin(pull);
   };
 
   const onDown = (event: PointerEvent) => {
@@ -77,7 +78,7 @@ export function followAll(element: HTMLElement, mover: Mover): () => void {
       if (Math.hypot(point.x - start!.x, point.y - start!.y) < slop) return;
       // From here, so that nothing jumps.
       pointers.set(event.pointerId, point);
-      return begin();
+      return begin({ from: start!, way: { x: point.x - start!.x, y: point.y - start!.y } });
     }
     const before = grip();
     pointers.set(event.pointerId, point);
@@ -96,7 +97,7 @@ export function followAll(element: HTMLElement, mover: Mover): () => void {
       const [oldest, newest] = [last.find((one) => time - one.time < MOMENT), last.at(-1)];
       const took = oldest && newest ? newest.time - oldest.time : 0;
       const speed = (axis: "x" | "y") => (took > 0 ? (newest!.at[axis] - oldest!.at[axis]) / took : 0);
-      return mover.onEnd({ x: speed("x"), y: speed("y") });
+      return mover.onEnd({ x: speed("x"), y: speed("y") }, event.type === "pointercancel");
     }
     if (event.type === "pointercancel") return;
     const at = pointOf(event);

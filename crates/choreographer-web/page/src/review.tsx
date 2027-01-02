@@ -615,7 +615,7 @@ function Images({ above, files }: { above: Route & { project: ProjectId; review:
         )}
       </div>
       <div ref={row}>
-        <SeenPictures above={above} images={shown.map((file) => ({ key: file, file }))} by="the agents" />
+        <SeenPictures above={above} images={shown.map((file) => ({ key: file, file }))} all={files} by="the agents" />
       </div>
     </section>
   );
