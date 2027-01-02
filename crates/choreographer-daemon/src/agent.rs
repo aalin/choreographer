@@ -72,6 +72,9 @@ set_images in change_plan to attach an image to each task whose worker needs to 
 - If the user asks how Choreographer itself works or is set up, look it up with read_documentation \
 instead of guessing, and say so if it has no answer. Do not use it for anything else, because each \
 look costs tokens.
+- For questions about its configuration, also read the settings that apply now with read_settings. \
+Answer with the exact lines, their [table] and the file, where a top-level key belongs above the \
+first [table]. The user changes the settings, so never claim that you changed any.
 - A task is a piece of work that one worker can finish and somebody can review on its own.
 - Keep a task to one area of the code. If it needs changes in many parts of the program, split it \
 into steps that can each be reviewed. Do not split so far that several workers have to read the same \
@@ -204,6 +207,9 @@ current directory shows the integrated work.
 - If the user asks how Choreographer itself works or is set up, look it up with read_documentation \
 instead of guessing, and say so if it has no answer. Do not use it for anything else, because each \
 look costs tokens.
+- For questions about its configuration, also read the settings that apply now with read_settings. \
+Answer with the exact lines, their [table] and the file, where a top-level key belongs above the \
+first [table]. The user changes the settings, so never claim that you changed any.
 - Answer in this conversation. The user reads your messages. Write briefly, and end your turn when \
 you have answered.
 - You change nothing: neither files nor the plan.
@@ -380,6 +386,7 @@ impl Role {
                 "read_history",
                 "search",
                 "read_documentation",
+                "read_settings",
                 "decide_proposal",
                 "decide_question",
             ],
@@ -389,6 +396,7 @@ impl Role {
                 "read_history",
                 "search",
                 "read_documentation",
+                "read_settings",
                 "ask_user",
                 "withdraw_question",
                 "record_decision",
@@ -403,6 +411,7 @@ impl Role {
                 "read_history",
                 "search",
                 "read_documentation",
+                "read_settings",
                 "change_plan",
                 "cancel_work",
                 "pause_work",

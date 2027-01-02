@@ -7,16 +7,16 @@ use choreographer_core::approach::ApproachSetting;
 pub use choreographer_core::model::Provider;
 use choreographer_core::model::{Effort, Offered};
 use choreographer_core::theme::ThemeSetting;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 pub const PROJECT_FILE: &str = "choreographer.toml";
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GlobalConfig {
     /// Workers and reviewers that may run at the same time in all projects together.
@@ -125,7 +125,7 @@ const HEAVY: [&str; 64] = [
     "rake spec",
 ];
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Claude {
     pub program: String,
@@ -145,7 +145,7 @@ impl Default for Claude {
 
 /// The sections `[roles.…]` of either file. Which one counts is decided by [`GlobalConfig::agent`],
 /// [`GlobalConfig::conflicts_agent`] and [`GlobalConfig::architect_agent`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Roles {
     pub planner: Option<ForRole>,
@@ -214,7 +214,7 @@ impl Roles {
 }
 
 /// The settings for one role. Without a value, that of the provider counts.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ForRole {
     /// The general one if this is not set.
@@ -224,7 +224,7 @@ pub struct ForRole {
 }
 
 /// An entry in `[[models]]`. Clients get it as [`Offered`].
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
     pub name: String,
@@ -235,7 +235,7 @@ pub struct Model {
     pub good_for: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Codex {
     pub program: String,
@@ -279,7 +279,7 @@ impl Default for GlobalConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectConfig {
     pub max_workers: usize,
@@ -300,7 +300,7 @@ pub struct ProjectConfig {
 }
 
 /// What the messages of the commits that Choreographer makes look like.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Commits {
     pub message: MessageLength,
@@ -308,7 +308,7 @@ pub struct Commits {
     pub task_line: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageLength {
     /// Only the title of the task.
@@ -321,7 +321,7 @@ pub enum MessageLength {
 }
 
 /// When the user has to review work, even if the planner thinks that an agent can do it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Review {
     pub always_human: bool,
@@ -337,7 +337,7 @@ impl Review {
 }
 
 /// When a run is stopped. The user can retry it.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {
     /// Minutes without any output from the agent. A long test run counts as no output.
@@ -381,7 +381,7 @@ impl Default for ProjectConfig {
 }
 
 /// How a worktree is prepared for a worker.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Workspace {
     /// Files that git ignores but workers need, such as `.env`.
@@ -392,14 +392,14 @@ pub struct Workspace {
     pub setup: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Checks {
     pub commands: Vec<String>,
 }
 
 /// Files in the repository that a command makes from others. Conflicts in them need no agent.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Generated {
     /// Files and directories.
@@ -550,6 +550,10 @@ impl GlobalConfig {
     }
 
     pub fn load(file: &Path) -> Result<Self> {
+        Self::load_with_keys(file).map(|loaded| loaded.config)
+    }
+
+    pub(crate) fn load_with_keys(file: &Path) -> Result<Loaded<Self>> {
         let text = read_text(file)?;
         let mistake = |message| Error(format!("{}: {message}", file.display()));
         refuse_old_forms(&text).map_err(mistake)?;
@@ -569,7 +573,8 @@ impl GlobalConfig {
             let message = "max_change_requests must be at least 1";
             return Err(Error(format!("{}: {message}", file.display())));
         }
-        Ok(config)
+        let keys = Keys::of(&text);
+        Ok(Loaded { config, keys })
     }
 
     /// Like [`Roles::check`], for the models that can be chosen for tasks.
@@ -651,8 +656,13 @@ impl ProjectConfig {
     /// a worker could then change the commands that the daemon runs. The daemon itself uses
     /// [`ProjectConfigs`].
     pub fn load(project: &Path) -> Result<Self> {
+        Self::load_with_keys(project).map(|loaded| loaded.config)
+    }
+
+    fn load_with_keys(project: &Path) -> Result<Loaded<Self>> {
         let file = project.join(PROJECT_FILE);
-        let config: Self = read(&file)?;
+        let text = read_text(&file)?;
+        let config: Self = parse(&file, &text)?;
         require_workers(&file, config.max_workers)?;
         let generated = config.generated.iter().flat_map(|made| &made.paths);
         let workspace = config.workspace.copy.iter().chain(&config.workspace.clone);
@@ -672,7 +682,8 @@ impl ProjectConfig {
         if let Some(generated) = &config.generated {
             generated.check().map_err(mistake)?;
         }
-        Ok(config)
+        let keys = Keys::of(&text);
+        Ok(Loaded { config, keys })
     }
 
     /// Everything in the file that can run code, in a form the user can read. The user must
@@ -701,28 +712,63 @@ impl ProjectConfig {
 /// An editor that is just saving can leave a file incomplete, empty or missing for this long.
 const SAVING: Duration = Duration::from_secs(1);
 
+/// The names of everything that a file sets, such as `checks` and `checks.commands`. The settings
+/// alone do not say it, because a value in the file can equal the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Keys(BTreeSet<String>);
+
+impl Keys {
+    /// `text` is that of a valid file.
+    fn of(text: &str) -> Self {
+        let mut keys = Self::default();
+        keys.add("", &toml::from_str(text).unwrap_or_default());
+        keys
+    }
+
+    fn add(&mut self, above: &str, table: &toml::Table) {
+        for (key, value) in table {
+            let name = format!("{above}{key}");
+            if let toml::Value::Table(table) = value {
+                self.add(&format!("{name}."), table);
+            }
+            self.0.insert(name);
+        }
+    }
+
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.0.contains(name)
+    }
+}
+
+/// What was just read from a valid file.
+pub(crate) struct Loaded<T> {
+    pub(crate) config: T,
+    pub(crate) keys: Keys,
+}
+
 /// The last valid settings from a file, and what is wrong with the file since then.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LastValid<T> {
     pub config: T,
+    /// What the file set when it was valid, so that the source always belongs to the values in use.
+    pub(crate) keys: Keys,
     pub mistake: Option<String>,
 }
 
 impl<T: Default + PartialEq> LastValid<T> {
+    /// Settings that come from no file.
     pub fn new(config: T) -> Self {
-        Self {
-            config,
-            mistake: None,
-        }
+        let keys = Keys::default();
+        Self::from(Loaded { config, keys })
     }
 
     /// Takes over what was just read from the file.
-    pub fn update(&mut self, loaded: Result<T>, file: &Path) {
+    pub(crate) fn update(&mut self, loaded: Result<Loaded<T>>, file: &Path) {
         if may_be_incomplete(&loaded, file) {
             return;
         }
         match loaded {
-            Ok(config) => *self = Self::new(config),
+            Ok(loaded) => *self = Self::from(loaded),
             Err(error) => {
                 let error = error.0.trim_end();
                 self.mistake = Some(format!("{error}\nThe last valid settings stay in use."));
@@ -731,9 +777,19 @@ impl<T: Default + PartialEq> LastValid<T> {
     }
 }
 
+impl<T> From<Loaded<T>> for LastValid<T> {
+    fn from(Loaded { config, keys }: Loaded<T>) -> Self {
+        Self {
+            config,
+            keys,
+            mistake: None,
+        }
+    }
+}
+
 /// Whether somebody seems to be saving the file. An empty or missing one means defaults.
-fn may_be_incomplete<T: Default + PartialEq>(loaded: &Result<T>, file: &Path) -> bool {
-    let is_complete = matches!(loaded, Ok(config) if *config != T::default());
+fn may_be_incomplete<T: Default + PartialEq>(loaded: &Result<Loaded<T>>, file: &Path) -> bool {
+    let is_complete = matches!(loaded, Ok(loaded) if loaded.config != T::default());
     !is_complete && has_just_changed(file)
 }
 
@@ -768,7 +824,7 @@ impl ProjectConfigs {
             last.update(loaded, &project.join(PROJECT_FILE));
             return Ok(last.clone());
         }
-        let first = LastValid::new(loaded?);
+        let first = LastValid::from(loaded?);
         known.insert(project.to_owned(), first.clone());
         Ok(first)
     }
@@ -793,19 +849,20 @@ impl ProjectConfigs {
         if !project.is_dir() {
             return Err(Error(format!("{} no longer exists", project.display())));
         }
-        self.read(project, general)
+        self.read(project, general).map(|loaded| loaded.config)
     }
 
-    fn read(&self, project: &Path, general: Provider) -> Result<ProjectConfig> {
+    fn read(&self, project: &Path, general: Provider) -> Result<Loaded<ProjectConfig>> {
         let file = project.join(PROJECT_FILE);
-        let loaded = ProjectConfig::load(project).and_then(|mut config| {
-            config.roles.name_provider(general);
-            let checked = config.roles.check(None);
+        let loaded = ProjectConfig::load_with_keys(project).and_then(|mut loaded| {
+            let roles = &mut loaded.config.roles;
+            roles.name_provider(general);
+            let checked = roles.check(None);
             checked.map_err(|message| Error(format!("{}: {message}", file.display())))?;
-            Ok(config)
+            Ok(loaded)
         });
         // The file of a missing directory was not removed by anybody.
-        if let Ok(config) = &loaded
+        if let Ok(Loaded { config, .. }) = &loaded
             && project.is_dir()
             && !may_be_incomplete(&loaded, &file)
         {
@@ -815,12 +872,7 @@ impl ProjectConfigs {
     }
 }
 
-/// Reads a settings file. A missing file means default settings.
-fn read<T: DeserializeOwned>(file: &Path) -> Result<T> {
-    parse(file, &read_text(file)?)
-}
-
-/// The text of a settings file. It is empty if the file is missing.
+/// The text of a settings file. It is empty if the file is missing, which means default settings.
 fn read_text(file: &Path) -> Result<String> {
     match std::fs::read_to_string(file) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use tracing::warn;
 
 /// The section `[mcp]` of `choreographer.toml`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Mcp {
     pub answer_worker_questions: bool,

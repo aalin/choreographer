@@ -1066,6 +1066,11 @@ fn planning_tools() -> Value {
                     "passage": { "type": "integer", "minimum": 1, "description": "The number of a passage from an earlier answer, to read all of it. Leave out the words then." }
                 }
             }
+        },
+        {
+            "name": "read_settings",
+            "description": "Read the settings of Choreographer that apply to the project now: each value with its source, which is choreographer.toml, config.toml or the default, the provider, model and effort of each role, the paths of both files, and mistakes in them. Only for questions about the configuration. Look up in read_documentation what a setting means. For a change, answer with the exact lines, their [table] and the file, where a top-level key belongs above the first [table]. The user makes the change, so never claim that you did.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ])
 }
@@ -1488,6 +1493,9 @@ mod tests {
             let allowed = allowed.tools().iter().map(|&name| name.into()).collect();
             assert_eq!(listed, allowed);
         }
+        for role in [Role::Idea, Role::Architect] {
+            assert!(names(role).contains(&"read_settings".into()));
+        }
         assert_eq!(names(Role::Reviewer), ["submit_review"]);
         assert_eq!(names(Role::Comparer), ["submit_review"]);
         for role in [Role::Planner, Role::User] {
@@ -1495,6 +1503,7 @@ mod tests {
             assert!(names.contains(&"read_plan".into()));
             assert!(names.contains(&"search".into()));
             assert!(names.contains(&"read_documentation".into()));
+            assert!(names.contains(&"read_settings".into()));
             assert!(worker.iter().all(|name| !names.contains(&(*name).into())));
         }
     }

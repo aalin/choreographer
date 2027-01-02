@@ -183,7 +183,7 @@ If arrows cross tasks in the picture of D2, `d2 --pad 20 --layout elk - plan.svg
 
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 
-You can also ask the planner, the agent of an idea or the architect how Choreographer works or is set up. They look it up in this file and in [docs/mcp.md](docs/mcp.md), in the version that belongs to the daemon that runs, and so can your connected agents.
+You can also ask the planner, the agent of an idea or the architect how Choreographer works or is set up. They look it up in this file and in [docs/mcp.md](docs/mcp.md), in the version that belongs to the daemon that runs, and so can your connected agents. They can also read which [settings](#settings) apply to the project now, and whether each comes from `choreographer.toml`, `config.toml` or the default. So you can ask, for example, for a cheaper model for conflicts: the agent answers with the exact lines and the file, and you change the file yourself.
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
 

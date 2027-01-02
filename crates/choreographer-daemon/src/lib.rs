@@ -38,6 +38,7 @@ mod reviewing;
 mod runs;
 mod seen;
 pub mod server;
+mod settings;
 mod settled;
 mod since;
 mod snapshot;

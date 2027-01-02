@@ -286,6 +286,7 @@ Good places to start reading:
   - *`read_task` only counts the decisions of an idea*, unless `decisions` is true. The planner reads them once for each idea.
 - **The daemon reads the settings again, and keeps the last valid ones.** It looks at the global file every 5 seconds, and at the file of a project whenever it needs it. `LastValid` in `config.rs` has the settings and what is wrong with the file since then.
   - *Everything in the daemon asks the same place*, `ProjectConfigs`, also what decides whether commands are trusted. The last valid settings can contain commands that nobody has trusted, so each use checks the same value that it uses.
+  - *The names of the settings in the file are kept with them* (`Keys`), because agents can ask where a value comes from (`settings.rs`). The value does not say it if it equals the default, and the file can have a mistake or be newer than the settings in use.
   - *A run gets a copy when it starts*, so a change never reaches work that goes on.
   - *An editor that is saving can leave a file incomplete, empty or missing.* Such a file only counts one second after its last change.
   - *Clients get their settings from the daemon*, with `Opened` and `SettingsChanged`, and do not read the file.

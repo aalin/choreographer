@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 61;
+pub const PROTOCOL: u32 = 62;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -733,6 +733,8 @@ pub enum PlanCall {
         /// The number of a passage, to read all of it. The words do not count then.
         passage: Option<usize>,
     },
+    /// The settings that apply to the project now, and where each comes from.
+    ReadSettings,
     ChangePlan {
         /// The revision that the author looked at.
         revision: i64,

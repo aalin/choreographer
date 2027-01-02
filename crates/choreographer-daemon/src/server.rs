@@ -86,10 +86,10 @@ pub fn run(paths: &Paths) -> Result<()> {
 
     let mut store = Store::open(&paths.database())?;
     recover(&mut store, paths)?;
-    let global = GlobalConfig::load(paths.config())?;
+    let global = LastValid::from(GlobalConfig::load_with_keys(paths.config())?);
     let turns = Turns::new(paths);
     own::keep(paths);
-    let turns = own::program().and_then(|us| turns.prepare(&global, &us));
+    let turns = own::program().and_then(|us| turns.prepare(&global.config, &us));
     if let Err(error) = turns {
         warn!(%error, "heavy commands do not take turns");
     }
@@ -106,7 +106,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         instructions: HashMap::new(),
         told_own_output: HashSet::new(),
         closing: false,
-        global: LastValid::new(global),
+        global,
         projects: ProjectConfigs::default(),
         connections: HashMap::new(),
         writers: Vec::new(),
@@ -1137,13 +1137,13 @@ impl State {
             .filter(|run| run.project == project.id)
             .count();
         let planning = self.runs.contains_key(&Owner::Planner(project.id));
-        let loaded = if project.path.is_dir() {
-            self.project_config(&project.path)
-        } else {
-            let path = project.path.display();
-            Err(Error(format!("{path} no longer exists")))
-        };
-        let (LastValid { config, mistake }, problem) = match loaded {
+        let loaded = self.settings_in_use(project);
+        let (
+            LastValid {
+                config, mistake, ..
+            },
+            problem,
+        ) = match loaded {
             Ok(valid) => (valid, None),
             Err(error) => (LastValid::new(ProjectConfig::default()), Some(error.0)),
         };
@@ -1206,10 +1206,10 @@ impl State {
     }
 
     /// Reads the global settings again. What runs already goes on as it started.
-    fn reload(&mut self, paths: &Paths) {
+    pub(crate) fn reload(&mut self, paths: &Paths) {
         let before = self.global.config.clone();
         let file = paths.config();
-        self.global.update(GlobalConfig::load(file), file);
+        self.global.update(GlobalConfig::load_with_keys(file), file);
         let now = &self.global.config;
         if *now == before {
             return;
@@ -1232,6 +1232,18 @@ impl State {
         }
         let settings = self.client_settings();
         self.publish_to_all(&Event::SettingsChanged { settings });
+    }
+
+    /// The settings of a project for somebody who looks at them. Fails if nothing can start.
+    pub(crate) fn settings_in_use(
+        &self,
+        project: &StoredProject,
+    ) -> Result<LastValid<ProjectConfig>> {
+        if !project.path.is_dir() {
+            let path = project.path.display();
+            return Err(Error(format!("{path} no longer exists")));
+        }
+        self.project_config(&project.path)
     }
 
     /// The settings of a project. See [`ProjectConfigs::load`].

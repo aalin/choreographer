@@ -869,6 +869,7 @@ impl State {
             PlanCall::ReadDocumentation { words, passage } => {
                 documentation::look_up(words.as_deref(), passage)
             }
+            PlanCall::ReadSettings => self.read_settings(project),
             PlanCall::CancelWork { task, reason } => {
                 only_planner(author, "only the planner can cancel work by its task")?;
                 let assignment = self.work_on(project, task)?;
