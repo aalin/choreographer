@@ -46,113 +46,113 @@ macro_rules! meanings {
 
 meanings! {
     /// Behind and between the panes.
-    pub const BACKGROUND = 0x0010_1118;
+    pub const BACKGROUND = 0x000e_0f18;
     /// The first line of the screen.
-    pub const HEADER = 0x001d_2030;
-    pub const PANE = 0x001a_1b26;
-    pub const PANE_FOCUSED = 0x0022_263a;
+    pub const HEADER = 0x001d_1f30;
+    pub const PANE = 0x0017_1825;
+    pub const PANE_FOCUSED = 0x001d_1f30;
     /// The first line of a pane.
-    pub const TITLE = 0x0029_2e42;
-    pub const TITLE_FOCUSED = 0x003b_579e;
+    pub const TITLE = 0x0026_2940;
+    pub const TITLE_FOCUSED = 0x002a_7093;
     /// The headings between the tasks, such as milestones.
-    pub const SECTION = 0x002f_2b4a;
+    pub const SECTION = 0x002e_2a4c;
     /// The selected row of a list, and the selected box.
-    pub const SELECTED = 0x002b_3860;
+    pub const SELECTED = 0x0020_3a52;
     /// The current line of a review.
-    pub const CURSOR = 0x002b_3862;
+    pub const CURSOR = 0x0020_3b53;
     /// A box of the graph.
-    pub const CARD = 0x0016_161e;
+    pub const CARD = 0x0011_121c;
     /// A card of the board, on [`PANE`].
-    pub const RAISED = 0x0029_2d42;
+    pub const RAISED = 0x0023_253a;
     /// A card of the board that the mouse holds.
-    pub const LIFTED = 0x003d_4468;
+    pub const LIFTED = 0x003b_4066;
     /// The bands with the titles of the columns of the board.
-    pub const ON_HOLD_BAND = 0x002c_3150;
-    pub const NEXT_BAND = 0x003d_2f62;
-    pub const WORKING_BAND = 0x0014_3f58;
-    pub const NEEDS_YOU_BAND = 0x0055_331c;
-    pub const DONE_BAND = 0x0026_4229;
+    pub const ON_HOLD_BAND = 0x002b_2e48;
+    pub const NEXT_BAND = 0x003b_3062;
+    pub const WORKING_BAND = 0x001c_4a64;
+    pub const NEEDS_YOU_BAND = 0x0055_371f;
+    pub const DONE_BAND = 0x0026_4531;
     /// The label of the milestone of a card of the board, on [`RAISED`] and [`SELECTED`].
-    pub const MILESTONE_BAND = 0x0043_3570;
+    pub const MILESTONE_BAND = 0x0043_3870;
     /// Where the user writes. A text box that waits is [`RAISED`].
-    pub const INPUT = 0x0030_3654;
+    pub const INPUT = 0x002c_3050;
     /// Selected text in it.
-    pub const SELECTED_TEXT = 0x0045_5396;
+    pub const SELECTED_TEXT = 0x002f_6485;
     /// What the mouse has selected in any other text. It is light, so that it differs from every other
     /// background. The text on it is [`INVERSE`].
-    pub const SELECTION = 0x00b4_c2f0;
+    pub const SELECTION = 0x00c0_dcf2;
     /// A button that does something.
-    pub const BUTTON = 0x0031_457a;
+    pub const BUTTON = 0x0027_506c;
     /// A tab that is not open. It is quieter than a button and has another tone.
-    pub const TAB = 0x0026_504e;
+    pub const TAB = 0x0038_3a60;
     /// The rows about what needs the user.
-    pub const NEEDS_YOU_ROW = 0x0040_2a1c;
+    pub const NEEDS_YOU_ROW = 0x0043_2e20;
     /// The row that says that the whole project is paused or stopped.
-    pub const WARNING_ROW = 0x003c_321c;
+    pub const WARNING_ROW = 0x0038_341f;
     /// The label of these rows and its text at the height of a flash.
-    const FLASH = 0x00a0_501a;
-    const FLASH_TEXT = 0x00ff_ece0;
+    const FLASH = 0x00a0_541c;
+    const FLASH_TEXT = 0x00ff_eede;
     /// The place for a decision about something that failed, and what is said after a decision.
-    pub const FAILED_ROW = 0x0041_2230;
-    pub const DONE_ROW = 0x001f_3529;
+    pub const FAILED_ROW = 0x0043_2637;
+    pub const DONE_ROW = 0x001f_382e;
     /// A decision that is not open.
-    pub const NEEDS_YOU_BUTTON = 0x007a_4a22;
+    pub const NEEDS_YOU_BUTTON = 0x007a_4c22;
     /// The same for a failure, and an answer that throws something away.
-    pub const FAILED_BUTTON = 0x0080_3044;
+    pub const FAILED_BUTTON = 0x0080_3547;
     /// The bubbles of the conversation. Their lower edges are drawn in the same colors.
-    pub const USER_MESSAGE = 0x0012_4341;
-    pub const PLANNER_MESSAGE = 0x0033_2850;
-    pub const AGENT_MESSAGE = 0x0045_2540;
-    pub const ARCHITECT_MESSAGE = 0x003a_3c1a;
-    pub const ADDED_LINE = 0x001d_3b2a;
-    pub const REMOVED_LINE = 0x0045_202d;
+    pub const USER_MESSAGE = 0x0013_3f3c;
+    pub const PLANNER_MESSAGE = 0x0020_364a;
+    pub const AGENT_MESSAGE = 0x0043_2742;
+    pub const ARCHITECT_MESSAGE = 0x0027_2917;
+    pub const ADDED_LINE = 0x0029_3538;
+    pub const REMOVED_LINE = 0x0038_2c3b;
     /// Words that changed, in a line that stayed similar.
-    pub const ADDED_WORD = 0x0026_5438;
-    pub const REMOVED_WORD = 0x0070_2e3d;
+    pub const ADDED_WORD = 0x0038_5349;
+    pub const REMOVED_WORD = 0x005c_3d4a;
     /// Such words in the current line, on [`CURSOR`].
-    pub const CURSOR_WORD = 0x0036_467c;
+    pub const CURSOR_WORD = 0x002b_4f6b;
 
-    pub const TEXT = 0x00c8_d3f5;
+    pub const TEXT = 0x00ee_f0ff;
     /// Hints and details that matter less than the text next to them.
-    pub const SECONDARY = 0x00a0_a9d0;
+    pub const SECONDARY = 0x009a_a0c4;
     /// What is only read when it is looked for, such as events and calls of tools.
-    pub const QUIET = 0x0089_92bf;
+    pub const QUIET = 0x0088_8eb5;
     /// Text on a strong color, such as [`ACCENT`].
-    pub const INVERSE = 0x0016_161e;
-    pub const HEADING = 0x00ff_c777;
+    pub const INVERSE = 0x0017_1825;
+    pub const HEADING = 0x00ff_e0ac;
     /// What is current, and the focus. Buttons are a darker shade of it.
-    pub const ACCENT = 0x007a_a2f7;
+    pub const ACCENT = 0x005b_c0eb;
     /// The name of a key.
-    pub const KEY = 0x008f_c1ff;
+    pub const KEY = 0x009b_dcf8;
 
     pub const USER = 0x004f_d6be;
-    pub const PLANNER = 0x00bb_9af7;
+    pub const PLANNER = 0x005b_c0eb;
     /// An agent of the user that is connected from outside.
-    pub const AGENT = 0x00ff_8ad8;
+    pub const AGENT = 0x00ff_a3d6;
     /// Gives advice to the planner and to the agents of ideas.
     pub const ARCHITECT = 0x00d3_cf62;
 
-    pub const WORKING = 0x0056_ccff;
-    pub const NEEDS_YOU = 0x00ff_9e64;
-    pub const NEXT = 0x00bb_9af7;
-    pub const DONE = 0x009e_ce6a;
-    pub const FAILED = 0x00ff_7a93;
-    pub const WAITING = 0x0097_a6e8;
+    pub const WORKING = 0x005b_c0eb;
+    pub const NEEDS_YOU = 0x00f5_a65b;
+    pub const NEXT = 0x00c9_b0ff;
+    pub const DONE = 0x007e_d98b;
+    pub const FAILED = 0x00ff_8b8b;
+    pub const WAITING = 0x00b9_bedb;
     /// The number of a task, in front of its title.
-    pub const NUMBER = 0x0070_dccb;
+    pub const NUMBER = 0x0084_dfd6;
     /// The place of a task that starts soon, and what is behind it.
-    pub const PLACE = 0x00e4_d8ff;
-    pub const PLACE_BAND = 0x0058_4394;
+    pub const PLACE = 0x00e6_dcff;
+    pub const PLACE_BAND = 0x0055_458a;
     /// Something that gets scarce or is not as usual, but needs no decision.
-    pub const WARNING = 0x00e0_af68;
+    pub const WARNING = 0x00e6_c27a;
 
     /// The place in the code that lines of a review belong to.
-    pub const LOCATION = 0x007d_cfff;
+    pub const LOCATION = 0x008a_dcf0;
 
     /// A link in a text. It is underlined as well.
-    pub const LINK = 0x0086_c8ff;
+    pub const LINK = 0x005b_c0eb;
     /// Code inside a text.
-    pub const CODE = 0x00b8_db87;
+    pub const CODE = 0x00b5_e3ae;
 
     /// The kinds of tokens. They have the same colors in all charts.
     pub const NEW_CONTEXT = 0x0039_87e5;
@@ -187,15 +187,15 @@ meanings! {
     const BEHIND_8 = 0x0057_2628;
 
     // Code in its colors. They are only for 24-bit colors.
-    const SYNTAX_KEYWORD = 0x00c9_b0ff;
-    const SYNTAX_LITERAL = 0x00e8_c48c;
-    const SYNTAX_COMMENT = 0x00b4_bcd8;
-    const SYNTAX_TYPE = 0x008d_dcd3;
-    const SYNTAX_NAME = 0x009c_cbff;
+    const SYNTAX_KEYWORD = 0x00d3_b5ff;
+    const SYNTAX_LITERAL = 0x00ff_c79a;
+    const SYNTAX_COMMENT = 0x00b5_bde2;
+    const SYNTAX_TYPE = 0x008a_dcf0;
+    const SYNTAX_NAME = 0x00aa_c4ff;
 
     /// Lines between boxes, and the part of a bar that is empty. Never for text.
-    pub const LINE = 0x0056_5f89;
-    pub const SCROLLBAR = 0x008f_a8e8;
+    pub const LINE = 0x0056_5b7d;
+    pub const SCROLLBAR = 0x0086_a9cc;
 
     /// What is below the pointer is mixed with this color, its background less than its text. It stays
     /// close to the color that it had, and is no blue like the selection and the focus. A light theme

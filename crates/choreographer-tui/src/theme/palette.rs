@@ -175,7 +175,7 @@ mod tests {
             (palette.teal, default.USER),
             (palette.sky, default.WORKING),
             (palette.blue, default.ACCENT),
-            (palette.purple, default.PLANNER),
+            (palette.purple, default.NEXT),
             (palette.pink, default.AGENT),
         ] {
             assert_eq!(Color::from_u32(number), color);

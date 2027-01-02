@@ -124,7 +124,7 @@ fn moving_shows_a_theme_and_only_enter_or_a_click_uses_it() {
     assert!(sized(&app, SIZE.0, SIZE.1).contains("Themes need 24-bit colors."));
 }
 
-/// The colors of the default theme before there were others.
+/// The default theme has exact colors, which are not mixed from its palette.
 #[test]
 fn the_default_theme_looks_as_before() {
     let app = planned_work(&[AssignmentState::NeedsInput]);
@@ -132,10 +132,10 @@ fn the_default_theme_looks_as_before() {
     let mut seen = 0;
     for (name, color) in names.content.iter().zip(&colors.content) {
         for (meaning, value) in [
-            (theme::HEADER, 0x001d_2030),
-            (theme::PANE, 0x001a_1b26),
-            (theme::TITLE_FOCUSED, 0x003b_579e),
-            (theme::NEEDS_YOU_ROW, 0x0040_2a1c),
+            (theme::HEADER, 0x001d_1f30),
+            (theme::PANE, 0x0017_1825),
+            (theme::TITLE_FOCUSED, 0x002a_7093),
+            (theme::NEEDS_YOU_ROW, 0x0043_2e20),
         ] {
             if name.bg == meaning {
                 assert_eq!(color.bg, theme::picture(value));
@@ -143,7 +143,7 @@ fn the_default_theme_looks_as_before() {
             }
         }
     }
-    assert_eq!(seen, 0x001d_2030 | 0x001a_1b26 | 0x003b_579e | 0x0040_2a1c);
+    assert_eq!(seen, 0x001d_1f30 | 0x0017_1825 | 0x002a_7093 | 0x0043_2e20);
 }
 
 #[test]

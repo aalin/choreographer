@@ -130,7 +130,7 @@ Set LetterSpacing 0
 Set Columns $columns
 Set Rows $rows
 Set Padding 0
-Set Theme { "name": "Choreographer", "background": "${4-#101118}", "foreground": "#c8d3f5" }
+Set Theme { "name": "Choreographer", "background": "${4-#0e0f18}", "foreground": "#eef0ff" }
 Set WaitTimeout 60s
 Env COLORTERM "truecolor"
 Env NO_COLOR ""

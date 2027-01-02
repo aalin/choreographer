@@ -15,30 +15,30 @@ pub const COUNTERPARTS: [(&str, &str); 3] = [
 
 pub static PALETTES: LazyLock<[Palette; 13]> = LazyLock::new(|| {
     [
-        // The TUI has an exact color for each meaning in this one. These are the closest, for themes
-        // that are based on it.
+        // The TUI has an exact color for each meaning in this one, the same as the dark web page where that
+        // has one. These are the closest, for themes that are based on it. The planner is purple in those.
         Palette {
             id: "choreographer".into(),
             name: "Choreographer".into(),
             is_light: false,
             base: None,
-            back: 0x0010_1118,
-            card: 0x0016_161e,
-            pane: 0x001a_1b26,
-            raised: 0x0029_2d42,
-            line: 0x0056_5f89,
-            text: 0x00c8_d3f5,
-            secondary: 0x00a0_a9d0,
-            quiet: 0x0089_92bf,
-            red: 0x00ff_7a93,
-            orange: 0x00ff_9e64,
-            yellow: 0x00e0_af68,
-            green: 0x009e_ce6a,
+            back: 0x000e_0f18,
+            card: 0x0011_121c,
+            pane: 0x0017_1825,
+            raised: 0x0023_253a,
+            line: 0x0056_5b7d,
+            text: 0x00ee_f0ff,
+            secondary: 0x009a_a0c4,
+            quiet: 0x0088_8eb5,
+            red: 0x00ff_8b8b,
+            orange: 0x00f5_a65b,
+            yellow: 0x00e6_c27a,
+            green: 0x007e_d98b,
             teal: 0x004f_d6be,
-            sky: 0x0056_ccff,
-            blue: 0x007a_a2f7,
-            purple: 0x00bb_9af7,
-            pink: 0x00ff_8ad8,
+            sky: 0x005b_c0eb,
+            blue: 0x005b_c0eb,
+            purple: 0x00c9_b0ff,
+            pink: 0x00ff_a3d6,
         },
         Palette {
             id: "catppuccin-latte".into(),
