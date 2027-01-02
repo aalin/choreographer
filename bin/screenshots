@@ -1,7 +1,7 @@
 #!/bin/bash
-# Makes the pictures in the README again. bin/screenshots --help explains it. They show a small project
-# with scripted agents, so it touches neither your projects nor your real installation: everything is in
-# a temporary directory, which is removed at the end.
+# Makes the pictures in the README and in docs/ again. bin/screenshots --help explains it. They show a
+# small project with scripted agents, so it touches neither your projects nor your real installation:
+# everything is in a temporary directory, which is removed at the end.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -12,7 +12,7 @@ chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 usage() {
 	cat <<END
-Makes the pictures in the README again, from a small sample project (bin/sample/calm).
+Makes the pictures in the README and in docs/ again, from a small sample project (bin/sample/calm).
 
   bin/screenshots      all of them
   bin/screenshots tui  only those of the TUI in docs/: plan, board, question, approach, review, usage,

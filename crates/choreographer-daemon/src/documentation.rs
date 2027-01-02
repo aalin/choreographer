@@ -7,9 +7,16 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-const DOCUMENTS: [(&str, &str); 2] = [
-    ("README.md", include_str!("../../../README.md")),
+/// If passages fit equally well, the earlier document wins. So the README is last: it has only short
+/// sections about what the others explain.
+const DOCUMENTS: [(&str, &str); 4] = [
+    ("docs/web.md", include_str!("../../../docs/web.md")),
+    (
+        "docs/settings.md",
+        include_str!("../../../docs/settings.md"),
+    ),
     ("docs/mcp.md", include_str!("../../../docs/mcp.md")),
+    ("README.md", include_str!("../../../README.md")),
 ];
 
 /// How many characters a passage has at most.
@@ -517,6 +524,15 @@ mod tests {
                 "`choreographer web` serves a page for your phone",
             ),
             ("approve_work permission", "`approve_work`"),
+            ("my own themes", "based_on = \"gruvbox-dark\""),
+            (
+                "notifications on my phone",
+                "The page can notify you on your phone",
+            ),
+            (
+                "web app",
+                "`choreographer web` serves a page for your phone",
+            ),
         ] {
             let found = first(words);
             assert!(found.contains(expected), "{words}: {found}");
@@ -529,7 +545,7 @@ mod tests {
         assert!(answer.contains(env!("CARGO_PKG_VERSION")));
         assert!(answer.contains("No passage has all words"), "{answer}");
         assert!(search("zeppelin").contains("any of these words"));
-        assert!(contents().contains("README.md > Settings > Your own themes: "));
+        assert!(contents().contains("docs/settings.md > Color theme > Your own themes: "));
         assert!(look_up(None, Some(0)).is_err());
         assert!(look_up(None, Some(PASSAGES.len())).is_ok());
     }

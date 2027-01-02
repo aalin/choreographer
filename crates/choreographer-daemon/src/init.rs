@@ -259,7 +259,7 @@ mod tests {
             theme: _,
             // The same, in the window for permissions.
             mcp: _,
-            // Only in the README, because most projects use the user's agents.
+            // Only in docs/settings.md, because most projects use the user's agents.
             roles: _,
             workspace:
                 Workspace {

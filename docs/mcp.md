@@ -102,7 +102,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and the changes to the graph. Of finished tasks, `read_plan` only gives the numbers, unless `all` is true. It leaves out fields without a value. `read_history` is described below |
 | `read_overview` | Says in one short answer where the project stands: whether work can start, the milestones, what is worked on, what waits for whom, what is blocked or has failed, and what happened last |
 | `search` | Finds what was written in the project: the conversation, instructions, questions, reviews, summaries and the log. It returns the best passages with their kind, task and date |
-| `read_documentation` | Looks up how Choreographer works and is set up, in its README and in this document. With `words`, it returns the best passages in short form, each with a number. With this number as `passage`, it returns that one in full, and with neither all headings |
+| `read_documentation` | Looks up how Choreographer works and is set up, in its README, in `docs/web.md`, in `docs/settings.md` and in this document. With `words`, it returns the best passages in short form, each with a number. With this number as `passage`, it returns that one in full, and with neither all headings |
 | `read_settings` | Shows the settings that apply to the project now, each with its value and its source: `choreographer.toml`, `config.toml` or the default. It also shows the provider, model and effort of each role, where both files are, mistakes in them, and which commands you have not trusted yet. Of `workspace.env`, it only shows the names. It changes nothing |
 | `change_plan` | Changes the graph, also the order in which tasks start, which are on hold, and which one worker does together as a group (`group_tasks`, `ungroup_tasks`). `read_plan` lists them in this order. `because_of` names the findings or decisions of workers that are behind the change |
 | `tell_planner`, `read_conversation` | Write to the planner, and read its answers |
@@ -185,7 +185,7 @@ A newer recommendation of an agent with the same name for the same question repl
 - The decisions with who made them. A decision that follows from the answer of a connected agent names this agent, and not you. If you left the question to the architect, it names the architect. `decided_by` in `read_task` does the same.
 - All questions, open and settled, with the same identifiers and texts as in `read_questions`. The number in `idea-7` is that of the question, not of the idea.
 - The tasks in the plan that came from the idea, with their state.
-- The conversation, only if `conversation` is true. Messages of the [architect](../README.md#settings) are marked as only advice, and questions to it as such.
+- The conversation, only if `conversation` is true. Messages of the [architect](settings.md#the-architect) are marked as only advice, and questions to it as such.
 
 Each idea counts its drafts from 1. Every change gives a new revision, also when the draft is removed, and all of them are kept. Drafts from before Choreographer kept revisions cannot be restored if they were replaced, removed or accepted. `read_idea` says so for ideas that are old enough. A draft that existed at the update is revision 1, and its time is not known.
 
@@ -327,7 +327,7 @@ With the permission `message_ideas`, a connected agent can advise the agent of a
 
 - The agent of the idea is told the name of the connected agent, the revision, and that this is advice and not from you. It decides what to take over and says so in the conversation. It asks you before it departs from a decision of yours.
 - Neither tool accepts a draft or changes the plan. That stays with you.
-- After 3 messages of connected agents in a row, more are refused until you write or answer in the idea. Both tools and all agents count together. An answer of a connected agent to a question neither counts nor starts the count again. `max_idea_messages` in your [`config.toml`](../README.md#settings) changes the number.
+- After 3 messages of connected agents in a row, more are refused until you write or answer in the idea. Both tools and all agents count together. An answer of a connected agent to a question neither counts nor starts the count again. `max_idea_messages` in your [`config.toml`](settings.md#settings-of-all-projects-in-configtoml) changes the number.
 - Closed ideas and those that became tasks take no messages. Only you can open them again.
 - If the agent of the idea has failed, it reads the message only after you have written or answered there. The connected agent is told so, and also if nothing can start because the project is not open, or is paused or stopped.
 - You see each message in the conversation of the idea in the TUI, with the name of the agent, such as “Codex, a connected agent”, and the revision. The web app does not show the conversations of ideas.
@@ -357,7 +357,7 @@ These answers, and those of `read_questions`, `read_decisions`, `list_ideas`, `r
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
 - A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
-- `[mcp]` in `choreographer.toml` can ask for seven permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach`, `message_worker`, `suggest_idea_changes`, `tell_idea`, `retry_work` and `cancel_work` need them. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
+- `[mcp]` in `choreographer.toml` can ask for seven permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach`, `message_worker`, `suggest_idea_changes`, `tell_idea`, `retry_work` and `cancel_work` need them. There is no tool and no command to confirm them. See [Settings](settings.md#permissions-of-connected-agents).
 - The shell of a connected agent is no way around this. The daemon refuses commands for what you decide, such as `choreographer trust`, `choreographer add` or `choreographer import`, and retrying or cancelling work, tells the agent which tool to use instead, if there is one, and notes it in the project's log. Commands that read, pause, stop or resume still work, such as `choreographer status`.
   - This also applies to what you type inside the agent, such as `! choreographer trust` in Claude Code. Use a terminal that no agent has started.
   - It only works for Claude Code and Codex, and not for a Codex whose app server was started by an app or an editor.

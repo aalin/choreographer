@@ -63,7 +63,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Ideas:** `idea.rs` in core and daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`. **Advice:** `recommended.rs`, and `architect.rs`, `store/architect.rs`, `handed_over.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
-- **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. For the TUI: `ClientSettings` in `protocol.rs`. For agents: `settings.rs`. All: README. Permissions of connected agents: `require_permission` in `permissions.rs`.
+- **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. For the TUI: `ClientSettings` in `protocol.rs`. For agents: `settings.rs`. All: `docs/settings.md`. Permissions of connected agents: `require_permission` in `permissions.rs`.
 - **Tokens and steps of runs:** `tokens.rs`, `store/{usage,reason}.rs` (each run), `context.rs` (what fills the context).
 - **Reached limits:** `limited.rs`, core's `reached.rs`.
 - **Turns for heavy commands:** `turns.rs`.
@@ -110,8 +110,8 @@ cargo fmt --all
 - `docs/quirks.md`: surprises with agents, processes, git, terminals, Chrome and tests. Read it before such work.
 - `docs/mcp.md`: connected agents.
 - `docs/lessons-risks-questions.md`: risks, open questions.
-- `docs/decisions/`: experiments, such as stopping agents (0003) and worktrees with build output (0004).
-- `README.md`: how the program is used.
+- `docs/decisions/`: experiments: stopping agents (0003), worktrees with build output (0004).
+- `README.md`, `docs/{web,settings}.md`: how the program is used. `docs/development.md`: scripts.
 
 ## Keep this file up to date
 

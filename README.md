@@ -12,7 +12,7 @@ It is an early version for macOS. See [docs/architecture.md](docs/architecture.m
 
 ## Start
 
-You need git 2.38 or newer, Rust and a login for Claude Code or Codex. Claude Code is the default, see [Settings](#settings). Your project must be a git repository with at least one commit, because each worker starts from a commit.
+You need git 2.38 or newer, Rust and a login for Claude Code or Codex. Claude Code is the default, see [Settings](docs/settings.md#providers-models-and-effort). Your project must be a git repository with at least one commit, because each worker starts from a commit.
 
 ```sh
 cargo install --path crates/choreographer
@@ -37,16 +37,16 @@ If the directory cannot be opened, the screen says why and shows the commands th
 - The list of tasks shows what is still open. The finished tasks of each milestone are behind a line such as `▸ 12 finished`. Click it to show or hide them, or go to it with the arrows and press `enter` or `space`. Work that waits for a review stays visible. The lines are closed when you start the TUI, and one opens by itself when you go to a finished task from elsewhere, such as the search or a link. If the task that you look at becomes finished, it stays visible until you select something else.
 - To resize the panes, drag the border between two of them, which has a handle `┃` in its middle. A double click on it brings back the normal width. `+` and `-` make the pane with the focus wider or narrower, where the middle takes from both sides, and `=` brings back all normal widths. While the picture of the graph has the focus, these keys zoom it instead. In a smaller terminal the panes shrink, and your widths come back with its size. Two panes next to each other have a width of their own.
 - The widths and the hidden panes are kept for each project in `~/.local/share/choreographer/layouts`. Without the file, you get the normal layout. If the TUI is open twice, the last change wins.
-- `Z`, or the button **Z Focus** in the title of the details, switches the focus mode on and off. The pane with the focus keeps its colors, and the other panes are dimmed, the one under the mouse only a little. Text in them stays readable, and pictures stay bright. It lasts until you leave the TUI, and `focus_mode = true` in the [settings](#settings) turns it on at the start. If only one pane is visible, nothing is dimmed, and the mode needs a terminal with 24-bit colors.
+- `Z`, or the button **Z Focus** in the title of the details, switches the focus mode on and off. The pane with the focus keeps its colors, and the other panes are dimmed, the one under the mouse only a little. Text in them stays readable, and pictures stay bright. It lasts until you leave the TUI, and `focus_mode = true` in the [settings](docs/settings.md#settings-of-all-projects-in-configtoml) turns it on at the start. If only one pane is visible, nothing is dimmed, and the mode needs a terminal with 24-bit colors.
 - A narrower terminal shows the tasks and one other pane, and `3` or `m` shows the conversation in place of the details. Below 60 columns you see one pane.
 - Everything that you or the agents wrote is shown as Markdown, with headings, lists, tables, code and links: the conversation, descriptions and instructions, proposals, questions, the output, notes and summaries. Results of tools, logs and errors stay plain.
 - Code has colors in reviews, in the diffs of the output, and in code blocks that name their language: Rust, TOML, JSON, Markdown, shell, Ruby, JavaScript, TypeScript, Python, HTML, CSS and YAML. In reviews and in the diffs of the output, the background and the sign at the start say what was added or removed. If a line only changed a little, the words that changed have a stronger background. Very long parts have no colors for the code.
-- The conversation looks like a chat: your messages are on the right, those of the planner, the [architect](#settings) and connected agents on the left, each in its own color. The name and the time are above the first of several messages in a row, and a line shows where a day begins. What happened to a task is a short line in between, such as `✓ Task 3 (Search for products) is merged.`, and the task has the full report.
+- The conversation looks like a chat: your messages are on the right, those of the planner, the [architect](docs/settings.md#the-architect) and connected agents on the left, each in its own color. The name and the time are above the first of several messages in a row, and a line shows where a day begins. What happened to a task is a short line in between, such as `✓ Task 3 (Search for products) is merged.`, and the task has the full report.
 - A message that you send is there at once. Below it you see how far it is: `○ Sending`, `✓ Sent`, and `✓✓ Read` once the planner works with it. If it could not be sent, it says why, and `m` or a click opens the text again.
 - While you read further up, nothing moves. A button such as `↓ 2 new messages` at the end of the conversation, or `G`, goes to the first new one, and without a new one to the end.
 - With Claude, the answers of the planner appear while it writes them. Until then, the last line of the conversation says what it does and for how long, such as `Reading view.rs, 12s`. The view follows the text only while you are at its end, and stays still while you select something. When its session has become long, it says `Tidying its notes` after an answer. It then writes down what still matters, and goes on in a new session, which costs less. The conversation stays as it is, and a message that you write meanwhile is answered afterwards. If the planner is interrupted, what it wrote stays and is marked with `○ Not finished`. Codex reports only whole messages.
 - When the planner asks the architect, its question has the title `Planner asks the architect`, and the whole answer comes from `Architect`. Until then, the end of the conversation says `The architect is thinking` and for how long, also while the planner works. In a paused or stopped project it says `Waiting for the architect`, because the question may still wait to start. `K`, or the button **K Stop** there, stops it after a question, and if the planner asked, it goes on without the advice. In the conversation about an idea, it is the same.
-- To ask the architect yourself, begin a message with `@architect`, in the conversation with the planner or about an idea, also in the first message of a new one. The box then has the title `Ask the architect` in its color. The question has the title `You ask the architect`, and the answer comes from `Architect`. The planner or the agent of the idea stays quiet meanwhile. With your next message or answer to it, it gets everything that you and the architect said. Without an architect in the [settings](#settings), or while it still has a question of the conversation, nothing is sent and your text stays in the box.
+- To ask the architect yourself, begin a message with `@architect`, in the conversation with the planner or about an idea, also in the first message of a new one. The box then has the title `Ask the architect` in its color. The question has the title `You ask the architect`, and the answer comes from `Architect`. The planner or the agent of the idea stays quiet meanwhile. With your next message or answer to it, it gets everything that you and the architect said. Without an architect in the [settings](docs/settings.md#the-architect), or while it still has a question of the conversation, nothing is sent and your text stays in the box.
 - `N`, or the button **N start fresh** below the conversation, lets the planner go on in a new session, for example before a long break. Every step of a long session costs more, most of all after a break. First you see how large the session is, and whether this is worth it yet. The planner finishes its turn, writes short notes and goes on with them, and a line says when it is done. The conversation stays visible. Above 120,000 tokens, the planner does this by itself.
 - The output shows what a worker or reviewer did, one block after the other: messages, commands with their results, changed files as a diff, and lists of steps. The mark says how it went: green for finished, red with the error for failed, blue while it runs, and an open circle if the run ended first. Long results are closed: click `+ 34 lines` or the title to open one, and press `e` to open or close all. What a subagent did has a bar `┊` at its left. While the agent works, the last line says what it does now and for how long. The output follows what is new only while you are at its end.
 - Very long results show their beginning and end. Everything is in `~/.local/share/choreographer/runs`. Each command shows what it changed in the files, also if it was a script, and for Claude and Codex alike. A closed block names all changed files with the number of added and removed lines. The files are compared after a command has ended, so if several run at the same time, or one goes on in the background, the block says that another command may have made some of the changes. Files that git ignores are left out, and binary files, links and files above 1 MB are only named.
@@ -54,7 +54,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
 - Click the number of a task in a text, such as #85, task 85 or tasks 84 and 56, to open the task. What you are writing stays.
 - `L` goes to the next link that is visible in the pane with the focus: an address, the number of a task, an image, or a button that copies code. `enter` opens it, or copies the code, and `esc` leaves the links.
 - Workers list the steps of their task and leave short notes: what they did, what they found out and what comes next. While a worker runs, the current step and the newest note are above its output. The view **Progress** has all steps and notes, also after the work has ended. The bar counts finished steps and says nothing about the time that is left. A worker that reports nothing has no such view.
-- What you review already fits everything that was merged before. If other work was merged while a worker was busy, both are combined and checked first, and the worker solves conflicts before you see anything, except in [generated files](#settings), which are built again without an agent. If something is merged while finished work waits for you, it is compared again. You only notice this if it does not fit any more: then it goes back to its worker, the last line and the history say why, and your comments move to its next version. Until this is known, the review says "Other work was merged since". You can still approve it, because the merge checks it again. If the work does not fit three times in a row, you decide. You approve work once: if it has to be adapted after that only because other work was merged, an agent compares it with what you approved. You are asked again if something else changed, a check fails, `[review]` wants you to see the files that differ, or the agent is not sure, and the review then says why.
+- What you review already fits everything that was merged before. If other work was merged while a worker was busy, both are combined and checked first, and the worker solves conflicts before you see anything, except in [generated files](docs/settings.md#generated-files), which are built again without an agent. If something is merged while finished work waits for you, it is compared again. You only notice this if it does not fit any more: then it goes back to its worker, the last line and the history say why, and your comments move to its next version. Until this is known, the review says "Other work was merged since". You can still approve it, because the merge checks it again. If the work does not fit three times in a row, you decide. You approve work once: if it has to be adapted after that only because other work was merged, an agent compares it with what you approved. You are asked again if something else changed, a check fails, `[review]` wants you to see the files that differ, or the agent is not sure, and the review then says why.
 - A review that you open gets the whole width: the tasks and the conversation slide away, and come back as they were when you leave it. `z`, or the button **z show panes**, brings them back during the review, and **z whole width** hides them again. `<`, `>`, `1`, `3` and `tab` bring back one side only, and so does `m` with the conversation. While you only move through the list with the arrows, a review appears beside it. In a terminal with less than 60 columns, nothing changes.
 - `f`, or the button **f files** above the changes of a review, lists the changed files with the number of added and removed lines, and of your comments. Below each file are the functions, methods and types with changed lines: `+` was added, `~` changed and `-` removed. The arrows, the wheel and `page up/down` move, `enter` or a click jumps to the first changed line, and `esc` goes back to where you were. The languages are Rust, Ruby, Python, JavaScript and TypeScript, also with JSX. Something that was moved or renamed is listed as removed and added, because nothing is guessed. Changes outside of functions and types, such as imports, only count for the file. The line above the changes names the file and the function of the cursor. **Changes so far** has the same list, with files only.
 
@@ -125,7 +125,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
 - **If Claude Code or Codex is missing, logged out or too old, nothing new starts with it until you have solved that.** NOW and the waiting tasks say what to do, for example “Claude is not logged in, run `claude auth login`”, and the history says more. The work then goes on by itself within 15 minutes, or at once with `R`. The daemon keeps the environment that it was started with, so after you set or correct `ANTHROPIC_API_KEY` or `CODEX_API_KEY`, run `choreographer daemon stop` and start `choreographer` again from there. Codex does not use `OPENAI_API_KEY` here.
 - Next to each agent that runs, NOW shows its model, such as `Task 3, Opus 5.6`, if there is room. The output of a task shows the model of its current or last run, and which others earlier runs used. The title of the conversation shows that of the planner. It is the model that the agent reports, which can differ from your settings. Codex does not report one, and runs from before this was recorded have none.
 - Without known limits you see the usage instead, such as `$1.20`. It is what the agents report for their runs, and with a subscription not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` always shows the usage of each project, and which reached limit its work waits for.
-- `E` shows what [connected agents](docs/mcp.md), your own Claude Code or Codex sessions, may do in this project. `choreographer.toml` can only ask for a permission, see [Settings](#settings). It counts after you confirm it here: `enter` or the button **Confirm**, then `y`. `enter` or **Revoke** takes it back at once, and it stays revoked until you confirm it again. A permission counts for every connected agent of the project, because their names cannot be verified. When the file asks for something new, a quiet line at the top says so until you have opened this window. It holds up no work.
+- `E` shows what [connected agents](docs/mcp.md), your own Claude Code or Codex sessions, may do in this project. `choreographer.toml` can only ask for a permission, see [Settings](docs/settings.md#permissions-of-connected-agents). It counts after you confirm it here: `enter` or the button **Confirm**, then `y`. `enter` or **Revoke** takes it back at once, and it stays revoked until you confirm it again. A permission counts for every connected agent of the project, because their names cannot be verified. When the file asks for something new, a quiet line at the top says so until you have opened this window. It holds up no work.
 - **What connected agents decided for you** is in the same window, under **Decisions**: `tab` or a click switches between it and **Permissions**. Each entry has the agent, the time, the task or idea, the question, the answer and the reason. When there are new ones, the first line shows a button such as **E 3 new decisions** everywhere, and nothing else: no notification, and no work waits. A click on it opens the list, and so does `E`, unless a new permission is requested.
   - `enter` goes to the task, the idea or the question. `r` marks an entry as read, and `a` all that you have seen. One that has just arrived stays unread, and does not move the list: **G ↑ 1 newer** goes to it. `page up/down` scrolls a long entry. Older ones are loaded when you come near the end, so the whole history stays available.
   - In a terminal with less than 90 columns, `enter` first shows the entry in place of the list, and `esc` goes back.
@@ -140,9 +140,9 @@ If the directory cannot be opened, the screen says why and shows the commands th
     </tr>
   </table>
 
-- To keep a theme, add it to your [settings](#settings). The list shows the line for it, and `y`, or the button **y copy**, copies it. Put it into `config.toml` for all projects or into `choreographer.toml` for one, above the first `[table]`, because TOML would otherwise read it as a part of that table. If the file has a `theme` already, replace it.
+- To keep a theme, add it to your [settings](docs/settings.md#color-theme). The list shows the line for it, and `y`, or the button **y copy**, copies it. Put it into `config.toml` for all projects or into `choreographer.toml` for one, above the first `[table]`, because TOML would otherwise read it as a part of that table. If the file has a `theme` already, replace it.
 - `a` in this list, or the button **a Follow light and dark**, uses one light and one dark theme. The list marks them with `light` and `dark`. A light theme that you choose replaces the light one, and a dark theme the dark one. Choreographer asks the terminal for its background at the start and when the window gets the focus. If the terminal does not tell it, such as in tmux, the dark theme is used, and the list says so. The switch is off by default.
-- You can define themes of your own, see [Your own themes](#your-own-themes).
+- You can define themes of your own, see [Your own themes](docs/settings.md#your-own-themes).
 - The colors and the themes need a terminal with 24-bit colors, such as kitty or Ghostty (`COLORTERM=truecolor`). Others get the 16 terminal colors on their own background, without colors for code, and `NO_COLOR=1` turns all colors off.
 - `p` pauses the project: work that runs is finished, but nothing new starts, and the planner ends its turn and answers no new messages. A pause stays when you leave and come back. `S` stops everything at once and leaves. The work is kept, and goes on when you open the project again.
 - While the project is paused or stopped, a line below the first one says so in every view, with what still runs. `p`, or its button **p resume**, lets the project go on. You can still write to the planner and about ideas: the messages are kept and answered then, as a line at the text box says.
@@ -183,15 +183,15 @@ If arrows cross tasks in the picture of D2, `d2 --pad 20 --layout elk - plan.svg
 
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 
-You can also ask the planner, the agent of an idea or the architect how Choreographer works or is set up. They look it up in this file and in [docs/mcp.md](docs/mcp.md), in the version that belongs to the daemon that runs, and so can your connected agents. They can also read which [settings](#settings) apply to the project now, and whether each comes from `choreographer.toml`, `config.toml` or the default. So you can ask, for example, for a cheaper model for conflicts: the agent answers with the exact lines and the file, and you change the file yourself.
+You can also ask the planner, the agent of an idea or the architect how Choreographer works or is set up. They look it up in this file, [docs/web.md](docs/web.md), [docs/settings.md](docs/settings.md) and [docs/mcp.md](docs/mcp.md), in the version that belongs to the daemon that runs, and so can your connected agents. They can also read which [settings](docs/settings.md) apply to the project now, and whether each comes from `choreographer.toml`, `config.toml` or the default. So you can ask, for example, for a cheaper model for conflicts: the agent answers with the exact lines and the file, and you change the file yourself.
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
 
-**A repository's own agent settings do not apply**, also if you trust it in Claude Code or Codex, because they could run code without asking you. This is about `.claude/settings.json`, `.codex`, and skills with hooks or embedded commands. The output of a run says what was left out. If you want such a hook, put it into your own settings in `~/.claude` or `~/.codex`, which always apply, or use a [check](#settings). Instructions such as `CLAUDE.md` and `AGENTS.md` still count. If something was left out, agents read some of them and the skills as ordinary files.
+**A repository's own agent settings do not apply**, also if you trust it in Claude Code or Codex, because they could run code without asking you. This is about `.claude/settings.json`, `.codex`, and skills with hooks or embedded commands. The output of a run says what was left out. If you want such a hook, put it into your own settings in `~/.claude` or `~/.codex`, which always apply, or use a [check](docs/settings.md#settings-of-one-project-in-choreographertoml). Instructions such as `CLAUDE.md` and `AGENTS.md` still count. If something was left out, agents read some of them and the skills as ordinary files.
 
 ### Let the architect decide
 
-If you have an [architect](#settings), you can leave a single decision to it: an open proposal, or a question of a worker, the planner or the agent of an idea. Press `J`, or click **Let the architect decide** beside the other answers, also while the list of answers is open. It works at once and asks nothing.
+If you have an [architect](docs/settings.md#the-architect), you can leave a single decision to it: an open proposal, or a question of a worker, the planner or the agent of an idea. Press `J`, or click **Let the architect decide** beside the other answers, also while the list of answers is open. It works at once and asks nothing.
 
 - Meanwhile, the same place says `The architect decides this` and for how long, or `Waiting for the architect` if the project is paused or has a problem. It does not need you then, so it is not in NEEDS YOU, and a task says `the architect decides`. An idea is left out if the architect has all of its open questions.
 - `J`, now **Take it back**, stops the architect. What you had chosen or written before is still there. If the architect has something else in the same conversation, this stops as well, so you are asked first. You can also just decide yourself.
@@ -203,7 +203,7 @@ It never decides by itself. Approaches, finished work and drafts of ideas are al
 
 ## On your phone
 
-`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). This web app starts with the Inbox, which has everything that waits for you in all your open projects. Tap the name at the top to see your projects with their states, and to open another one. The button beside the name pauses, resumes or starts the project. This header is the same at all five places.
+Your phone can show a page with everything that waits for you, and with the plan, the conversations, the ideas and the files of your projects. `choreographer web` serves it, and can also notify you when something needs you. [docs/web.md](docs/web.md) describes the page, its [notifications](docs/web.md#notifications-on-your-phone) and [who can open it](docs/web.md#who-can-open-the-page).
 
 <table align="center">
   <tr>
@@ -228,44 +228,6 @@ It never decides by itself. Approaches, finished work and drafts of ideas are al
   </tr>
 </table>
 
-**Inbox**, the first place in the bar at the bottom, shows what waits for your decision and the problems of your projects, in the same words as NEEDS YOU in the TUI. Each item says what it is, its project, its task and how long it has waited. Tap a question, a new plan, the approach of a worker, finished work or failed work to decide about it, and you are back in the Inbox afterwards. Tap an idea to open its conversation with its question at the end, or its draft to read it and put it into the plan. If the item belongs to another project, the page switches to that project. The switch at the top shows all projects or only the current one, and each device remembers your choice. The Inbox only knows the projects that you have opened on the page since you started `choreographer web`, and never opens one by itself, because that can start work. If none is open, it says so.
-
-**Plan**, the second place, shows the tasks below their milestones with their states, also in the words of the TUI. **NOW** marks those that an agent works on, with its step. Tap "12 finished" to see the finished ones.
-
-With a Claude subscription, the button at the top right, such as `5h 61% · 7d 63%`, shows what is left of its limits for five hours and seven days. Without them, it says "Usage". Tap it to see when they reset and how old the last report is. If a limit is reached, the waiting tasks and the planner say until when, in the time of your computer. **Try now** is only in the TUI.
-
-Below the limits are graphs of what this project used today, in the last 7 days or in all time, in the time zone of your phone. The numbers are the same as in the TUI:
-
-- **Over time**: new context and output. Tap a column for its exact numbers, or slide a finger to the next ones. A `?` means that something was used, but nobody knows how much.
-- **By kind**: the shares of work, conflicts, failed checks, requested changes, planning, architect, reviews and other. Kinds that used nothing are left out.
-- **Highest usage**: tasks or milestones. Tap a task to open it.
-
-"Dollars" shows list prices, which are not your bill with a subscription. The map, a chart with cached tokens, the single runs of a task and what fills the context of an agent are only in the TUI.
-
-For a question, choose an option and add a comment if you like, or write your own answer. If several questions belong together, answer all of them and send them at once. What you have not sent stays when the browser loads the page again, until you close its tab. You can also dismiss a question of the planner.
-
-For a new plan, you see who proposes it and why, and then each task and milestone that is added, changed or removed. Specifications are closed at first: tap one to read it. For a changed text, you can also open the one until now. "Accept" needs one tap. "Reject" asks for a comment for the planner, which may stay empty. If the plan changes while you read, the page shows the new state, and you can accept it after "Read it again".
-
-Agents that you have connected can recommend an answer. At a question and above an approach, `☆` marks this, with the name of the agent and its reason. What the worker or the planner recommends has a `★`. A recommendation decides nothing and changes nothing that you have chosen or written.
-
-For an approach, answer its questions, if it has any, and tap "Approve". Or tap "Comment" and say what has to be different: the answers that you have chosen are sent, too. You cannot approve while you have an unsent comment. If the worker hands in a newer version while you read, the page says so, and you decide when to go to it.
-
-Connected agents that you have allowed to decide do so without you. The conversation with the planner and the details of a task then say who it was, such as "Answered by Codex, a connected agent" or "Approved by Codex, a connected agent", also after the work is merged. While there are decisions that you have not read, **Plan** has a button such as "3 new decisions". It opens the list of all decisions, the newest first, each with its question and answer, or what was decided about an approach or finished work, and the reason. Tap a task to open it. "Mark as read" is for one decision, and "Mark all as read" for all that you have seen: one that has just arrived stays new, and waits behind "Show 1 newer". What you have read is the same in the TUI. If nothing is new, "Decisions of connected agents" at the end of the list of tasks opens it. You can only confirm the permissions of these agents in the TUI.
-
-For finished work, you see its summary, the checks and then the changes, file by file. Above the summary, `☆` marks what your connected agents recommend about this version, and below that you see what they asked for if they sent the work back before. Nothing is decided by a recommendation. While it is scrolled away, "☆ recommendation at the top" above the buttons leads back to it. One that arrives while you read does not move the text, and keeps your comments. Tap the name of a file to open or close it, and a failed check to read its output. Long files are closed at first. Code has colors, as in the TUI. The background says which lines were added or removed, and is stronger behind the words that changed.
-
-If you have decided about an earlier version of the work, two buttons above the changes choose what you see: **All changes**, or **New since your review**, which is only what the worker has changed since then. What others merged in between is left out. If the merged work changed the same places, the page names these files: there you also see how the work was fitted to it, with the conflict markers of Git. The buttons are not there if there is nothing to compare, such as at your first review.
-
-Tap a line of the changes to comment on it, or the sign beside the name of an open file to comment on the whole file. "Add" keeps the comment, and shows it below its line. Tap it to change or remove it. A closed file says how many comments it has. A long press on a line still selects its code. With a keyboard, the tab key goes to the lines of a file, the arrow keys move between them, and `enter` comments. Then:
-
-- **Approve** merges the whole work, whichever changes you look at. If a check has failed, the page asks once more.
-- **Request changes** sends all your comments to the worker at once, and asks for one about the work as a whole, which may stay empty if there are others. You cannot approve while you have an unsent comment.
-- **Reject** cancels the work and puts its tasks on hold until you release them in the TUI. The reason may stay empty.
-
-If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them. Comments on lines that only the other button shows are listed there, too.
-
-For failed work, you see why it failed and the last output of its worker, whose lines open in the same way. "Show earlier entries" leads back to the beginning. **Try again** lets the worker go on, without another question. **Cancel the work** asks once more, and keeps the branch of the work.
-
 <table align="center">
   <tr>
     <td>
@@ -289,147 +251,13 @@ For failed work, you see why it failed and the last output of its worker, whose 
   </tr>
 </table>
 
-**Chat**, the third place in the bar at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. A soft light moves through its name and its icon while it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
-
-When the planner asks the [architect](#settings), its question has the title `Planner asks the architect`, and the whole answer comes from `Architect`, in its own color. Until then, the end of the conversation says `The architect is thinking` and for how long, or `Waiting for the architect` if the project is paused or has a problem. **Stop** in that line asks first, and the planner then goes on without the advice. In the conversation about an idea, it is the same, and the list says `asks architect`.
-
-To ask the architect yourself, begin a message with `@architect`, to the planner, about an idea or as the first message of a new one. As soon as the field begins with it, it has the title `Ask the architect` and the color of the architect, so you always see who gets the message. The question has the title `You ask the architect`, and the answer comes from `Architect`. The planner or the agent of the idea stays quiet meanwhile, and gets everything that you and the architect said with your next message to it. Without an architect in the [settings](#settings), or while it still has a question of the conversation, the page says so above the field and sends nothing.
-
-The button with the young plant at the top, **Start fresh**, lets the planner go on in a new session, like `N` in the TUI. First you see how large the session is, and whether this is worth it yet. The planner finishes its turn, writes short notes and goes on with them. The button is not there while a fresh start waits or runs, without a session, and in a paused or stopped project.
-
-Write to the planner in the field at the bottom. Enter makes a new line. The button with the arrow, which appears when you write, sends, and so does Ctrl+Enter, or Cmd+Enter on a Mac. Code in `backticks` and between lines with three backticks gets a background while you write, in all text fields. Below your message you see how far it has come: "Sending", "Sent", and "Read" when the planner has started a turn with it. If it was not sent, or nobody knows whether it has arrived, the page says so and sends nothing again by itself: "Write again" puts the text back into the field. What you have not sent stays when the browser loads the page again. In a paused project, the planner answers when the project goes on.
-
-You can send images with a message, or without a text:
-
-- The button with the picture in the field adds them. On a phone, it offers **Photos**, where you can choose several, and **Camera**. On a computer, it opens the file dialog, and you can also paste an image or drop it onto the conversation.
-- They appear above the text until you send the message, up to 10, each with a cross to remove it. Tap one to see it on the whole screen, also without a connection. Closing it leads back to your text. They stay with the text when the browser loads the page again.
-- The page makes large images smaller before it uploads them: to 2576 pixels on the longest side. JPEG and formats such as HEIC, if your browser can open them, are always converted, which also removes the place where a photo was taken. A PNG or WebP that is small enough and below 2 MB, and every GIF, stays as it is, with everything that is stored in it.
-- If an image cannot be uploaded, the message was not sent. "Write again" brings back the text and the images.
-
-The conversation shows all images, also those that you sent from the terminal. Tap one to see it on the whole screen, where two fingers, a double tap, the wheel, or `+`, `-` and `0` zoom. If there are more images beside it, such as in the same message or in the same review, a line such as "3 of 9" says where you are: swipe to the left or right, or use the arrow keys or the buttons at both sides on a computer. While an image is zoomed in, a finger only moves it. However many you have seen, the back gesture, `esc` or the cross closes the image at once. The button with the arrow beside the cross saves the image on your device. If an image could not be loaded, its place has its name: tap it to try again.
-
-Images that the planner opened, such as screenshots, are small previews between the messages, and those of a worker are in its output below the line of the call, and in its review above the changes, the newest first. They open in the same way, and images opened by Codex are missing. If one is not kept any more, its place says so.
-
-**Ideas**, the fourth place, with the light bulb, lists the ideas of the project with their states, in the order and the words of the TUI. An orange number at its icon says how many wait for you, because their agent answered, asks, has a draft for you or failed. Each device remembers which answers you have seen on it. Tap an idea to read its conversation and to write to its agent, with text and images as for the planner. **New idea** begins one with your first message. If nobody knows whether that has arrived, the page looks for the idea in the list and opens it, and never starts it twice by itself. What you have not sent is kept for each idea, and the list marks it with `✎`. An open question has the button **Answer** there, which opens the same sheet as for a question of the planner, and you can also answer with a message.
-
-The row below the title of an idea says how many **Questions** and **Decisions** it has, and how many tasks are in its **Draft** or **In the plan**. A tap opens all of them, wherever you are in the conversation. Each decision has `(you)`, `(agent)` or the connected agent that made it. In the draft, `1` is a task of the draft and `#12` one of the plan, which a tap opens. `(new)`, `(changed)` and `(removed)` say what is different since you last wrote or answered on this device. **Let the agent decide**, **Put into the plan** and **Close this idea** ask first, and do the same as in the TUI. If the draft changes while you read it, nothing is planned until you have read the new one. You cannot write to an idea that is closed or in the plan, but **Open again** lets it go on.
-
-**Files**, the last place, shows the files of the project as they are on `choreographer/integration`, so with all merged work, but without what you have not committed. Before the first merged work, it is empty. The switch at the top changes between a tree and columns, and what is open stays open. While a file fills the screen, its name is at the top instead. Each device remembers your choice. Until then, a phone starts with the tree and a wide screen with the columns. A tap opens a folder or a file, and folders that contain nothing but one folder share a row with it. In columns, a wide screen shows the folders side by side and the open file beside them. If there is too little room, scroll sideways with a mouse or trackpad. A phone shows one folder at a time, and the arrow beside its name leads to the folder above. A finger that moves sideways always changes the place. On a keyboard, the arrow keys move through the tree or in and between the columns, and Enter opens.
-
-"Find files" at the top finds files in all folders by a part of their path, while you type. Several words can be in any order, and upper and lower case do not matter. Files with a match in their name come first. Going back from a file leads to the results again, and the cross or Escape clears the search. On a keyboard, Enter opens the first result, and the arrow keys choose another. The text inside of files is not searched.
-
-A file has line numbers and colors, and you can copy from it without the numbers. The arrow beside its name, the back gesture or a tap on "Files" lead back to the folders. If a message or a review has led to the file, the arrow and the back gesture lead back there. The file and the open folders stay while you are at another place, and change by themselves when work is merged. Texts above 1 MB, images above 10 MB and files that are neither are only named, with their size. Symbolic links and submodules say where they lead. You can only read the files, not change them.
-
-In the conversations with the planner and about ideas, and in reviews, the path of a file is a link that opens it, such as `src/orders.rs`. `src/orders.rs:12` or `src/orders.rs:12-20` opens it at these lines and marks them, for Markdown in its source. A name alone, such as `orders.rs`, is a link if only one file has it. What is not on `choreographer/integration` stays text. In a review, the sign of a sheet beside the name of a changed file opens it, too. You then see only merged work, without the changes under review. The review stays as you left it, with your comments, until you go back.
-
-**Ask the planner**, beside the name of a file (on a phone, the button with the speech bubble), puts its path at the end of your message to the planner and takes you there, so that you can write your question. For a single line, tap it in the source and then **Ask the planner about line 12**: this puts a text such as `src/orders.rs:12` into the message. A second tap, or a tap elsewhere, takes the mark away. On a keyboard, the arrow keys move between the lines and Enter chooses one. What you have already written stays, and nothing is sent by itself. Going back leads to the file again, at the same place. In formatted Markdown and for images, you can only choose the whole file.
-
-Markdown is formatted, and **Source** above it shows its text. A link to another file of the project opens it, and one to a heading of the same file scrolls there. Images of the project are shown in it. Those from the internet are never loaded: you see their description or their address. HTML stays text. PNG, JPEG, GIF and WebP files are shown with their size, and an SVG shows its source first, with **Picture** above it. Tap an image to see it on the whole screen, where you can zoom as in the conversation.
-
-It works like an app: swipe sideways to move between the Inbox and the plan, the chat, the ideas and the files of the project that you opened last, or tap one in the bar at the bottom. Each place has an icon there, and a line above it shows where you are. It follows your finger and stretches on its way to the next icon, unless your phone is set to reduce movement. Tap the name of the project at the top to switch to another one: you see its state there, and stay at the same place. An orange number at "Inbox" says how much waits in all open projects, and in the list of projects each one says it too: "2 need you". Both pulse a few times when something new arrives. A number turns gray if it may be old, because the connection is lost or takes longer than about 2 seconds. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first, then leads from the board or the graph to the list, and then to the Inbox. What you opened before is there at once, and you can decide as soon as the page is connected. It turns gray if that takes longer than about 2 seconds, and at once if the connection is lost, until it is up to date again.
-
-The list of the plan has a card for each milestone. Its head says how many tasks are done, also with a bar, and stays in view while you scroll through them. Each task is a row with its state, and has an orange background if it needs you. "NOW" says which step a worker is at, with a bar that has one part for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one row: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. A time such as `12m` after a state says since when the task is in it, in the Inbox how long something has been waiting for you, and at a finished task how long it took. Tap a task, also a finished one, to open its details. They say when its work started and ended, and how long it took with and without the time that it waited, as in the TUI. They have tabs, and you change them with a tap or a swipe to the side: Overview has its summary or why it failed, its description and what it waits for, Work has the steps and the newest output of its worker, and Instructions has the complete text. A task that an agent works on opens with Work. If it waits for your decision, the button at the bottom leads there in every tab. The output stays current while you look at it.
-
-Work begins with the newest output. Scroll back to read it from the beginning of the last run. A line with a `›` has more to show: tap it to see the whole command with its output, the changed lines of files, all steps or an error, and tap it again to close it. "Show all of it" does the same for a long message. What you opened stays open while new output arrives. If lines are missing in the middle of a long output, the page says how many.
-
-**List**, **Board** and **Graph**, the switch below the name of the project, show the same tasks in three ways. The switch, the button with two bars that pauses the project (a triangle lets it go on) and the bar at the bottom stay where they are. The back gesture of your phone, `esc` or a tap on "Plan" leads from the board or the graph to the list, and "Inbox" to the Inbox at once. When you come back from the planner, you see what you left. Each view stays as you left it. On the board and in the graph with boxes, a sideways swipe never leads to another place: swipe on the name of the project, or tap a place in the bar. In a wide window, the board and the graph fill its width.
-
-**Board** has all tasks as cards in the columns On hold, Next, Working, Needs you and Done, as in the TUI. It only shows them: you decide in the details of a task, and change the order in the TUI.
-
-- **On a phone**, one column fills the screen. Swipe sideways for the next one, or tap its name in the row at the top, which also has the number of cards in each. It opens with Needs you if something waits there, or else with Working or the next column that has cards.
-- **On a wide screen**, all columns are side by side. If they do not fit, they scroll sideways.
-- A card has the milestone of its task, the tasks that one worker does together with it, and what its agent does, why it waits or what you have to do. Those in Next have their place in the order. Tap a card for the details. Work that is not in the plan, such as bringing in new commits, has none.
-- Done has the 20 newest tasks, and "Show all 212" adds the others.
-- When the column of a task changes, its card glides there, or fades if you see only one of the two places.
-
-**Graph** shows which task waits for which. It starts at a task that needs you, or else at one that is being worked on, and has the open tasks only: "Show 12 finished" adds the others. There are two ways to show it, and the button next to that switches between them. A phone begins with rows and a wide screen with boxes, until you use the button: then your device remembers your choice.
-
-**Rows** are like the history in a git client: one task per row, each below everything it needs. The lines at the left lead from each task down to those that wait for it. Scroll up and down, also with the arrow keys. In a large plan, the longest lines are left out if there is no room for them: a ring instead of a dot says so, and you see them when you tap the task.
-
-**Boxes** flow from left to right, as in the graph of the TUI:
-
-- **With a finger**, move the graph. Two fingers zoom, and a double tap zooms in.
-- **With a mouse**, drag it. The wheel zooms at the pointer, and moves it sideways with shift.
-- **With the keyboard**, the arrow keys move it, `+` and `-` zoom, and `0` shows everything. The tab key goes from task to task, `enter` selects one, and `esc` ends the selection and then leads back to the list.
-- The three buttons at the right zoom in, zoom out and show everything.
-
-Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Large boxes also have the name of the task's milestone, in small letters at the bottom. In both, tap a task to see what it is connected to. What it needs is violet, and what waits for it yellow, or similar colors in other themes. The lines and outlines of the next level are thinner and fainter: what the needed tasks need themselves, and what waits for the waiting ones. Everything else steps back. At the bottom are then the whole title of the task, its milestone, its state and how many tasks these are, such as "Needs 2 +4 more" and "3 wait for it": tap them for its details. They count what the graph shows, so finished tasks only after "Show 12 finished", and a connection that already follows from others has no line of its own. In the rows of a large plan, a line of the second level can be missing if there is no room, but its tasks still have their color. A tap beside the tasks ends that, and in the rows also a second tap on the task. The selection stays when you switch. The graph follows the plan while you look at it, and the selected task stays in its place.
-
-Tasks that a proposal would add are already in the plan, dashed and with a plus: tap one to decide about the proposal.
-
-The number of a task is a small label before its title. Each task has an icon, and the words next to it say the same:
-
-- **Wrench**: an agent works on it. **Magnifier**: an agent reviews it. **Two lines that join**: it is being merged.
-- **Question mark**, **signpost** and **eye**: it needs your answer, shows you its approach, or needs your review.
-- **Pause**: it is on hold or paused. The whole row is quieter, and says why.
-- **Arrow**: it comes after other tasks, which are named with their numbers. Tap a number with a border to go to that task.
-- **Hourglass**: it waits for its turn. **Lines of text**: it needs instructions.
-- **Tick**, **cross** and **dash**: done, failed and cancelled.
-
-The items in the Inbox have the same icons. Those of a new plan, the planner, an idea and its draft are a map, a speech bubble, a light bulb and a sheet of paper, and a problem of the project has an exclamation mark.
-
-The page changes by itself while it is open, and is up to date again after your phone was asleep. After an update of Choreographer, open pages also move to the new version by themselves as soon as you run `choreographer web` again. For a stopped project, it only shows the state, without tasks, conversation and files.
-
 Do this once:
 
-1. Install Tailscale on your computer and on your phone, and log in with the same user on both.
-2. Start the page:
+1. Install [Tailscale](https://tailscale.com) on your computer and on your phone, and log in with the same user on both.
+2. Run `choreographer web --tailscale`. The first time, Tailscale may show a link to allow HTTPS for your tailnet.
+3. Scan the QR code with your phone's camera, and enter the code from the terminal.
 
-   ```sh
-   choreographer web --tailscale
-   ```
-
-   This finds your login and the name of your computer in Tailscale, and shows both. It also runs `tailscale serve`, which passes on the page to your phone. The first time, Tailscale may ask you to allow HTTPS for your tailnet, and shows a link for it. The page goes on when you have done that.
-3. When it says that your phone can connect, scan the QR code that it shows with your phone's camera, or open the address above it, such as `https://mac.tail1234.ts.net`, on your phone. Enter the code from the terminal. It works once, within 10 minutes. `enter` in the terminal shows a new one.
-
-After that, `choreographer web --tailscale` is enough, and your phone needs no code. `ctrl+c` ends the page and `tailscale serve` together.
-
-To open the page like an app, with its own icon and without the address bar, add it to the home screen:
-
-- **Chrome on Android**: open the menu `⋮`, tap "Add to home screen" or "Install app", and confirm. The app needs no new code, because it shares its data with Chrome. To make it, Chrome sends the address of the page to Google, with the name of your computer and your tailnet, and the icon. It sends nothing of your projects. If you do not want that, use the page in the browser.
-- **Safari on an iPhone**: tap the share button, then "Add to Home Screen". The app has its own data, so enter a new code once.
-
-If the app cannot reach your computer, it says what to check, and tries again by itself.
-
-### Notifications
-
-The page can notify you on your phone when something needs you, also while the phone is locked and the page is closed. A tap opens exactly that, such as the question, the review, the idea or its draft. Going back then leads to the Inbox. Problems of a project, and several things at once, open the Inbox. You are not notified about progress or replies of the planner.
-
-- **Only projects that you opened on the page** since `choreographer web` was started send notifications. After you start it again, open them once.
-- What arrives in a project within 2 seconds becomes one notification.
-- There is none while you look at the page on that device. On Apple devices there is, because Safari requires it.
-- The switch of each device decides, and not `notifications` in the settings, which is for the terminal. You are also notified while you use the TUI.
-- When you open the page, notifications about what is decided already go away.
-
-Tap the name at the top, turn on **Notifications** below the list of projects, and choose "Allow" when your browser asks. A first test follows at once. "Send a test in 10 seconds" leaves you time to lock the phone. Each device has its own switch.
-
-Your computer has to be awake, and `choreographer web --tailscale` has to run. The push service of your browser passes the notifications on, which is Google's for Chrome and Brave on Android. It cannot read them. It sees the internet address of your computer, when a notification is sent and about how long it is. Your browser probably also tells it the address of the page, with the name of your computer and your tailnet.
-
-If nothing arrives:
-
-- **Brave** needs "Use Google services for push messaging", which you find in its settings under "Privacy and security". The name of the place can differ on Android. Close Brave completely afterwards, and open it again.
-- **On an iPhone**, it only works in the app on the home screen.
-- Look at the settings of your phone: notifications of the browser or the app must be allowed, and "Do not disturb" must be off.
-- Open the page once. It repairs a subscription that your browser has changed.
-- "The push service accepted the test" only means that your computer has done its part.
-
-`choreographer web --forget-devices` also ends all notifications.
-
-### More about the page
-
-- On the same computer, open `http://localhost:7433`. It needs a code as well.
-- **Another port:** if Tailscale already serves something else on port 443, that stays as it is, and you choose another port for your phone, as in `choreographer web --tailscale --tailscale-port 8443`. It is then part of the address, and remembered. `--tailscale-port 443` goes back. `--port` is something else: the port on this computer, 7433 unless you change it.
-- **Another login or name:** `--tailscale-user you@example.com` and `--tailscale-host mac.tail1234.ts.net` win over what Tailscale says. You need the first if your computer has a tag in Tailscale instead of a user. Add a port to the name if it is not 443, as in `mac.tail1234.ts.net:8443`. Login and name are remembered in `~/.local/share/choreographer/web.json`.
-- **With two terminals:** without `--tailscale`, `choreographer web` uses the login and the name that it remembers, and you run `tailscale serve 7433` yourself in a second terminal. Then end both together: while `choreographer web` does not run, another program could take its port and imitate the page.
-- **If `choreographer web` was killed**, for example with `kill -9`, it cannot end `tailscale serve`, which goes on also when you close the terminal. Then another program could imitate the page, too. End it with `pkill -f '[Tt]ailscale serve.* 7433$'`, with your own port if you chose one with `--port`. Tailscale then removes the setting by itself.
-- `choreographer web --forget-devices` removes all devices and their notifications at once, for example after you lost your phone.
-- Safari may forget a device that has not opened the page for a week. Then enter a new code. This does not apply to the app on the home screen.
-- **A project that you open on the page stays open**, so new work starts, also while your phone is locked or the TUI is closed. It goes on until you pause the project or end `choreographer web`, which says in its terminal what it has opened. The list alone opens nothing.
-- A stopped project stays stopped until you tap "Start", or start it on your computer.
-- The page has the [color theme](#settings) from the settings, also one of your own, and follows a change while it is open. A theme that you only try with `T` in the TUI does not change it.
-- If the daemon was stopped, the page says so and connects again when it runs. After an update of Choreographer, end `choreographer web` and start it again.
-
-Only your Tailscale user gets in, and only from a device that has entered a code. Others in your tailnet, devices with a tag and visitors through Funnel are refused. Agents run as your user, though, and are [not isolated](#start) from your computer. See [docs/architecture.md](docs/architecture.md#the-web-page) for what this protects against, and what not.
+After that, the same command is enough, and your phone needs no code. You can also [add the page to the home screen](docs/web.md#add-the-web-app-to-the-home-screen), like an app.
 
 ## Images
 
@@ -484,253 +312,8 @@ Turn notifications off with `notifications = false` in `~/.config/choreographer/
 
 ## Settings
 
-`choreographer.toml` in the project. `choreographer init` writes a first one with the settings that fit the project. All settings are optional, and you are asked before new commands run.
-
-```toml
-max_workers = 3
-main_branch = "main"            # otherwise found out from git
-theme = "nord"                  # only for this project, see below
-
-[workspace]
-copy = [".env"]                 # ignored files that workers need
-clone = ["node_modules"]        # directories to clone without using extra space
-env = { NODE_ENV = "test" }
-setup = ["npm install"]
-
-[checks]                        # run on finished work, together with all merged work. A failure
-                                # goes back to the worker once, before you see it
-commands = ["npm test"]
-
-[generated]                     # files in the repository that a command builds from others
-paths = ["dist"]                # files or directories
-command = "npm run build"       # see below
-
-[review]                        # when an agent must not review instead of you
-always_human = false
-human_paths = ["migrations/"]
-
-[commits]                       # the messages of the commits that Choreographer makes
-message = "title"               # or "short" or "full", see below
-task_line = false               # true adds "Choreographer-Task: 84", see below
-
-[limits]
-idle_minutes = 60
-run_minutes = 120
-finish_seconds = 10             # for an agent that is done but does not end
-cost_usd = 5.0                  # per run, has no effect with Codex
-
-[roles.architect]               # replaces the same section of config.toml, for this project only, see below
-provider = "codex"
-effort = "high"
-
-[mcp]                           # what connected agents ask for, see below. Without a line, it is false
-answer_worker_questions = true
-answer_planner_questions = true
-answer_idea_questions = true
-approve_approaches = true
-message_workers = true
-message_ideas = true
-retry_and_cancel_work = true
-recommend_work_decisions = true
-request_work_changes = true
-approve_work = true
-```
-
-`[generated]` saves agents and time when finished work and merged work conflict in generated files. If only these have conflicts, no agent is needed. Choreographer then combines everything else, runs the command in the worktree and takes the generated files from the result. The checks run afterwards as always. Work that you approved stays approved, and work that waits for your review keeps waiting. The output of the work says that the files were built again. If another file has a conflict too, the worker only resolves that one. It runs no builds and no tests for it, and Choreographer builds the generated files when it hands in, before the checks. The worker also gets the work, with the reason, if the command fails, if it changes files outside of `paths`, or if it does not write a file with a conflict. While the command runs, these files have a line of text instead of their contents, so it must not need them. Both settings are required, and like all commands, this one only runs after you have allowed it.
-
-`message` under `[commits]` decides how long the messages of finished work are:
-
-- `"title"` has only the title of the task:
-
-  ```text
-  Keep the order of search results
-  ```
-
-- `"short"` adds one to three sentences that the worker writes for the commit. If it writes none, only the title is used:
-
-  ```text
-  Keep the order of search results
-
-  Results with the same score changed places at each search. They are now also sorted by name.
-  ```
-
-- `"full"` adds the worker's whole summary, which can be long:
-
-  ```text
-  Keep the order of search results
-
-  Results with the same score now stay in the same order.
-
-  - `search.rs` sorts by score and then by name.
-  - A new test searches twice and compares the results.
-  - Not checked: projects with more than 10,000 files.
-  ```
-
-The commit of a group names all its tasks, whatever `message` says:
-
-```text
-Keep the order of search results, and 1 more
-
-- Keep the order of search results
-- Show how many there are
-- Search in archives (not done)
-```
-
-With `task_line = true`, each message ends with a line such as `Choreographer-Task: 84`, and the commit of a group with one for each task that was done or not necessary.
-
-Merges are always called `Merge "Keep the order of search results"`. The review shows the whole summary with every setting. Commits that exist already are not changed.
-
-`~/.config/choreographer/config.toml` for all projects:
-
-```toml
-max_workers = 4
-min_free_disk_gb = 5
-max_build_output_gb = 10        # above it, a worktree gets a new copy of your own build output, if that saves space
-max_heavy_commands = 2          # builds and tests that run at the same time
-heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
-max_idea_messages = 3           # what connected agents may write in an idea in a row, until you write or answer there
-max_change_requests = 3         # how often connected agents may send the same finished work back in a row, until you decide about it
-notifications = true            # the terminal tells you when something needs you
-animations = true               # panes slide, cards of the board glide, new messages appear softly, bars grow, the signs of running agents move, NEEDS YOU pulses
-focus_mode = false              # true: the TUI starts with the panes dimmed that do not have the focus
-approach_first = "marked"       # which workers show their approach before they change anything: "marked", "always" or "never"
-theme = { light = "gruvbox-light", dark = "gruvbox-dark" }   # or one name, as in theme = "nord"
-provider = "claude"             # or "codex", for everything that names no other
-
-[claude]
-program = "claude"
-model = "claude-opus-5-6"       # for roles that have none of their own, otherwise Claude's default
-
-[codex]
-program = "codex"
-model = "..."                   # the same for Codex, otherwise from your Codex settings
-
-[roles.planner]                 # each role can have its own provider, model and effort
-effort = "high"
-
-[roles.worker]
-model = "claude-opus-5-6"
-
-[roles.reviewer]
-provider = "codex"              # otherwise the general one
-effort = "high"
-
-[roles.conflicts]               # resolves conflicts of finished work, without it the agent of the task does
-model = "claude-sonnet-5-6"
-
-[roles.architect]               # gives advice on plans, without it there is no architect
-provider = "codex"
-effort = "high"
-
-[[models]]                      # can be chosen for single tasks, as many as you like
-name = "small"
-provider = "claude"             # otherwise the general one
-model = "claude-haiku-5-5"
-effort = "low"                  # if it needs one
-good_for = "cheap, for small and clear tasks"
-
-[[models]]
-name = "blender"
-provider = "codex"
-model = "..."
-good_for = "3D modelling and animation with Blender"
-```
-
-Changes in both files apply within a few seconds, without a restart. A deleted file means the defaults.
-
-- **The color theme** is the one in `choreographer.toml`, otherwise the one in `config.toml`, otherwise `choreographer`. With `light` and `dark`, the background of the terminal decides, and both are needed. The names are the IDs of the [built-in themes and your own](#your-own-themes). If a file names a theme that does not exist, the TUI says so once and the next place counts. `T` in the TUI tries themes out and gives you the line. Earlier versions kept the choice in `~/.local/share/choreographer/theme.json`. If you had chosen one, the TUI shows once which line keeps it.
-- **Each run gets its provider from the model of its task, otherwise from its role, otherwise from the general `provider`.** The agent that compares adapted work with what you approved uses the setting for reviewers.
-- **A role without a model uses the one in the section of its provider**, `[claude]` or `[codex]`. Without one there, and without an effort, the agent gets no option for it and uses its own default.
-- **The effort is `low`, `medium`, `high`, `xhigh` or `max`.** Codex also knows `ultra` and `persistent`, but not each of its models supports all of them. If one does not, the work fails with Codex's message.
-- **Each provider keeps its own protection.** Reviewers and planners cannot change files with either of them.
-- **The limits at the top are those of the general provider**, also if some agents run with the other one.
-- **With an approach first, a worker reads the code and says what it will do, and waits for you.** `"marked"` means tasks that are marked for it, `"always"` all tasks and `"never"` none. What you choose for a single task is stronger than this setting. It is decided when a worker gets the task, so a later change does not apply to it. In the TUI, `F` chooses it for a task.
-- **The planner can choose one of `[[models]]` for a task**, and gives a reason. It is told to choose one if the task is what the model is good for, as `good_for` says, and one that is only cheaper just for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
-- **An entry replaces both settings for workers.** Without an `effort` in it, none is passed.
-- **All tasks of a group need the same model**, because one worker does them. If they differ, the group uses the default, and the log says so.
-- **A task keeps the choice in all its runs**, also after comments and conflicts, unless `[roles.conflicts]` chooses another agent for those. The name is looked up for each run, so a change of its entry applies to the next one. If the name is gone, the task uses the default, and the log says so.
-- **`[roles.conflicts]` chooses who resolves the conflicts of finished work with merged work**, for example a cheaper model. It also counts for tasks with a model of their own. Without the section, the agent of the task does it. The section needs at least one of `provider`, `model` and `effort`, and what is missing is found as for the other roles.
-  - The agent starts a new session, which is told about the finished work. It keeps the conflict until it is resolved, also after a question, a pause or a limit, and if you change the section meanwhile. Only if its run failed, a changed section counts at once.
-  - Everything else goes back to the agent of the task, in a new session that knows the finished work: changes that a review requests, also if there are conflicts as well, and checks that fail.
-- **`[roles.architect]` gives the planner and the agents of ideas an architect that they can ask for advice**, for example one of the other provider. Without the section, there is none. It needs at least one of `provider`, `model` and `effort`, and what is missing is found as for the other roles. A change applies to the next question.
-  - They ask when you want it, such as "ask the architect about this plan", or by themselves before large or risky work. The question and the whole answer are in the conversation, and the agent then says what it takes over. The advice decides nothing: what needs your approval still does.
-  - The architect reads the code, the documentation and the plan, and in an idea also its decisions and draft. It cannot change files, and the plan only by accepting a proposal that you left to it. A question that you left to it, it can answer in your place, see [Let the architect decide](#let-the-architect-decide). It remembers its earlier answers in the same conversation, also after a restart.
-  - You can ask it yourself with a message that begins with `@architect`, as often as you like. The agent of the conversation does not react, and gets the whole exchange with your next message to it.
-  - It answers one question at a time in each conversation, and at most three of an agent in a row until you write or answer something. It takes no place of a worker.
-  - If it fails, is stopped or has reached its limit, the conversation says why in one sentence. If an agent asked, it goes on without the advice.
-- **`choreographer.toml` can have the same `[roles.…]` sections, for this project only**: `planner`, `worker`, `reviewer`, `conflicts` and `architect`. For example, `[roles.architect]` only there gives only this project an architect.
-  - A section there replaces the whole section of the same role in `config.toml`, and nothing is mixed from both. What is missing in it is found as usual, from the general `provider`, `[claude]` and `[codex]` of `config.toml`. Without a section, the one in `config.toml` counts. The model that was chosen for a task still goes before both.
-  - The file is in git, so the choice counts for everybody who works on the project with Choreographer.
-  - `[claude]`, `[codex]` and `[[models]]` are only possible in `config.toml`, because a repository must not choose which program runs.
-- **If a model or a program does not exist**, the work fails with a message that names the provider, and does not start again by itself. Correct the setting and press `r`. If it was a review, the decision is yours.
-- **Work that runs goes on with the settings that it started with**, such as its provider, model, checks and limits. New runs use the new ones. With fewer workers, nothing is stopped, but nothing starts until there is room.
-- **If the provider of a task or role changed**, running agents finish with the old one. After that, open work continues in a new session that is told everything about the task.
-- **With fewer turns for heavy commands**, those that run keep theirs. New ones start when there is room. A command that already waits gets its turn under the new number.
-- **A change of `heavy_commands` also applies to agents that run, with one exception:** a script with a path, such as `bin/build`, is only noticed by workers that start later, because their shell gets the names of such scripts at the start.
-- **If a file has a mistake**, the TUI says which one and what is wrong, and the last valid settings stay in use. Without valid settings since the start of the daemon, a mistake in `choreographer.toml` keeps new work from starting, and one in `config.toml` keeps the daemon from starting. Only `choreographer promote` in a shell stops at a mistake in `choreographer.toml`, because it works without the daemon. `P` in the TUI goes on.
-- **A permission in `[mcp]` counts only after you have confirmed it** with `E` in the TUI. If you remove its line, its confirmation is deleted, and restoring the line needs a new one. Other changes of the file keep it, except for `approve_work`: if you loosen `[review]`, or remove or change a command in `[checks]`, you have to confirm that one again. While the file has a mistake, no permission counts, and the confirmations are kept. With them, connected agents can [answer questions and decide about approaches](docs/mcp.md#answering-questions-and-deciding-about-approaches) in your place, [write to workers](docs/mcp.md#messages-to-workers), [give feedback on ideas](docs/mcp.md#feedback-on-ideas) and [retry or cancel work](docs/mcp.md#retrying-and-cancelling-work).
-- **New commands still need your consent**, also if there is a mistake in the file after you added them.
-
-### Your own themes
-
-`~/.config/choreographer/themes.toml` has one table for each theme, usually a built-in one with a few other colors:
-
-```toml
-[my-gruvbox]
-name = "My Gruvbox"        # optional, otherwise the ID
-based_on = "gruvbox-dark"  # the ID of a built-in theme
-blue = "#83a598"
-pane = "#1d2021"
-```
-
-- **The colors** are `back` (between the panes), `card`, `pane`, `raised` (what stands out of a pane), `line`, `text`, `secondary`, `quiet`, `red`, `orange`, `yellow`, `green`, `teal`, `sky`, `blue` (the focus, the selection and buttons), `purple` and `pink`. All others are mixed from them, and weak texts get stronger until they are readable.
-- **The built-in themes** are `choreographer`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha`, `gruvbox-dark`, `gruvbox-light`, `tokyo-night`, `nord`, `dracula`, `rose-pine`, `solarized-dark` and `solarized-light`. `based_on` can be left out if all 17 colors are there.
-- **`is_light = true` or `false`** says for which background the theme is. Without it, it is as in the theme that yours is based on. Set it if you turn a dark theme into a light one.
-- **Your themes are at the end of the list** that `T` opens, marked with `yours`. A saved change shows within about two seconds, without a restart.
-- **If the file has a mistake**, the TUI names it once. The theme stays as it was, and all others still work. If the theme that your settings name is gone, the TUI says so, and the next place in the settings or the default counts until it is back.
-- **To use one**, name its ID in the settings, as in `theme = "my-gruvbox"`.
-
-Builds and tests take turns, in all projects together, so that they do not use up your computer. They also run with a lower priority. The default is two at a time: one build can use every processor, but with a single turn, a long one would hold up all others.
-
-- Checks and setup commands always need a turn. Checks of finished work go before the commands of workers.
-- A command of a worker needs one if it is in `heavy_commands`, or if it is one of the project's `[checks]`. An entry is a program and the arguments that must be there, so `cargo test` also means `cargo +nightly test -p app`. The default has common builds and tests of many languages (`HEAVY` in `crates/choreographer-daemon/src/config.rs`), but no commands that start servers, because a server would keep its turn. `heavy_commands = []` leaves only the project's checks.
-- A command that waits says so: in the output of the work and in its own output. Waiting does not count towards `idle_minutes` and `run_minutes`. After 30 minutes a command runs without a turn, and says that too.
-- Workers measure with `take-turn --alone COMMAND`. Such a benchmark starts when all running builds, tests and checks have ended, in all projects. Until it ends, no others start, but for at most 10 minutes after its start. Then they go on beside it. Nothing interrupts the agents, and the benchmark has the normal priority. Only one runs at a time, and what waited for it goes before the next one.
-- The output of the work says that a benchmark runs, and what waits for it. The benchmark itself prints the load of the computer before and after, and whether it ran alone the whole time. Other programs on your computer can still disturb it.
-
-With Codex, workers have no network access, so they cannot download dependencies. You can allow it with `network_access = true` under `[sandbox_workspace_write]` in your Codex settings. Your MCP servers, plugins and apps for Codex are off in Choreographer.
+`choreographer.toml` in your project and `~/.config/choreographer/config.toml` for all projects are both optional. [docs/settings.md](docs/settings.md) shows every line that they can have, and explains for example [models and providers](docs/settings.md#providers-models-and-effort), [the color theme](docs/settings.md#color-theme) and [turns for builds and tests](docs/settings.md#turns-for-heavy-commands-such-as-builds-and-tests).
 
 ## Development
 
-`bin/check` runs the checks that your changes since `choreographer/integration` can affect: a few if only the web page changed, all except the integration tests if only the TUI, the texts, documents or the page changed, otherwise all. `bin/check --all` always runs all, as CI does. The tests use a scripted agent and cost nothing. It needs Node.js for the web page, which `cargo install` does not.
-
-`bin/build-web` builds the web page after a change of `crates/choreographer-web/page` or of the types that it uses. Commit the result, and after a conflict in it run this again. Run it once in your own checkout as well: worktrees of workers then clone its `node_modules`.
-
-To change a text that the TUI or the web page shows, change it in `crates/choreographer-texts/texts.json` and run `bin/build-web`. Both show it after the next build. New texts go there as well. "The texts of both apps" in [docs/architecture.md](docs/architecture.md) says how to add one and what belongs in the file.
-
-`bin/try-tui` starts the TUI with the same agent and a sample project in many different states. It uses a temporary directory, which it removes when you leave, and never your own installation.
-
-`bin/try-web` shows the built web page with the same sample. Without anything else, it prints an address and a code for your own browser, until you press `ctrl+c`. With a file of steps, it follows them in headless Chrome, on a screen like the one of a phone, and says where the pictures are. This opens a task, changes the tab and writes to the planner, in light and dark:
-
-```sh
-cat > steps.txt <<'END'
-open #project=1
-picture plan
-tap "Search for products"
-tap tab "Instructions"
-picture task
-measure button "Close" width
-open #project=1&planner
-tap textbox
-size 412 520
-type "How do refunds work?"
-tap "Send"
-wait "How do refunds work?"
-picture sent
-END
-bin/try-web --scheme both steps.txt
-```
-
-`bin/try-web --help` lists all steps. They are only data, so none of them can run code or open another address. It needs Node.js and Chrome, and leaves nothing behind except the pictures, also if you interrupt it.
-
-`bin/screenshots` makes the pictures in this file again: `bin/screenshots tui` those of the TUI, `docs/*.png` and `docs/themes/*.png`, and the picture of `choreographer graph`, `docs/plan-graph.svg`, and `bin/screenshots web` those of the web page on a phone in light and dark, `docs/phone/*.png`. You see no window while it draws them from a small project of its own (`bin/sample/calm`), in which only the decision waits that a picture is about, and your own settings do not matter, also not those of Kitty. The TUI needs macOS with a display, [termgrab](https://github.com/aalin/termgrab), [Kitty](https://sw.kovidgoyal.net/kitty/) 0.49 or newer, [D2](https://d2lang.com) and the font **Iosevka Term Curly Slab**, and the web page needs Node.js. Both need Google Chrome, which also draws the images in the sample project. On a Retina display, the pictures of the TUI have twice as many pixels as on others. The script says how to install what is missing. If a picture fails, the old one stays, and the others are still made. Look at the new pictures before you commit them. `bin/check` and CI never run it.
+`bin/check` runs the checks that your changes can affect. [docs/development.md](docs/development.md) describes it and the other scripts, which build the web page, show both apps with sample data and make the pictures.
