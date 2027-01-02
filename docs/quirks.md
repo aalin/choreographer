@@ -162,6 +162,10 @@ What `bin/try-web` found with Chrome 159 on macOS:
 - **Our worker never runs on `localhost`**, see `worker.ts`, so the copy for a computer that cannot be reached is not there.
 - **A command in `sandbox.excludedCommands` of Claude Code stays in the sandbox if it has a heredoc, a redirection to a file, `cd`, or a pipe to a command that is not listed.** So give `bin/try-web` a file with steps, and nothing around it.
 
+## Chrome and the page
+
+- **After a modal dialog has closed, an element can become inert again**, when an animation of a script starts on it later. Then no tap arrives there and it takes no focus, but `inert`, `pointer-events` and all computed styles look right. It lasts until a style of the element changes. Found with Chrome 159, in up to 9 % of the tries on a page with two boxes and a dialog, and more often after garbage collection, so it seems random. It does not happen if the element has another style while the dialog is open, so `places.module.css` has a rule with `interactivity: inert` for that time.
+
 ## termgrab
 
 What `bin/screenshots` found with termgrab 0.1.0 and Kitty 0.49.1:

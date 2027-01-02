@@ -1116,6 +1116,9 @@ code {
   overflow: clip;
   --header: calc(var(--safe-top) + 3.25rem);
 }
+.places_places:has(> dialog[open]) > :not(dialog) {
+  interactivity: inert;
+}
 .places_place {
   position: absolute;
   isolation: isolate;
