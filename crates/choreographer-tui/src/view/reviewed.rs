@@ -62,7 +62,7 @@ fn sent_back(app: &App, work: &Assignment, width: usize) -> Vec<Line<'static>> {
     for one in all.into_iter().take(EARLIER) {
         let who = who::connected_first(Some(&one.by)).unwrap_or_default();
         let label = format!("{who}, sent this work back before");
-        let color = theme::AGENT_MESSAGE;
+        let color = theme::AGENT;
         let mut block = labelled(&app.markdown, &label, color, Some(&one.changes), width);
         is_short |= block.len() > EARLIER_LINES;
         block.truncate(EARLIER_LINES);
@@ -71,7 +71,7 @@ fn sent_back(app: &App, work: &Assignment, width: usize) -> Vec<Line<'static>> {
     if is_short {
         lines.extend(wrap_lines("The view Output has all of it.", width, quiet));
     }
-    with_bar(lines, theme::AGENT_MESSAGE)
+    with_bar(lines, theme::AGENT)
 }
 
 /// Says that there are recommendations while they are scrolled away, in at most `room` columns.

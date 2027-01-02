@@ -1,15 +1,16 @@
 use super::*;
 use crate::app::approach::tests::{approach, change, questions, showing};
 use crate::app::ideas::tests::{act, ideas};
-use crate::app::tests::{NOW, event, planned_work, press, respond, says};
-use crate::view::tests::{click_text, sized};
+use crate::app::tests::{NOW, event, planned_work, press, respond, reviewing, says};
+use crate::theme;
+use crate::view::tests::{cells, click_text, sized};
 use choreographer_core::approach::ApproachState;
 use choreographer_core::assignment::{AssignmentId, AssignmentState};
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::idea::{Decision, DecisionId, IdeaId};
 use choreographer_core::protocol::{Event, Reply, Speaker};
 use choreographer_core::question::{Answer, Part, QuestionId};
-use choreographer_core::settled::{Answered, SettledBy};
+use choreographer_core::settled::{Answered, SettledBy, WorkDecision};
 
 const SIZE: (u16, u16) = (120, 40);
 const NARROW: (u16, u16) = (80, 24);
@@ -255,4 +256,55 @@ fn tasks_and_conversations_say_when_a_connected_agent_decided() {
     assert!(screen.contains("First (you)"), "{screen}");
     let expected = "Second (Codex, a connected agent)";
     assert!(screen.contains(expected), "{screen}");
+}
+
+/// Fails unless the name of the connected agent, and the bar before it, have the color of agents.
+fn assert_name_has_the_color_of_agents(app: &App, has_bar: bool) {
+    let name: Vec<_> = "Codex, a connected".chars().map(String::from).collect();
+    let (mut names, mut bars) = (0, 0);
+    for row in cells(app, SIZE.0, SIZE.1) {
+        let symbols: Vec<_> = row.iter().map(|cell| cell.symbol()).collect();
+        let Some(start) = symbols.windows(name.len()).position(|w| w == name) else {
+            continue;
+        };
+        for cell in &row[start..start + name.len()] {
+            assert_ne!(cell.fg, theme::AGENT_MESSAGE, "{}", shown(app));
+        }
+        names += usize::from(row[start].fg == theme::AGENT);
+        if let Some(bar) = row[..start]
+            .iter()
+            .rfind(|cell| cell.symbol() == "\u{258e}")
+        {
+            assert_eq!(bar.fg, theme::AGENT, "{}", shown(app));
+            bars += 1;
+        }
+    }
+    assert!(names > 0, "{}", shown(app));
+    assert_eq!(bars > 0, has_bar, "{}", shown(app));
+}
+
+#[test]
+fn the_names_of_connected_agents_can_be_read() {
+    let list = listing(vec![decision(1)], false);
+    assert_name_has_the_color_of_agents(&list, false);
+
+    let mut app = reviewing();
+    let mut assignment = app.assignments[0].clone();
+    assignment.work_decisions = vec![WorkDecision {
+        by: codex(),
+        at: NOW,
+        commit: "before".into(),
+        is_approved: false,
+        changes: "Add an index.".into(),
+        reason: "It is slow.".into(),
+    }];
+    let work = assignment.clone();
+    event(&mut app, Event::AssignmentChanged { assignment });
+    assert_name_has_the_color_of_agents(&app, true);
+
+    // The output of the merged work.
+    let mut assignment = work;
+    assignment.state = AssignmentState::Done;
+    event(&mut app, Event::AssignmentChanged { assignment });
+    assert_name_has_the_color_of_agents(&app, true);
 }

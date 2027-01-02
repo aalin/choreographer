@@ -317,7 +317,7 @@ fn draw_entry(frame: &mut Frame<'_>, app: &App, decisions: &Decisions, area: Rec
     let name = cut(&name, room);
     let head = [
         Line::from(vec![
-            name.clone().fg(theme::AGENT_MESSAGE).bold(),
+            name.clone().fg(theme::AGENT).bold(),
             " ".repeat(room.saturating_sub(Span::raw(&name).width()) + 2)
                 .into(),
             end.fg(theme::SECONDARY),
@@ -414,12 +414,12 @@ pub fn decided_lines(app: &App, work: &Assignment, width: usize) -> Vec<Line<'st
             day_and_time(app, at, false)
         );
         let width = width.saturating_sub(2);
-        let mut block = wrap_lines(&head, width, Style::new().fg(theme::AGENT_MESSAGE).bold());
+        let mut block = wrap_lines(&head, width, Style::new().fg(theme::AGENT).bold());
         for (name, text) in texts.iter().filter(|(_, text)| !text.is_empty()) {
             block.push(name.fg(theme::SECONDARY).into());
             block.extend(app.markdown.format(text, width).to_vec());
         }
-        lines.extend(super::with_bar(block, theme::AGENT_MESSAGE));
+        lines.extend(super::with_bar(block, theme::AGENT));
         lines.push(Line::default());
     };
     for answered in &work.answered {
