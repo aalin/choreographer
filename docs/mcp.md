@@ -26,7 +26,7 @@ An agent can follow a project while you do something else. It waits for a questi
 
 Start Claude Code or Codex in the project, and write for example:
 
-> Supervise this project with the tools of choreographer until all work that runs now is finished. Begin with everything that waits already, and then wait for events and look at each new one. Read a question, its task and the code before you decide. Answer questions with `answer_question` and decide about approaches with `decide_approach`. Review finished work with `read_task`, `read_changes`, `read_files` and `read_checks`, and then use `decide_work`. If you are told that a permission is missing, use `recommend` instead. Leave plan changes to me. At the end, say what you decided and what waits for me.
+> Supervise this project with the tools of choreographer until all work that runs now is finished. Begin with everything that waits already, and then wait for events and look at each new one. Read a question, its task and the code before you decide. Answer questions with `answer_question` and decide about approaches with `decide_approach`. Review finished work with `read_task`, `read_changes`, `read_files` and `read_checks`, and then use `decide_work`. If you are told that a permission is missing, use `recommend` instead. For finished work, that needs a permission too: if it is also missing, leave the review to me and tell me here what you would decide. Leave plan changes to me. At the end, say what you decided and what waits for me.
 
 Say when it should stop, and what you want to decide yourself. An agent cannot see which permissions it has. So do not write “if you have my permission”: Codex then only recommended in our try, although it had one.
 
@@ -61,7 +61,7 @@ message_workers = true
 retry_and_cancel_work = true
 ```
 
-Then press `E` in the TUI and confirm each one. Without this, the agent can still read, wait and recommend. `E` also shows what connected agents decided for you.
+Then press `E` in the TUI and confirm each one. Without this, the agent can still read, wait, and recommend answers and decisions about approaches. `E` also shows what connected agents decided for you.
 
 ### Settings that let it wait
 
@@ -89,12 +89,12 @@ tool_timeout_sec = 660
 
 There are no separate tools for these:
 
-- **Propose tasks:** `change_plan` with `add_task`. The agent reads the plan with `read_plan` first and passes its `revision`. New tasks wait until you accept them in the TUI.
+- **Propose tasks:** `change_plan` with `add_task`. The agent reads the plan with `read_plan` first and passes its `revision`. New tasks wait until you accept them in the TUI or the web app.
 - **Show dependencies:** `read_plan` gives `depends_on` for each task, without those that are finished. With `all`, it gives everything. `change_plan` with `set_dependencies` changes them at once, without your approval.
 
 ## Tools
 
-All tools use the project in the current directory, unless the agent passes another `project`.
+All tools except `list_projects` use the project in the current directory, unless the agent passes another `project`. `list_projects` lists all known projects and takes no `project`.
 
 | Tool | Effect |
 |---|---|
@@ -116,19 +116,19 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_idea_history`, `compare_idea_revisions` | List the revisions of an idea's draft or read one of them, and show what changed between two |
 | `read_events` | Shows what has happened since a cursor, the oldest first |
 | `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
-| `recommend` | Recommends an answer to an open question, or a decision about an approach. You decide |
+| `recommend` | Recommends an answer to an open question, or a decision about an approach or finished work. You decide. Only for finished work, it needs the permission `recommend_work_decisions`, see [Reviewing finished work](#reviewing-finished-work) |
 | `message_worker` | Gives the worker of a task advice. Needs the permission `message_workers`, see below |
 | `suggest_idea_changes`, `tell_idea` | Give the agent of an idea feedback on its draft, or write to it. Need the permission `message_ideas`, see below |
 | `answer_question` | Answers a question of a worker, the planner or an idea in your place. Needs a permission for each of the three, see below |
 | `decide_approach` | Approves the approach of a worker, or requests changes. Needs the permission `approve_approaches`, see below |
 | `decide_work` | Approves finished work, or sends it back with changes. Needs the permission `approve_work` or `request_work_changes`, see [Reviewing finished work](#reviewing-finished-work) |
 | `pause_project` | Starts nothing new. Current runs finish |
-| `resume_project` | Allows new work after a pause or a stop |
-| `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
+| `resume_project` | Allows new work after a pause or a stop. It only starts while the project is open in the TUI or the web app |
+| `stop_project` | Ends the running processes and keeps their work. The project stays stopped until you open the project in the TUI, tap “Start” in the web app, or it is resumed. Resuming alone starts no work, see `resume_project` |
 | `cancel_work` | Gives up an assignment, and stops its worker if it is running. The task is open again, without a specification, and so are all tasks of a group, which is dissolved. Needs the permission `retry_and_cancel_work`, see below |
 | `retry_work` | Continues an assignment that failed. Needs the permission `retry_and_cancel_work`, see below |
 
-`read_work`, `read_changes`, `read_checks`, `read_files`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_overview` shows it, and `read_task` as the `id` in `work`.
+`read_work`, `read_changes`, `read_checks`, `read_files`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_overview` shows it, and `read_task` as the `id` in `work`. Only for `read_files` it is optional: without it, the tool reads the integration branch.
 
 If a worker had to show its approach first, `work` in `read_task` has the newest version as `approach`, with its questions, the answers, the comment and its state: `waiting`, `approved` or `commented`. You decide about it, or a connected agent with `decide_approach`.
 
@@ -158,7 +158,13 @@ Without parameters, it returns only what is open. The parameters can be combined
 
 The answer also says when nothing new starts after a decision, because the project is not open in the TUI or the web app, or is paused or stopped.
 
-`read_decisions` returns what connected agents have decided, with agent, time, task, question, answer and reason. If there are older ones, it says with which number to go on as `before`. It marks nothing as read. The name of the agent is only what its program calls itself.
+`read_decisions` returns what connected agents have decided, each with agent, time and reason, and with its task and assignment or its idea, if it has one. What else it has depends on the kind:
+
+- **A question:** the question and the answer.
+- **An approach:** its version, whether it was approved or changes were requested, what has to be different, and the answers to its questions.
+- **Finished work:** the commit, and whether it was approved or which changes were requested.
+
+If there are older ones, it says with which number to go on as `before`. It marks nothing as read. The name of the agent is only what its program calls itself.
 
 ### Recommendations
 
@@ -170,7 +176,7 @@ The answer also says when nothing new starts after a decision, because the proje
 - `answers`: for one or several of the questions, the numbers of `options`, or `own` words. A question of a worker, the planner or an idea needs at least one. For an approach, they are optional.
 - `decision`: only for an approach or finished work, and required there: `approve`, or `request_changes` with what should be different in `changes`.
 
-You see it in the TUI next to the question or above the approach, marked with `☆` and the name of the agent, such as “Codex, a connected agent, recommends”. `★` marks what the worker or the planner recommends. A recommendation that arrives while you answer changes nothing that you have chosen or written.
+You see it in the TUI and the web app next to the question or above the approach, marked with `☆` and the name of the agent, such as “Codex, a connected agent, recommends”. `★` marks what the worker or the planner recommends. A recommendation that arrives while you answer changes nothing that you have chosen or written.
 
 A newer recommendation of an agent with the same name for the same question replaces its earlier one. Different agents can recommend different things. A new version of an approach starts without any. A question that is settled, or a version of an approach that is not the newest, is refused with the reason.
 
@@ -325,12 +331,12 @@ With the permission `message_ideas`, a connected agent can advise the agent of a
 
 `tell_idea` takes the `idea` and the `text`, for everything that is not about a draft. It also works while there is none.
 
-- The agent of the idea is told the name of the connected agent, the revision, and that this is advice and not from you. It decides what to take over and says so in the conversation. It asks you before it departs from a decision of yours.
+- The agent of the idea is told the name of the connected agent, and that this is advice and not from you. With `suggest_idea_changes`, it is also told the revision of the draft. It decides what to take over and says so in the conversation. It asks you before it departs from a decision of yours.
 - Neither tool accepts a draft or changes the plan. That stays with you.
 - After 3 messages of connected agents in a row, more are refused until you write or answer in the idea. Both tools and all agents count together. An answer of a connected agent to a question neither counts nor starts the count again. `max_idea_messages` in your [`config.toml`](settings.md#settings-of-all-projects-in-configtoml) changes the number.
 - Closed ideas and those that became tasks take no messages. Only you can open them again.
 - If the agent of the idea has failed, it reads the message only after you have written or answered there. The connected agent is told so, and also if nothing can start because the project is not open, or is paused or stopped.
-- You see each message in the conversation of the idea in the TUI, with the name of the agent, such as “Codex, a connected agent”, and the revision. The web app does not show the conversations of ideas.
+- You see each message in the conversation of the idea in the TUI and the web app, with the name of the agent, such as “Codex, a connected agent”. Feedback from `suggest_idea_changes` also shows the revision of the draft.
 
 ### Retrying and cancelling work
 
@@ -352,12 +358,12 @@ These answers, and those of `read_questions`, `read_decisions`, `list_ideas`, `r
 
 ## Limits
 
-- Images are only those that you added in the TUI. `set_images` in `change_plan` replaces the images of a task by their numbers and needs no approval. An agent cannot add a file by its path. `read_task` lists the images of a task with number, name and path.
-- Changes follow the same rules as those of the planner. New, removed and reworded tasks wait until you accept them in the TUI. An agent cannot accept them, because Choreographer could not tell your decision from the agent's.
+- Images are only those that you added in the TUI or the web app. `set_images` in `change_plan` replaces the images of a task by their numbers and needs no approval. An agent cannot add a file by its path. `read_task` lists the images of a task with number, name and path.
+- Changes follow the same rules as those of the planner. New, removed and reworded tasks wait until you accept them in the TUI or the web app. An agent cannot accept them, because Choreographer could not tell your decision from the agent's.
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
-- A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
-- `[mcp]` in `choreographer.toml` can ask for seven permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach`, `message_worker`, `suggest_idea_changes`, `tell_idea`, `retry_work` and `cancel_work` need them. There is no tool and no command to confirm them. See [Settings](settings.md#permissions-of-connected-agents).
+- A connected agent does not count as a client. Work only starts while the project is open in the TUI or the web app, also after `resume_project` and `retry_work`.
+- `[mcp]` in `choreographer.toml` can ask for permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach`, `decide_work`, `message_worker`, `suggest_idea_changes`, `tell_idea`, `retry_work` and `cancel_work` need them, and `recommend` only for finished work. There is no tool and no command to confirm them. See [Settings](settings.md#permissions-of-connected-agents).
 - The shell of a connected agent is no way around this. The daemon refuses commands for what you decide, such as `choreographer trust`, `choreographer add` or `choreographer import`, and retrying or cancelling work, tells the agent which tool to use instead, if there is one, and notes it in the project's log. Commands that read, pause, stop or resume still work, such as `choreographer status`.
   - This also applies to what you type inside the agent, such as `! choreographer trust` in Claude Code. Use a terminal that no agent has started.
   - It only works for Claude Code and Codex, and not for a Codex whose app server was started by an app or an editor.
