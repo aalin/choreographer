@@ -1,6 +1,7 @@
 // The graph with one task per row: in which order, and the lines between them. Each line has a lane,
 // which another one uses as soon as it is free. This only calculates, so that Node can test it.
 
+import type { Relation } from "./related.ts";
 import type { TaskId, Way } from "./types";
 
 /** `from` has to be done before `to`. */
@@ -154,4 +155,42 @@ export function rowsOf(tasks: TaskId[], links: Link[], most: number): Rows {
     lanes: lanes + 1,
     hidden,
   };
+}
+
+/** A line between two tasks: from the row `start` down to the row `end` in this lane. */
+export type Trace = { relation: Relation; lane: number; start: number; end: number };
+
+/**
+ * The lines of a selection, also those that were left out. These are in the empty lane 0, and those of
+ * the second level wherever a lane is free on their way. Without one, they stay left out.
+ */
+export function traced({ rows, lines, lanes, hidden }: Rows, links: (Link & { relation: Relation })[]): Trace[] {
+  const places = new Map(rows.map(({ task }, index) => [task, index]));
+  const begun = new Map(lines.map((line) => [line.from, line]));
+  const isHidden = new Set(hidden.map(({ from, to }) => `${from} ${to}`));
+  const traces: Trace[] = [];
+  const added: Trace[] = [];
+  const missing: Omit<Trace, "lane">[] = [];
+  for (const { from, to, relation } of links) {
+    const [start, end] = [places.get(from), places.get(to)];
+    if (start === undefined || end === undefined) continue;
+    if (!isHidden.has(`${from} ${to}`)) traces.push({ relation, lane: begun.get(from)!.lane, start, end });
+    else if (relation.level === 1) added.push({ relation, lane: 0, start, end });
+    else missing.push({ relation, start, end });
+  }
+  // The short ones first, so that more of them fit.
+  for (const one of missing.sort((a, b) => a.end - a.start - (b.end - b.start))) {
+    const { start, end } = one;
+    const isFree = (lane: number) =>
+      rows.slice(start, end + 1).every((row, index) => {
+        const isInside = index > 0 && index < end - start;
+        return !row.passes.includes(lane) && !(isInside && row.lane === lane);
+      }) &&
+      // Two lines in one lane look connected, which is only right if they begin or end at the same task.
+      added.every((other) =>
+        other.lane !== lane || other.start >= end || other.end <= start || other.start === start || other.end === end);
+    const lane = [...Array(lanes).keys()].find(isFree);
+    if (lane !== undefined) added.push({ ...one, lane });
+  }
+  return [...traces, ...added];
 }

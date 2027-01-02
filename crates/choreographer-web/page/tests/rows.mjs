@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { linksOf, rowsOf } = await import("../src/rows.ts");
+const { linksOf, rowsOf, traced } = await import("../src/rows.ts");
+const { relatedTo } = await import("../src/related.ts");
 
 const MANY = 1000;
 const link = ([from, to]) => ({ from, to });
@@ -93,4 +94,33 @@ test("what does not fit is left out, and nothing wrong is shown", () => {
     // This lane is for the lines of the selected task.
     assert.ok(some.rows.every(({ lane, passes }) => lane > 0 && !passes.includes(0)));
   }
+});
+
+test("a selection has all lines of the first level, and nothing looks connected that is not", () => {
+  const pairs = large(400);
+  const ways = pairs.map(([from, to]) => ({ from, to: [to] }));
+  const real = new Set(named(pairs));
+  let second = 0;
+  for (const most of [6, 13, MANY]) {
+    const all = arrange(400, pairs, most);
+    for (let selected = 1; selected <= 400; selected += 1) {
+      const { links } = relatedTo(selected, ways);
+      const traces = traced(all, links);
+      const nameOf = ({ start, end }) => `${all.rows[start].task} ${all.rows[end].task}`;
+      const shown = new Set(traces.map(nameOf));
+      for (const { from, to, relation } of links) {
+        if (relation.level === 1 || most === MANY) assert.ok(shown.has(`${from} ${to}`));
+        else if (shown.has(`${from} ${to}`)) second += 1;
+      }
+      for (const one of traces) {
+        assert.ok(one.lane < all.lanes);
+        for (const other of traces) {
+          if (one.lane !== other.lane || other.start >= one.end || other.end <= one.start) continue;
+          // Somebody can follow the one line and then the other.
+          assert.ok(real.has(`${all.rows[one.start].task} ${all.rows[other.end].task}`));
+        }
+      }
+    }
+  }
+  assert.ok(second > 0);
 });

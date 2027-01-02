@@ -21,6 +21,7 @@ import type { Heard } from "./live";
 import { LARGE, useMedia } from "./media";
 import { TaskNumber, TaskNumbers } from "./number";
 import { followAll } from "./pinch";
+import { countOf, type Direction, nameOf, type Related, relatedTo, type Relation } from "./related.ts";
 import { keyOf, milestoneOf, type Shown, shownOf } from "./shown";
 import * as states from "./states.module.css";
 import { COLORS, colorOf, problemIn } from "./status";
@@ -90,18 +91,6 @@ function firstOf(graph: Arrangement, shown: Map<string, Shown>): TaskBox | undef
   return first ? boxes.get(first.item.task!) : graph.boxes[0];
 }
 
-/** The task itself, and what it is directly connected to. */
-function relatedTo(task: TaskId | undefined, { ways }: Arrangement): Set<TaskId> {
-  const related = new Set<TaskId>();
-  if (task === undefined) return related;
-  related.add(task);
-  for (const { from, to } of ways) {
-    if (from === task) for (const other of to) related.add(other);
-    if (to.includes(task)) related.add(from);
-  }
-  return related;
-}
-
 type Read = {
   graph?: Arrangement;
   /** Whether the finished tasks are part of it. */
@@ -160,8 +149,8 @@ export type ModeProps = {
   chosen: TaskId | undefined;
   /** The same if it is in the graph. */
   selected: TaskId | undefined;
-  /** With the selected task itself. */
-  related: Set<TaskId>;
+  /** What the selected task needs and what waits for it. */
+  related: Related;
   onSelect: (task: TaskId | undefined) => void;
   /** The other mode was there just now, so the selected task has to be visible. */
   isInstead: boolean;
@@ -192,7 +181,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
   const [chosen, setChosen] = useKeptState<TaskId | undefined>(`chosen ${project}`, () => undefined, true);
   // A task that is finished meanwhile can be gone.
   const selected = graph?.boxes.some(({ task }) => task === chosen) ? chosen : undefined;
-  const related = useMemo(() => (graph ? relatedTo(selected, graph) : new Set<TaskId>()), [graph, selected]);
+  const related = useMemo(() => relatedTo(selected, graph?.ways ?? []), [graph, selected]);
   const first = useMemo(() => graph && firstOf(graph, shown), [graph, shown]);
   const lastMode = useRef(mode);
   const hasChanged = useRef(false);
@@ -264,7 +253,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
           </div>
         )}
         <div ref={bottom} class={styles.bottom} aria-live="polite">
-          {chosenOne && <Chosen project={project} task={selected!} {...chosenOne} />}
+          {chosenOne && <Chosen project={project} task={selected!} {...chosenOne} related={related} />}
         </div>
       </div>
     </>
@@ -280,12 +269,12 @@ function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
   const world = useRef<HTMLDivElement>(null);
 
   /** What `draw` and the fingers need, from the last rendering. */
-  const now = useRef({ graph, selected, isCurrent });
-  now.current = { graph, selected, isCurrent };
+  const now = useRef({ graph, selected, related, isCurrent });
+  now.current = { graph, selected, related, isCurrent };
   const room = useRef<Room>({ left: 0, top: 0, right: 1, bottom: 1 });
   /** Of the buttons for the zoom. */
   const corner = useRef<Point | undefined>(undefined);
-  const screen = useRef<Screen>({ width: 1, height: 1, rem: 16, line: "", related: "" });
+  const screen = useRef<Screen>({ width: 1, height: 1, rem: 16, line: "", needs: "", waits: "" });
   /** The boxes with their elements, and the scale at which their texts were broken into lines. */
   const placed = useRef<Placed>({ boxes: [], scale: 0, cut: new Set() });
   const settling = useRef<number | undefined>(undefined);
@@ -316,7 +305,7 @@ function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
     cutStates(world.current, placed.current, (box) => isVisible(view, box, sizeOf(graph), screen.current));
   };
   const draw = () => {
-    const { graph, selected, isCurrent } = now.current;
+    const { graph, related, isCurrent } = now.current;
     if (!graph) return;
     const view = camera.now();
     Object.assign(seen, { view, isWhole: isWhole.current });
@@ -330,7 +319,7 @@ function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
       if (element.dataset.look !== "working") continue;
       element.toggleAttribute("data-moving", isCurrent && isVisible(view, box, sizeOf(graph), screen.current));
     }
-    drawWays(canvas.current!, graph, view, selected, screen.current);
+    drawWays(canvas.current!, related, view, screen.current);
   };
   const [camera] = useState(() => new Camera(() => newest.current.draw()));
 
@@ -343,10 +332,10 @@ function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
     room.current = { left: 0, top: top.current!.offsetTop + top.current!.offsetHeight, right: width, bottom: end - y };
     const place = buttons.current?.getBoundingClientRect();
     corner.current = place && { x: place.left - x, y: place.top - y };
-    const { color, borderTopColor } = getComputedStyle(canvas.current!);
+    const { color, borderLeftColor, borderRightColor } = getComputedStyle(canvas.current!);
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     if (rem !== screen.current.rem) placed.current.scale = 0;
-    screen.current = { width, height, rem, line: color, related: borderTopColor };
+    screen.current = { width, height, rem, line: color, needs: borderLeftColor, waits: borderRightColor };
   };
   const kept = (view: View) => limit(view, now.current.graph!, room.current);
   const zoomed = (view: View, at: Point, factor: number): View => {
@@ -511,7 +500,7 @@ function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
         {graph?.boxes.map(({ task }) => {
           const one = shown.get(keyOf(task, null));
           return one && (
-            <Box key={task} {...one} task={task} isSelected={task === selected} isRelated={related.has(task)} />
+            <Box key={task} {...one} task={task} isSelected={task === selected} relation={related.tasks.get(task)} />
           );
         })}
       </div>
@@ -533,6 +522,8 @@ function Round({ name, onClick, children }: { name: string; onClick: () => void;
   );
 }
 
+const DIRECTIONS: Record<Direction, string> = { needs: styles.needs, waits: styles.waits };
+
 const LOOKS: Record<Look, string> = {
   good: styles.good,
   bad: styles.bad,
@@ -542,21 +533,23 @@ const LOOKS: Record<Look, string> = {
   hold: styles.hold,
 };
 
-type BoxProps = Shown & { task: TaskId; isSelected: boolean; isRelated: boolean };
+type BoxProps = Shown & { task: TaskId; isSelected: boolean; relation: Relation | undefined };
 
 /** Has all its texts. The styles show those for which there is room, see `placeBoxes`. */
-function Box({ item: { icon: sign, title }, section, icon, state, task, isSelected, isRelated }: BoxProps) {
+function Box({ item: { icon: sign, title }, section, icon, state, task, isSelected, relation }: BoxProps) {
   const [look] = SIGNS[sign];
   const milestone = milestoneOf(section);
-  const relation = isSelected ? styles.selected : isRelated ? styles.related : "";
+  const place = isSelected
+    ? styles.selected
+    : relation ? `${DIRECTIONS[relation.direction]} ${relation.level === 1 ? styles.first : styles.second}` : "";
   return (
     <button
-      class={`${styles.box} ${LOOKS[look]} ${milestone ? styles.named : ""} ${relation}`}
+      class={`${styles.box} ${LOOKS[look]} ${milestone ? styles.named : ""} ${place}`}
       type="button"
       data-task={task}
       data-look={look}
       data-named={!!milestone}
-      aria-label={`${task} ${title}, ${state}${milestone ? `, ${milestone}` : ""}`}
+      aria-label={`${task} ${title}, ${state}${milestone ? `, ${milestone}` : ""}${relation ? `, ${nameOf(relation)}` : ""}`}
       aria-pressed={isSelected}
     >
       <span class={styles.strip} />
@@ -573,8 +566,10 @@ function Box({ item: { icon: sign, title }, section, icon, state, task, isSelect
   );
 }
 
-/** The selected task, with the way to its details. */
-function Chosen({ project, task, item, section, icon, state }: Shown & { project: ProjectId; task: TaskId }) {
+type ChosenProps = Shown & { project: ProjectId; task: TaskId; related: Related };
+
+/** The selected task, with what the colors of the lines mean and the way to its details. */
+function Chosen({ project, task, item, section, icon, state, related }: ChosenProps) {
   const milestone = milestoneOf(section);
   return (
     <PageLink class={styles.card} to={{ project, view: "graph", task }}>
@@ -583,16 +578,35 @@ function Chosen({ project, task, item, section, icon, state }: Shown & { project
         <b><TaskNumbers tasks={[task]} />{item.title}</b>
         {milestone && <span class={COLORS.quiet}>{milestone}</span>}
         <span class={`${styles.does} ${colorOf(icon)}`}>{state}</span>
+        <Legend related={related} />
         <span class={styles.more}>Details ›</span>
       </span>
     </PageLink>
   );
 }
 
+/** How much the selected task needs and how much waits for it, in the colors of the lines. */
+function Legend({ related }: { related: Related }) {
+  if (related.tasks.size === 0) return null;
+  const [needs, needsMore] = countOf(related, "needs");
+  const [waits, waitsMore] = countOf(related, "waits");
+  return (
+    <span class={styles.legend}>
+      {needs > 0 && <span class={styles.needs}>Needs {needs}{needsMore > 0 && <i> +{needsMore} more</i>}</span>}
+      {/* Between the words for screen readers. */ " "}
+      {waits > 0 && (
+        <span class={styles.waits}>
+          {waits} {waits === 1 ? "waits" : "wait"} for it{waitsMore > 0 && <i> +{waitsMore} more</i>}
+        </span>
+      )}
+    </span>
+  );
+}
+
 const sizeOf = (graph: Arrangement): Size => ({ width: graph.box_width, height: graph.box_height });
 
 /** The size of the screen and of the texts, and the colors of the lines. */
-type Screen = { width: number; height: number; rem: number; line: string; related: string };
+type Screen = { width: number; height: number; rem: number; line: string; needs: string; waits: string };
 
 function isVisible(view: View, box: TaskBox, size: Size, { width, height }: Screen): boolean {
   const start = placeOf(view, box);
@@ -704,7 +718,14 @@ function cutStates(world: HTMLElement, { boxes, cut }: Placed, isShown: (box: Ta
 const ARROW = { length: 9, half: 5 };
 const ROUND = 9;
 
-function drawWays(canvas: HTMLCanvasElement, graph: Arrangement, view: View, selected: TaskId | undefined, screen: Screen) {
+/** The lines of each level: how thick at the scale 1, at least how thick in pixels, and how strong. */
+const LEVELS = {
+  1: { thick: 3.5, least: 1.6, alpha: 1 },
+  2: { thick: 2.2, least: 1.1, alpha: 0.65 },
+};
+const OTHERS = { thick: 2, least: 0, alpha: 0.3 };
+
+function drawWays(canvas: HTMLCanvasElement, { layers }: Related, view: View, screen: Screen) {
   const { width, height } = screen;
   const ratio = devicePixelRatio;
   const [wide, high] = [Math.round(width * ratio), Math.round(height * ratio)];
@@ -717,17 +738,15 @@ function drawWays(canvas: HTMLCanvasElement, graph: Arrangement, view: View, sel
   // Small lines and arrows have to stay visible.
   const thick = Math.max(0.35, Math.min(1.3, scale));
   const [length, half] = [ARROW.length * thick, ARROW.half * thick];
-  const isRelated = ({ from, to }: Arrangement["ways"][number]) =>
-    selected !== undefined && (from === selected || to.includes(selected));
-  // What belongs to the selected task is above the others.
-  for (const isStrong of [false, true]) {
-    context.strokeStyle = context.fillStyle = isStrong ? screen.related : screen.line;
-    context.lineWidth = (isStrong ? 3.5 : 2) * thick;
-    context.globalAlpha = selected !== undefined && !isStrong ? 0.3 : 1;
+  for (const { relation, ways } of layers) {
+    const look = relation ? LEVELS[relation.level] : OTHERS;
+    context.strokeStyle = context.fillStyle = relation ? screen[relation.direction] : screen.line;
+    context.lineWidth = Math.max(look.least, look.thick * thick);
+    // Without a selection, there is only one layer.
+    context.globalAlpha = layers.length === 1 ? 1 : look.alpha;
     context.beginPath();
     const arrows = new Path2D();
-    for (const way of graph.ways) {
-      if (isRelated(way) !== isStrong) continue;
+    for (const way of ways) {
       // A line begins and ends at the edge of a cell, and turns in the middle of one.
       const points = way.points.map(([x, y], index): Point => {
         const part = index === 0 ? 0 : index === way.points.length - 1 ? 1 : 0.5;

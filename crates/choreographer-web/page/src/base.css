@@ -57,6 +57,10 @@
   --working-text: light-dark(#00658c, #5bc0eb);
   --good-text: light-dark(#1d6a2a, #7ed98b);
   --bad-text: light-dark(#b0213a, #ff8b8b);
+  /* In the graph, the lines to what the selected task needs, and to what waits for it. As different from
+     each other as possible, also in lightness, and from all states. */
+  --needs: light-dark(#5a1fb5, #a18aff);
+  --waits: light-dark(#757000, #ece480);
   /* The background of a text or a sign about a state, which has the color from above. */
   --you-tint: color-mix(in srgb, var(--you) 14%, var(--sheet));
   --working-tint: color-mix(in srgb, var(--working) 14%, var(--sheet));

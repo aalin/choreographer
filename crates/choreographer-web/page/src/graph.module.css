@@ -17,13 +17,15 @@
   touch-action: none;
 }
 
-/* The script reads both colors: of the lines, and of those of the selected task. */
+/* The script reads the colors: of the lines, of those to what the selected task needs, and of those to
+   what waits for it. */
 .ways {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  border: 0 solid var(--accent);
+  border: 0 solid;
+  border-color: transparent var(--waits) transparent var(--needs);
   color: color-mix(in srgb, var(--quiet) 55%, var(--rail));
 }
 
@@ -252,9 +254,23 @@
   opacity: 0.35;
 }
 
-.world.selecting .related {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+.needs {
+  --relation: var(--needs);
+}
+
+.waits {
+  --relation: var(--waits);
+}
+
+.world.selecting .first {
+  border-color: var(--relation);
+  box-shadow: 0 0 0 1px var(--relation);
+  opacity: 1;
+}
+
+/* One level further. Its texts are as readable as all others. */
+.world.selecting .second {
+  border-color: color-mix(in srgb, var(--relation) 65%, var(--ground));
   opacity: 1;
 }
 
@@ -383,6 +399,41 @@
   font: 500 var(--size-least)/1.45 var(--mono);
 }
 
+/* On one line if there is room. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  font-weight: 600;
+}
+
+/* Each with a piece of its line, and a thin one for the next level. */
+.legend > span {
+  color: var(--relation);
+}
+
+.legend > span::before,
+.legend i::before {
+  display: inline-block;
+  width: 0.9rem;
+  margin-right: 0.35rem;
+  border-top: 3px solid;
+  vertical-align: 0.25em;
+  content: "";
+}
+
+.legend i {
+  margin-left: 0.5rem;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.legend i::before {
+  margin-right: 0.1rem;
+  border-top-width: 1.5px;
+  opacity: 0.65;
+}
+
 .more {
   color: var(--accent);
   font: 600 var(--size-text)/1.4 var(--sans);
@@ -408,8 +459,12 @@
     forced-color-adjust: none;
   }
 
-  .world.selecting .related {
+  .world.selecting .first {
     border-color: Highlight;
+  }
+
+  .world.selecting .second {
+    border: 1px dashed Highlight;
   }
 
   .world.selecting .selected {

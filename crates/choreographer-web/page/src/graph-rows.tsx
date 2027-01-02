@@ -9,7 +9,8 @@ import { type Look, SIGNS } from "./icons";
 import { useKeptState } from "./kept";
 import { isCalm } from "./motion";
 import { TaskNumber } from "./number";
-import { linksOf, type Rows, rowsOf } from "./rows.ts";
+import { type Direction, nameOf, type Related, type Relation, RELATIONS } from "./related.ts";
+import { linksOf, type Rows, rowsOf, type Trace, traced } from "./rows.ts";
 import { keyOf, milestoneOf, type Shown } from "./shown";
 import * as states from "./states.module.css";
 import { colorOf } from "./status";
@@ -147,6 +148,7 @@ export function GraphRows(props: ModeProps) {
   };
 
   const drawn = useMemo(() => all && <Lines all={all} gap={gap} row={size.row} />, [all, gap, size.row]);
+  const traces = useMemo(() => all && traced(all, related.links), [all, related]);
   return (
     <div
       ref={scroller}
@@ -163,13 +165,15 @@ export function GraphRows(props: ModeProps) {
           const one = shown.get(keyOf(task, null));
           // The texts of a new task can arrive a moment after its row, which keeps its place.
           return one
-            ? <TaskRow key={task} {...one} task={task} isSelected={task === selected} isRelated={related.has(task)} />
+            ? <TaskRow key={task} {...one} task={task} isSelected={task === selected} relation={related.tasks.get(task)} />
             : <div key={task} class={styles.row} />;
         })}
         {all && all.rows.length > 0 && (
           <svg class={styles.lines} width={lines} height={all.rows.length * size.row} aria-hidden="true">
             {drawn}
-            {selected !== undefined && <RelatedLines {...{ all, gap, selected, related }} row={size.row} />}
+            {selected !== undefined && (
+              <RelatedLines {...{ all, gap, selected, related }} traces={traces!} row={size.row} />
+            )}
           </svg>
         )}
       </div>
@@ -177,19 +181,23 @@ export function GraphRows(props: ModeProps) {
   );
 }
 
+const DIRECTIONS: Record<Direction, string> = { needs: styles.needs, waits: styles.waits };
+
 const LOOKS: Partial<Record<Look, string>> = { rest: styles.rest, hold: styles.hold };
 
-type TaskRowProps = Shown & { task: TaskId; isSelected: boolean; isRelated: boolean };
+type TaskRowProps = Shown & { task: TaskId; isSelected: boolean; relation: Relation | undefined };
 
-function TaskRow({ item: { icon: sign, title }, section, icon, state, task, isSelected, isRelated }: TaskRowProps) {
+function TaskRow({ item: { icon: sign, title }, section, icon, state, task, isSelected, relation }: TaskRowProps) {
   const milestone = milestoneOf(section);
-  const relation = isSelected ? styles.selected : isRelated ? styles.related : "";
+  const place = isSelected
+    ? styles.selected
+    : relation ? `${DIRECTIONS[relation.direction]} ${relation.level === 1 ? styles.first : styles.second}` : "";
   return (
     <button
-      class={`${styles.row} ${LOOKS[SIGNS[sign][0]] ?? ""} ${relation}`}
+      class={`${styles.row} ${LOOKS[SIGNS[sign][0]] ?? ""} ${place}`}
       type="button"
       data-task={task}
-      aria-label={`${task} ${title}, ${state}${milestone ? `, ${milestone}` : ""}`}
+      aria-label={`${task} ${title}, ${state}${milestone ? `, ${milestone}` : ""}${relation ? `, ${nameOf(relation)}` : ""}`}
       aria-pressed={isSelected}
     >
       <Disc icon={sign} />
@@ -276,29 +284,39 @@ function Dot({ x, y, hasMore }: { x: number; y: number; hasMore: boolean }) {
   return <circle class={hasMore ? styles.ring : styles.dot} cx={x} cy={y} r={DOT} />;
 }
 
-/** The lines of the selected task above all others, also those for which there was no room. */
-function RelatedLines(props: Drawn & { selected: TaskId; related: Set<TaskId> }) {
-  const { all: { rows, lines, hidden }, selected, related } = props;
+/**
+ * The lines of the selection above all others, also those for which there was no room, and the first
+ * level above the second.
+ */
+function RelatedLines(props: Drawn & { selected: TaskId; related: Related; traces: Trace[] }) {
+  const { all: { rows }, selected, related, traces } = props;
   const { x, y } = placesIn(props);
-  const places = new Map(rows.map(({ task }, index) => [task, index]));
-  const paths = lines.flatMap(({ from, lane, start, ends }) =>
-    ends
-      .filter((end) => from === selected || rows[end]!.task === selected)
-      .map((end) => `M${x(lane)} ${y(start)}${turn(x(lane), x(rows[end]!.lane), y(end))}`));
-  for (const { from, to } of hidden) {
-    if (from !== selected && to !== selected) continue;
-    const [start, end] = [places.get(from)!, places.get(to)!];
-    const [free, lane] = [x(0), x(rows[start]!.lane)];
-    paths.push(
-      `M${lane} ${y(start)}H${free + ROUND}Q${free} ${y(start)} ${free} ${y(start) + ROUND}` +
-        turn(free, x(rows[end]!.lane), y(end)),
-    );
-  }
+  const pathOf = ({ lane, start, end }: Trace) => {
+    const [from, way] = [x(rows[start]!.lane), x(lane)];
+    const side = Math.sign(way - from) * ROUND;
+    const begin = side === 0 ? "" : `H${way - side}Q${way} ${y(start)} ${way} ${y(start) + ROUND}`;
+    return `M${from} ${y(start)}${begin}${turn(way, x(rows[end]!.lane), y(end))}`;
+  };
+  const isOf = (one: Relation, other: Relation | undefined) =>
+    one.direction === other?.direction && one.level === other.level;
   return (
-    <g class={styles.strong}>
-      {paths.map((path) => <path key={path} d={path} />)}
+    <>
+      {RELATIONS.map((relation) => (
+        <g
+          key={nameOf(relation)}
+          class={`${relation.level === 1 ? styles.strong : styles.further} ${DIRECTIONS[relation.direction]}`}
+        >
+          {traces.filter((trace) => isOf(relation, trace.relation)).map((trace) => (
+            <path key={`${trace.start} ${trace.end}`} d={pathOf(trace)} />
+          ))}
+          {rows.map(({ task, lane }, index) =>
+            isOf(relation, related.tasks.get(task)) && <Dot key={task} x={x(lane)} y={y(index)} hasMore={false} />)}
+        </g>
+      ))}
       {rows.map(({ task, lane }, index) =>
-        related.has(task) && <Dot key={task} x={x(lane)} y={y(index)} hasMore={false} />)}
-    </g>
+        task === selected && (
+          <g key={task} class={styles.chosen}><Dot x={x(lane)} y={y(index)} hasMore={false} /></g>
+        ))}
+    </>
   );
 }

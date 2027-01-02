@@ -238,6 +238,8 @@
   --working-text: light-dark(#00658c, #5bc0eb);
   --good-text: light-dark(#1d6a2a, #7ed98b);
   --bad-text: light-dark(#b0213a, #ff8b8b);
+  --needs: light-dark(#5a1fb5, #a18aff);
+  --waits: light-dark(#757000, #ece480);
   --you-tint: color-mix(in srgb, var(--you) 14%, var(--sheet));
   --working-tint: color-mix(in srgb, var(--working) 14%, var(--sheet));
   --good-tint: color-mix(in srgb, var(--good) 14%, var(--sheet));
@@ -3543,7 +3545,8 @@ ol.markdown_list {
   inset: 0;
   width: 100%;
   height: 100%;
-  border: 0 solid var(--accent);
+  border: 0 solid;
+  border-color: transparent var(--waits) transparent var(--needs);
   color: color-mix(in srgb, var(--quiet) 55%, var(--rail));
 }
 .graph_world {
@@ -3729,9 +3732,19 @@ ol.markdown_list {
 .graph_selecting .graph_box {
   opacity: 0.35;
 }
-.graph_world.graph_selecting .graph_related {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+.graph_needs {
+  --relation: var(--needs);
+}
+.graph_waits {
+  --relation: var(--waits);
+}
+.graph_world.graph_selecting .graph_first {
+  border-color: var(--relation);
+  box-shadow: 0 0 0 1px var(--relation);
+  opacity: 1;
+}
+.graph_world.graph_selecting .graph_second {
+  border-color: color-mix(in srgb, var(--relation) 65%, var(--ground));
   opacity: 1;
 }
 .graph_world.graph_selecting .graph_selected {
@@ -3838,6 +3851,34 @@ ol.markdown_list {
   margin-top: 0.15rem;
   font: 500 var(--size-least)/1.45 var(--mono);
 }
+.graph_legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  font-weight: 600;
+}
+.graph_legend > span {
+  color: var(--relation);
+}
+.graph_legend > span::before,
+.graph_legend i::before {
+  display: inline-block;
+  width: 0.9rem;
+  margin-right: 0.35rem;
+  border-top: 3px solid;
+  vertical-align: 0.25em;
+  content: "";
+}
+.graph_legend i {
+  margin-left: 0.5rem;
+  font-style: normal;
+  font-weight: 400;
+}
+.graph_legend i::before {
+  margin-right: 0.1rem;
+  border-top-width: 1.5px;
+  opacity: 0.65;
+}
 .graph_more {
   color: var(--accent);
   font: 600 var(--size-text)/1.4 var(--sans);
@@ -3857,8 +3898,11 @@ ol.markdown_list {
   .graph_strip {
     forced-color-adjust: none;
   }
-  .graph_world.graph_selecting .graph_related {
+  .graph_world.graph_selecting .graph_first {
     border-color: Highlight;
+  }
+  .graph_world.graph_selecting .graph_second {
+    border: 1px dashed Highlight;
   }
   .graph_world.graph_selecting .graph_selected {
     outline: 3px solid Highlight;
@@ -3956,9 +4000,23 @@ ol.markdown_list {
   color: color-mix(in srgb, var(--quiet) 55%, var(--rail));
   transition: opacity 0.1s;
 }
+.graph_rows_needs {
+  --relation: var(--needs);
+}
+.graph_rows_waits {
+  --relation: var(--waits);
+}
 .graph_rows_strong {
-  color: var(--accent);
+  color: var(--relation);
   stroke-width: 3;
+}
+.graph_rows_further {
+  color: var(--relation);
+  stroke-width: 1.75;
+  opacity: 0.65;
+}
+.graph_rows_chosen {
+  color: var(--accent);
 }
 .graph_rows_dot {
   fill: currentColor;
@@ -3973,8 +4031,13 @@ ol.markdown_list {
 .graph_rows_selecting .graph_rows_all {
   opacity: 0.35;
 }
-.graph_rows_selecting .graph_rows_related {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+.graph_rows_selecting .graph_rows_first {
+  background: color-mix(in srgb, var(--relation) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--relation);
+  opacity: 1;
+}
+.graph_rows_selecting .graph_rows_second {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--relation) 65%, transparent);
   opacity: 1;
 }
 .graph_rows_selecting .graph_rows_selected {
@@ -3983,8 +4046,12 @@ ol.markdown_list {
   opacity: 1;
 }
 @media (forced-colors: active) {
-  .graph_rows_selecting .graph_rows_related {
+  .graph_rows_selecting .graph_rows_first {
     outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  .graph_rows_selecting .graph_rows_second {
+    outline: 1px dashed Highlight;
     outline-offset: -1px;
   }
   .graph_rows_selecting .graph_rows_selected {

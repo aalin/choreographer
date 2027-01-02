@@ -26,6 +26,23 @@ const CODE: f32 = 0.1;
 /// How much of a state is in its background, see `--you-tint` in `base.css`.
 const TINT: f32 = 0.14;
 
+/// How much the two directions in the graph differ in lightness, as a contrast.
+const APART: f64 = 1.6;
+/// What is in the graph besides its two directions, as an area or as a text.
+const IN_GRAPH: [&str; 11] = [
+    "you",
+    "working",
+    "good",
+    "bad",
+    "rest",
+    "you-text",
+    "working-text",
+    "good-text",
+    "bad-text",
+    "quiet",
+    "accent",
+];
+
 /// What the settings say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -130,6 +147,40 @@ fn distance(one: u32, other: u32) -> f64 {
     let parts = one.to_be_bytes().into_iter().zip(other.to_be_bytes());
     let squares = parts.map(|(one, other)| (f64::from(one) - f64::from(other)).powi(2));
     squares.sum::<f64>().sqrt()
+}
+
+/// The colors for what a task needs and for what waits for it: the purple and the yellow of the
+/// theme. If they are too close to each other or to a state, they become more like those of the
+/// default theme.
+fn directions(palette: &Palette, colors: &Colors) -> [u32; 2] {
+    let (needs, waits, strong) = match palette.is_light {
+        true => (0x005a_1fb5, 0x0075_7000, BLACK),
+        false => (0x00a1_8aff, 0x00ec_e480, WHITE),
+    };
+    // A text on the card of the selected task, and lines around and between the boxes.
+    let is_visible = |color| {
+        contrast(color, colors["sheet"]) >= AIM
+            && contrast(color, colors["ground"]) >= VISIBLE
+            && contrast(color, colors["card"]) >= VISIBLE
+    };
+    let is_right = |color| {
+        let mut others = IN_GRAPH.iter();
+        is_visible(color) && others.all(|other| distance(color, colors[other]) >= DIFFERENT)
+    };
+    let [needs, waits] = [needs, waits].map(|color| move_until(color, strong, is_visible));
+    let needs = move_until(palette.purple, needs, |needs| {
+        is_right(needs) && contrast(needs, waits) >= APART
+    });
+    let is_apart = |waits| is_right(waits) && contrast(needs, waits) >= APART;
+    let waits = move_until(palette.yellow, waits, is_apart);
+    // The amber of some dark themes is nearly yellow, and a paler one still differs. The green of some
+    // light themes is nearly a dark yellow, and a darker one would look like a text.
+    let other = match palette.is_light {
+        true if !is_apart(waits) => 0x00b0_307f,
+        _ => waits,
+    };
+    let waits = move_until(other, strong, is_apart);
+    [needs, waits]
 }
 
 /// The variables that depend on the theme, by their names without `--`.
@@ -278,7 +329,7 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         true => palette.pink,
         false => mix(palette.pink, WHITE, 0.6),
     };
-    BTreeMap::from([
+    let mut colors = BTreeMap::from([
         ("ground", ground),
         ("sheet", sheet),
         ("raised", raised),
@@ -334,7 +385,10 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("code-comment", on(palette.secondary, &lines)),
         ("code-type", on(palette.teal, &lines)),
         ("code-name", on(blue, &lines)),
-    ])
+    ]);
+    let [needs, waits] = directions(palette, &colors);
+    colors.extend([("needs", needs), ("waits", waits)]);
+    colors
 }
 
 /// What texts of all kinds are on.
@@ -453,6 +507,7 @@ mod tests {
         readable("on-dark", &[color("dark")]);
 
         check_graphs(id, &|name| color(name));
+        check_directions(id, &color);
 
         // What says something with its color differs, in areas and in texts.
         for states in [
@@ -483,6 +538,26 @@ mod tests {
                 assert!(contrast >= 4.5, "{id}: {name} has only {contrast:.2}");
             }
         }
+    }
+
+    /// What a task needs and what waits for it differ from each other, also in lightness, and from
+    /// everything else in the graph.
+    fn check_directions(id: &str, color: &dyn Fn(&str) -> u32) {
+        let (needs, waits) = (color("needs"), color("waits"));
+        let apart = contrast(needs, waits);
+        assert!(apart >= 1.5, "{id}: needs and waits: {apart:.2}");
+        for (name, one) in [("needs", needs), ("waits", waits)] {
+            for (place, enough) in [("sheet", 4.5), ("ground", 3.0), ("card", 3.0)] {
+                let contrast = contrast(one, color(place));
+                assert!(contrast >= enough, "{id}: {name} on {place}: {contrast:.2}");
+            }
+            for other in IN_GRAPH {
+                let distance = distance(one, color(other));
+                assert!(distance >= 40.0, "{id}: {name} and {other}: {distance:.0}");
+            }
+        }
+        let distance = distance(needs, waits);
+        assert!(distance >= 80.0, "{id}: needs and waits: {distance:.0}");
     }
 
     /// The parts of the graphs about usage can be seen, and differ from those beside them.

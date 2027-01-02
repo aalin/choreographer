@@ -108,9 +108,28 @@
   transition: opacity 0.1s;
 }
 
+.needs {
+  --relation: var(--needs);
+}
+
+.waits {
+  --relation: var(--waits);
+}
+
 .strong {
-  color: var(--accent);
+  color: var(--relation);
   stroke-width: 3;
+}
+
+/* One level further. */
+.further {
+  color: var(--relation);
+  stroke-width: 1.75;
+  opacity: 0.65;
+}
+
+.chosen {
+  color: var(--accent);
 }
 
 .dot {
@@ -130,8 +149,15 @@
   opacity: 0.35;
 }
 
-.selecting .related {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+.selecting .first {
+  background: color-mix(in srgb, var(--relation) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--relation);
+  opacity: 1;
+}
+
+/* Its texts are as readable as all others. */
+.selecting .second {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--relation) 65%, transparent);
   opacity: 1;
 }
 
@@ -142,8 +168,13 @@
 }
 
 @media (forced-colors: active) {
-  .selecting .related {
+  .selecting .first {
     outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .selecting .second {
+    outline: 1px dashed Highlight;
     outline-offset: -1px;
   }
 
