@@ -170,6 +170,24 @@ export function keepScope(scope: Scope) {
   }
 }
 
+/** How this device shows the graph, the same way. */
+const GRAPH_MODE = "graph mode";
+export type GraphMode = "rows" | "boxes";
+
+/** Nothing until the user has chosen. */
+export function knownGraphMode(): GraphMode | undefined {
+  const { mode } = read(GRAPH_MODE);
+  return mode === "rows" || mode === "boxes" ? mode : undefined;
+}
+
+export function keepGraphMode(mode: GraphMode) {
+  try {
+    localStorage.setItem(GRAPH_MODE, JSON.stringify({ mode }));
+  } catch {
+    // The storage is full. Then it is only for now.
+  }
+}
+
 /** The same as in the storage, which can be full. */
 const themes = new Map<string, Theme>();
 

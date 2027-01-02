@@ -18,7 +18,7 @@ import { useKeyboard } from "./keyboard";
 import * as keys from "./keys.module.css";
 import { type FilesView, keepFilesView, knownFilesView } from "./known";
 import { LimitsButton } from "./limits";
-import { useMedia } from "./media";
+import { LARGE, useMedia, WIDE } from "./media";
 import { outboxOf } from "./outbox";
 import { type ListRead, useFile } from "./reading-files";
 import {
@@ -40,11 +40,6 @@ import { COLORS, nameOf, type Status } from "./status";
 import { columnsOf, parentOf } from "./tree.ts";
 import type { LimitWindow, Project, ProjectId } from "./types";
 import * as views from "./views.module.css";
-
-/** There is room for columns side by side. */
-const WIDE = "(min-width: 640px)";
-/** Not a phone that is turned. */
-const LARGE = `${WIDE} and (min-height: 501px)`;
 
 type Props = {
   id: ProjectId;

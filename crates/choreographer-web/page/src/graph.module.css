@@ -306,8 +306,12 @@
 }
 
 /* The margins leave out the 4px around it that cannot be seen. */
-.finished {
+.controls {
+  display: flex;
   margin: calc(0.6rem - 4px) -4px 0 auto;
+}
+
+.finished {
   padding: 0 1rem;
   font-weight: 600;
 }
@@ -391,6 +395,11 @@
     flex-direction: row-reverse;
     align-items: flex-end;
     justify-content: space-between;
+  }
+
+  /* At the same place without the buttons. */
+  .bottom {
+    margin-right: auto;
   }
 }
 

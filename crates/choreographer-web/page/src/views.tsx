@@ -51,6 +51,8 @@ type Props = ViewState & {
   name: string;
   /** Another view opens in its place, and not the list. */
   isReplaced: boolean;
+  /** A finger that moves sideways changes the place, as in the list. */
+  canSwipe?: boolean;
   /** Prevents the default if it does something with the key. */
   onKey?: (event: KeyboardEvent) => void;
   children: ComponentChildren;
@@ -65,7 +67,7 @@ export function ViewPart({ isOpen, ...props }: Props) {
   return isOpen || isThere ? <Fading {...props} isOpen={isOpen} onGone={() => setThere(false)} /> : null;
 }
 
-function Fading({ isOpen, hasKeys, project, name, isReplaced, onKey, children, onGone }: Props & { onGone: () => void }) {
+function Fading({ isOpen, hasKeys, project, name, isReplaced, canSwipe, onKey, children, onGone }: Props & { onGone: () => void }) {
   const part = useRef<HTMLElement>(null);
   const movement = useRef<Movement | undefined>(undefined);
   useLayoutEffect(() => {
@@ -98,14 +100,14 @@ function Fading({ isOpen, hasKeys, project, name, isReplaced, onKey, children, o
     return () => removeEventListener("keydown", onKeyDown);
   }, [hasKeys, project]);
   return (
-    // A finger that moves sideways here never changes the place.
+    // A finger that moves sideways here never changes the place, unless it can swipe.
     <section
       ref={part}
       class={`${styles.part} ${isOpen ? styles.open : ""}`}
       aria-label={name}
       inert={!isOpen}
       data-view
-      data-sideways
+      data-sideways={!canSwipe || undefined}
     >
       {children}
     </section>

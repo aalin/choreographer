@@ -1,21 +1,24 @@
-// The graph of the tasks: boxes from left to right, and lines to what waits for them. The server
-// arranges it. The boxes are elements, so they look like the cards of the board and the browser
+// The graph of the tasks: what both of its modes share, and the boxes from left to right with lines to
+// what waits for them, which the server arranges. `graph-rows.tsx` has one task per row. The boxes are elements, so they look like the cards of the board and the browser
 // breaks their texts. The lines are on a canvas behind them that is only as large as the screen.
 //
 // Nothing is rendered while the graph moves: `draw` puts everything in its place.
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ask } from "./api";
 import * as bars from "./bar.module.css";
 import { Camera } from "./camera";
 import { Disc } from "./disc";
 import * as styles from "./graph.module.css";
-import { AllIcon, type Look, MinusIcon, PlusIcon, type Sign, SIGNS } from "./icons";
+import { GraphRows } from "./graph-rows";
+import { AllIcon, GraphIcon, type Look, MinusIcon, PlusIcon, RowsIcon, type Sign, SIGNS } from "./icons";
 import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
+import { type GraphMode, keepGraphMode, knownGraphMode } from "./known";
 import { PageLink } from "./links";
 import type { Heard } from "./live";
+import { LARGE, useMedia } from "./media";
 import { TaskNumber, TaskNumbers } from "./number";
 import { followAll } from "./pinch";
 import { keyOf, milestoneOf, type Shown, shownOf } from "./shown";
@@ -54,9 +57,22 @@ type GraphProps = Pick<Props, "isActive" | "project" | "isStopped" | "heard" | "
 
 export function GraphPage({ isOpen, hasKeys, isReplaced, project, ...props }: Props) {
   const onKey = useRef<(event: KeyboardEvent) => void>(undefined);
+  const [chosen, setChosen] = useState(knownGraphMode);
+  const isLarge = useMedia(LARGE);
+  const mode = chosen ?? (isLarge ? "boxes" : "rows");
+  const choose = (next: GraphMode) => {
+    keepGraphMode(next);
+    setChosen(next);
+  };
   return (
-    <ViewPart {...{ isOpen, hasKeys, isReplaced, project }} name="Graph" onKey={(event) => onKey.current?.(event)}>
-      <Graph {...props} project={project} onKey={onKey} />
+    <ViewPart
+      {...{ isOpen, hasKeys, isReplaced, project }}
+      name="Graph"
+      // The boxes move in all directions.
+      canSwipe={mode === "rows"}
+      onKey={(event) => onKey.current?.(event)}
+    >
+      <Graph {...props} {...{ project, onKey, mode }} onMode={choose} />
     </ViewPart>
   );
 }
@@ -121,20 +137,53 @@ const ARROWS: Record<string, Point> = {
   ArrowDown: { x: 0, y: -WAY },
 };
 
-type OnKey = { current: ((event: KeyboardEvent) => void) | undefined };
+/** What the keys and the buttons around it do. */
+type Handle = {
+  zoomBy?: (factor: number) => void;
+  showAll?: () => void;
+  /** Whether it did something with the key. */
+  onKey: (event: KeyboardEvent) => boolean;
+};
 
-function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, onKey }: GraphProps & { onKey: OnKey }) {
+type Div = RefObject<HTMLDivElement | null>;
+
+/** What both modes get. */
+export type ModeProps = {
+  isActive: boolean;
+  project: ProjectId;
+  isCurrent: boolean;
+  graph: Arrangement | undefined;
+  shown: Map<string, Shown>;
+  /** What the first view shows. */
+  first: TaskBox | undefined;
+  /** What the user has selected, also before the graph is there. */
+  chosen: TaskId | undefined;
+  /** The same if it is in the graph. */
+  selected: TaskId | undefined;
+  /** With the selected task itself. */
+  related: Set<TaskId>;
+  onSelect: (task: TaskId | undefined) => void;
+  /** The other mode was there just now, so the selected task has to be visible. */
+  isInstead: boolean;
+  handle: { current: Handle | undefined };
+  /** Behind the title, then what floats at the top, and at the bottom with the card in it. */
+  around: { behind: Div; top: Div; low: Div };
+};
+
+/** What `ViewPart` calls. */
+type OnKey = { current: ((event: KeyboardEvent) => void) | undefined };
+type ModeChoice = { mode: GraphMode; onMode: (mode: GraphMode) => void };
+
+function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, onKey, mode, onMode }: GraphProps & ModeChoice & { onKey: OnKey }) {
   const lastHeard = useRef(newestHeard);
   if (isActive) lastHeard.current = newestHeard;
   const heard = lastHeard.current;
-  const surface = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const world = useRef<HTMLDivElement>(null);
   const behind = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
   const low = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const handle = useRef<Handle>(undefined);
 
   const [finished, setFinished] = useKeptState(`finished ${project}`, () => false, true);
   const [read, readAgain] = useArrangement(project, heard.mark, finished, isActive && isCurrent && !isStopped);
@@ -144,6 +193,91 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
   // A task that is finished meanwhile can be gone.
   const selected = graph?.boxes.some(({ task }) => task === chosen) ? chosen : undefined;
   const related = useMemo(() => (graph ? relatedTo(selected, graph) : new Set<TaskId>()), [graph, selected]);
+  const first = useMemo(() => graph && firstOf(graph, shown), [graph, shown]);
+  const lastMode = useRef(mode);
+  const hasChanged = useRef(false);
+  if (lastMode.current !== mode) hasChanged.current = true;
+  lastMode.current = mode;
+
+  onKey.current = (event) => {
+    if (event.key === "Escape" && selected !== undefined) setChosen(undefined);
+    else if (!handle.current?.onKey(event)) return;
+    event.preventDefault();
+  };
+
+  const count = heard.sections?.reduce((sum, one) => sum + one.finished.filter(({ task }) => task !== null).length, 0);
+  const isReading = finished !== read.hasFinished;
+  const text = isStopped
+    ? "The project is stopped. Start it to see its tasks."
+    : graph
+      ? graph.boxes.length === 0 && (read.hasFinished || !count ? "There are no tasks yet." : "All tasks are finished.")
+      : !isCurrent
+        ? "The graph is here as soon as the page is connected."
+        : !read.problem && "Reading the graph...";
+  const chosenOne = selected === undefined ? undefined : shown.get(keyOf(selected, null));
+  const around = { behind, top, low };
+  const modeProps: ModeProps = {
+    ...{ isActive, project, isCurrent, graph, shown, first, chosen, selected, related, handle, around },
+    onSelect: setChosen,
+    isInstead: hasChanged.current,
+  };
+  const other = mode === "rows" ? "boxes" : "rows";
+  return (
+    <>
+      {mode === "rows" ? <GraphRows {...modeProps} /> : <Boxes {...modeProps} buttons={buttons} bottom={bottom} />}
+      <div ref={behind} class={`${bars.ground} ${styles.behind}`} />
+      <div ref={top} class={styles.top}>
+        {graph && (!!count || graph.boxes.length > 0) && (
+          <div class={styles.controls}>
+            {!!count && (
+              <button
+                class={`${keys.small} ${styles.control} ${styles.finished}`}
+                type="button"
+                disabled={!isCurrent || isReading}
+                onClick={() => setFinished(!finished)}
+              >
+                {read.hasFinished ? "Hide" : "Show"} {count} finished
+              </button>
+            )}
+            <Round
+              name={other === "rows" ? "Show one task per row" : "Show from left to right"}
+              onClick={() => onMode(other)}
+            >
+              {other === "rows" ? <RowsIcon /> : <GraphIcon />}
+            </Round>
+          </div>
+        )}
+        {read.problem && isCurrent && !isStopped && (
+          <div class={styles.problem}>
+            <p class={COLORS.bad} role="alert">The graph could not be read. {read.problem}</p>
+            <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
+          </div>
+        )}
+      </div>
+      {text && <p class={`${styles.empty} ${COLORS.quiet}`} role="status">{text}</p>}
+      <div ref={low} class={styles.low}>
+        {mode === "boxes" && graph && graph.boxes.length > 0 && (
+          <div ref={buttons} class={styles.zoom}>
+            <Round name="Zoom in" onClick={() => handle.current?.zoomBy?.(STEP)}><PlusIcon /></Round>
+            <Round name="Zoom out" onClick={() => handle.current?.zoomBy?.(1 / STEP)}><MinusIcon /></Round>
+            <Round name="Show all" onClick={() => handle.current?.showAll?.()}><AllIcon /></Round>
+          </div>
+        )}
+        <div ref={bottom} class={styles.bottom} aria-live="polite">
+          {chosenOne && <Chosen project={project} task={selected!} {...chosenOne} />}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The boxes from left to right. */
+function Boxes(props: ModeProps & { buttons: Div; bottom: Div }) {
+  const { isActive, project, isCurrent, graph, shown, first, chosen, selected, related, onSelect, isInstead } = props;
+  const { handle, around: { behind, top, low }, buttons, bottom } = props;
+  const surface = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const world = useRef<HTMLDivElement>(null);
 
   /** What `draw` and the fingers need, from the last rendering. */
   const now = useRef({ graph, selected, isCurrent });
@@ -159,7 +293,9 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
   const [seen] = useKeptState<{ view?: View; isWhole?: boolean }>(`graph ${project}`, () => ({}), true);
   const isWhole = useRef(!!seen.isWhole);
   /** Where the user was before, until the graph is there. */
-  const back = useRef({ view: seen.view, chosen });
+  const back = useRef({ view: seen.view, chosen: isInstead ? undefined : chosen });
+  /** Instead of the other mode, it begins where the selected task is. To measure it would end a movement. */
+  const begins = useRef(isInstead);
   const moveWorld = () => {
     const { x, y, scale } = camera.now();
     const stretch = scale / placed.current.scale;
@@ -239,13 +375,14 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
     isWhole.current = true;
     camera.glide(whole(graph, room.current, corner.current));
   };
-  const show = (box: TaskBox) => {
+  const show = (box: TaskBox, isAtOnce = false) => {
     const { graph } = now.current;
     const view = camera.now();
     const next = reveal(view, box, sizeOf(graph!), room.current);
     if (next.x === view.x && next.y === view.y) return;
     isWhole.current = false;
-    camera.glide(next);
+    if (isAtOnce) camera.put(next);
+    else camera.glide(next);
   };
   // The finger and the next frame call the newest.
   const newest = useRef({ draw, measure, kept, zoomed });
@@ -271,8 +408,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
       return camera.put(isWhole.current ? whole(graph, room.current, corner.current) : zoomed(earlier, { x: 0, y: 0 }, 1));
     }
     if (!graph || !last) {
-      const first = graph && firstOf(graph, shown);
-      if (first) camera.put(startAt(first, sizeOf(graph), graph, room.current));
+      if (graph && first) camera.put(startAt(first, sizeOf(graph), graph, room.current));
       return;
     }
     if (isWhole.current) return camera.put(whole(graph, room.current, corner.current));
@@ -286,7 +422,8 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
     // The user may have moved away from it.
     const wasChosen = box && box.task === back.current.chosen;
     if (box) back.current.chosen = undefined;
-    if (box && !wasChosen) show(box);
+    if (box && !wasChosen) show(box, begins.current);
+    begins.current = false;
   }, [selected]);
 
   useLayoutEffect(() => {
@@ -337,89 +474,48 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
     };
   }, []);
 
-  onKey.current = (event) => {
-    const arrow = ARROWS[event.key];
-    if (event.key === "Escape" && selected !== undefined) setChosen(undefined);
-    else if (!graph) return;
-    else if (arrow) {
-      isWhole.current = false;
-      const { x, y, scale } = camera.now();
-      camera.glide(kept({ scale, x: x + arrow.x, y: y + arrow.y }));
-    } else if (event.key === "+" || event.key === "=") zoomBy(STEP);
-    else if (event.key === "-") zoomBy(1 / STEP);
-    else if (event.key === "0") showAll();
-    else return;
-    event.preventDefault();
+  handle.current = {
+    zoomBy,
+    showAll,
+    onKey: (event) => {
+      const arrow = ARROWS[event.key];
+      if (!graph) return false;
+      if (arrow) {
+        isWhole.current = false;
+        const { x, y, scale } = camera.now();
+        camera.glide(kept({ scale, x: x + arrow.x, y: y + arrow.y }));
+      } else if (event.key === "+" || event.key === "=") zoomBy(STEP);
+      else if (event.key === "-") zoomBy(1 / STEP);
+      else if (event.key === "0") showAll();
+      else return false;
+      return true;
+    },
   };
   const boxOf = (target: EventTarget | null) => {
     const element = target instanceof Element ? target.closest<HTMLElement>("[data-task]") : null;
     return graph?.boxes.find(({ task }) => `${task}` === element?.dataset.task);
   };
 
-  const count = heard.sections?.reduce((sum, one) => sum + one.finished.filter(({ task }) => task !== null).length, 0);
-  const isReading = finished !== read.hasFinished;
-  const text = isStopped
-    ? "The project is stopped. Start it to see its tasks."
-    : graph
-      ? graph.boxes.length === 0 && (read.hasFinished || !count ? "There are no tasks yet." : "All tasks are finished.")
-      : !isCurrent
-        ? "The graph is here as soon as the page is connected."
-        : !read.problem && "Reading the graph...";
-  const chosenOne = selected === undefined ? undefined : shown.get(keyOf(selected, null));
   return (
-    <>
-      <div
-        ref={surface}
-        class={`${styles.surface} ${isCurrent ? "" : states.old}`}
-        onClick={({ target }) => setChosen(boxOf(target)?.task)}
-        onFocusIn={({ target }) => {
-          const box = target instanceof Element && target.matches(":focus-visible") && boxOf(target);
-          if (box) show(box);
-        }}
-      >
-        <canvas ref={canvas} class={styles.ways} aria-hidden="true" />
-        <div ref={world} class={`${styles.world} ${selected === undefined ? "" : styles.selecting}`}>
-          {graph?.boxes.map(({ task }) => {
-            const one = shown.get(keyOf(task, null));
-            return one && (
-              <Box key={task} {...one} task={task} isSelected={task === selected} isRelated={related.has(task)} />
-            );
-          })}
-        </div>
+    <div
+      ref={surface}
+      class={`${styles.surface} ${isCurrent ? "" : states.old}`}
+      onClick={({ target }) => onSelect(boxOf(target)?.task)}
+      onFocusIn={({ target }) => {
+        const box = target instanceof Element && target.matches(":focus-visible") && boxOf(target);
+        if (box) show(box);
+      }}
+    >
+      <canvas ref={canvas} class={styles.ways} aria-hidden="true" />
+      <div ref={world} class={`${styles.world} ${selected === undefined ? "" : styles.selecting}`}>
+        {graph?.boxes.map(({ task }) => {
+          const one = shown.get(keyOf(task, null));
+          return one && (
+            <Box key={task} {...one} task={task} isSelected={task === selected} isRelated={related.has(task)} />
+          );
+        })}
       </div>
-      <div ref={behind} class={`${bars.ground} ${styles.behind}`} />
-      <div ref={top} class={styles.top}>
-        {!!count && graph && (
-          <button
-            class={`${keys.small} ${styles.control} ${styles.finished}`}
-            type="button"
-            disabled={!isCurrent || isReading}
-            onClick={() => setFinished(!finished)}
-          >
-            {read.hasFinished ? "Hide" : "Show"} {count} finished
-          </button>
-        )}
-        {read.problem && isCurrent && !isStopped && (
-          <div class={styles.problem}>
-            <p class={COLORS.bad} role="alert">The graph could not be read. {read.problem}</p>
-            <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
-          </div>
-        )}
-      </div>
-      {text && <p class={`${styles.empty} ${COLORS.quiet}`} role="status">{text}</p>}
-      <div ref={low} class={styles.low}>
-        {graph && graph.boxes.length > 0 && (
-          <div ref={buttons} class={styles.zoom}>
-            <Round name="Zoom in" onClick={() => zoomBy(STEP)}><PlusIcon /></Round>
-            <Round name="Zoom out" onClick={() => zoomBy(1 / STEP)}><MinusIcon /></Round>
-            <Round name="Show all" onClick={showAll}><AllIcon /></Round>
-          </div>
-        )}
-        <div ref={bottom} class={styles.bottom} aria-live="polite">
-          {chosenOne && <Chosen project={project} task={selected!} {...chosenOne} />}
-        </div>
-      </div>
-    </>
+    </div>
   );
 }
 

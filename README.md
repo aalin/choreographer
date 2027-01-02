@@ -325,7 +325,7 @@ The plan is a line that runs from top to bottom. Each milestone is a plate, and 
 
 Work begins with the newest output. Scroll back to read it from the beginning of the last run. A line with a `›` has more to show: tap it to see the whole command with its output, the changed lines of files, all steps or an error, and tap it again to close it. "Show all of it" does the same for a long message. What you opened stays open while new output arrives. If lines are missing in the middle of a long output, the page says how many.
 
-**List**, **Board** and **Graph**, the switch below the name of the project, show the same tasks in three ways. The switch, the button with two bars that pauses the project (a triangle lets it go on) and the bar at the bottom stay where they are. The back gesture of your phone, `esc` or a tap on "Plan" leads from the board or the graph to the list, and "Inbox" to the Inbox at once. When you come back from the planner, you see what you left. Each view stays as you left it. On the board and in the graph, a sideways swipe never leads to another place: swipe on the name of the project, or tap a place in the bar. In a wide window, the board and the graph fill its width.
+**List**, **Board** and **Graph**, the switch below the name of the project, show the same tasks in three ways. The switch, the button with two bars that pauses the project (a triangle lets it go on) and the bar at the bottom stay where they are. The back gesture of your phone, `esc` or a tap on "Plan" leads from the board or the graph to the list, and "Inbox" to the Inbox at once. When you come back from the planner, you see what you left. Each view stays as you left it. On the board and in the graph with boxes, a sideways swipe never leads to another place: swipe on the name of the project, or tap a place in the bar. In a wide window, the board and the graph fill its width.
 
 **Board** has all tasks as cards in the columns On hold, Next, Working, Needs you and Done, as in the TUI. It only shows them: you decide in the details of a task, and change the order in the TUI.
 
@@ -335,14 +335,18 @@ Work begins with the newest output. Scroll back to read it from the beginning of
 - Done has the 20 newest tasks, and "Show all 212" adds the others.
 - When the column of a task changes, its card glides there, or fades if you see only one of the two places.
 
-**Graph** shows which task waits for which. Work flows from left to right, as in the graph of the TUI. It starts at a task that needs you, or else at one that is being worked on, and has the open tasks only: "Show 12 finished" adds the others.
+**Graph** shows which task waits for which. It starts at a task that needs you, or else at one that is being worked on, and has the open tasks only: "Show 12 finished" adds the others. There are two ways to show it, and the button next to that switches between them. A phone begins with rows and a wide screen with boxes, until you use the button: then your device remembers your choice.
+
+**Rows** are like the history in a git client: one task per row, each below everything it needs. The lines at the left lead from each task down to those that wait for it. Scroll up and down, also with the arrow keys. In a large plan, the longest lines are left out if there is no room for them: a ring instead of a dot says so, and you see them when you tap the task.
+
+**Boxes** flow from left to right, as in the graph of the TUI:
 
 - **With a finger**, move the graph. Two fingers zoom, and a double tap zooms in.
 - **With a mouse**, drag it. The wheel zooms at the pointer, and moves it sideways with shift.
 - **With the keyboard**, the arrow keys move it, `+` and `-` zoom, and `0` shows everything. The tab key goes from task to task, `enter` selects one, and `esc` ends the selection and then leads back to the list.
 - The three round buttons zoom in, zoom out and show everything.
 
-Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Large boxes also have the name of the task's milestone, in small letters at the bottom. Tap a task to highlight it with the tasks that it directly waits for and those that wait for it. Its whole title, its milestone and its state are then at the bottom: tap them for its details. A tap beside the boxes ends that. The graph follows the plan while you look at it, and the selected task stays in its place.
+Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Large boxes also have the name of the task's milestone, in small letters at the bottom. In both, tap a task to highlight it with the tasks that it directly waits for and those that wait for it. Its whole title, its milestone and its state are then at the bottom: tap them for its details. A tap beside the tasks ends that, and in the rows also a second tap on the task. The selection stays when you switch. The graph follows the plan while you look at it, and the selected task stays in its place.
 
 Tasks that a proposal would add are already in the plan, dashed and with a plus: tap one to decide about the proposal.
 

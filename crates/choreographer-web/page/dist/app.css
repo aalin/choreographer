@@ -3773,8 +3773,11 @@ ol.markdown_list {
   border: 1px solid color-mix(in srgb, var(--quiet) 50%, var(--rail));
   box-shadow: 0 0 0 3px var(--ground);
 }
-.graph_finished {
+.graph_controls {
+  display: flex;
   margin: calc(0.6rem - 4px) -4px 0 auto;
+}
+.graph_finished {
   padding: 0 1rem;
   font-weight: 600;
 }
@@ -3846,6 +3849,9 @@ ol.markdown_list {
     align-items: flex-end;
     justify-content: space-between;
   }
+  .graph_bottom {
+    margin-right: auto;
+  }
 }
 @media (forced-colors: active) {
   .graph_strip {
@@ -3856,6 +3862,134 @@ ol.markdown_list {
   }
   .graph_world.graph_selecting .graph_selected {
     outline: 3px solid Highlight;
+  }
+}
+
+/* src/graph-rows.module.css */
+.graph_rows_scroller {
+  --end: calc(var(--below) + var(--safe-bottom) + 0.75rem);
+  position: absolute;
+  inset: 0;
+  padding: calc(var(--above) + 0.5rem) 0 var(--end);
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
+  scroll-padding: calc(var(--above) + 0.5rem) 0 var(--end);
+}
+.graph_rows_list {
+  position: relative;
+  max-width: 60rem;
+  margin: 0 auto;
+}
+.graph_rows_row {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  width: 100%;
+  height: var(--row);
+  padding: 0 0.75rem 0 var(--lines);
+  border-radius: var(--corner);
+  overflow: hidden;
+  contain: strict;
+  content-visibility: auto;
+  transition: opacity 0.1s;
+}
+.graph_rows_row:focus-visible {
+  outline-offset: -2px;
+}
+.graph_rows_row[data-touched] {
+  background: var(--raised);
+  transform: none;
+}
+.graph_rows_text {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem;
+  min-width: 0;
+}
+.graph_rows_title,
+.graph_rows_state,
+.graph_rows_milestone {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph_rows_title {
+  font-size: var(--size-title);
+  font-weight: 600;
+  line-height: 1.32;
+}
+.graph_rows_rest .graph_rows_title {
+  font-weight: 500;
+}
+.graph_rows_hold .graph_rows_title {
+  color: var(--quiet);
+  font-weight: 400;
+}
+.graph_rows_about {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  font: 500 var(--size-least)/1.4 var(--mono);
+}
+.graph_rows_state {
+  flex: 0 1 auto;
+}
+.graph_rows_milestone {
+  flex: 0 1000 auto;
+  min-width: 0;
+  color: var(--quiet);
+  font: 400 var(--size-least)/1.4 var(--sans);
+}
+.graph_rows_lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  pointer-events: none;
+}
+.graph_rows_all {
+  color: color-mix(in srgb, var(--quiet) 55%, var(--rail));
+  transition: opacity 0.1s;
+}
+.graph_rows_strong {
+  color: var(--accent);
+  stroke-width: 3;
+}
+.graph_rows_dot {
+  fill: currentColor;
+  stroke: none;
+}
+.graph_rows_ring {
+  fill: var(--ground);
+}
+.graph_rows_selecting .graph_rows_row {
+  opacity: 0.4;
+}
+.graph_rows_selecting .graph_rows_all {
+  opacity: 0.35;
+}
+.graph_rows_selecting .graph_rows_related {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  opacity: 1;
+}
+.graph_rows_selecting .graph_rows_selected {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  .graph_rows_selecting .graph_rows_related {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  .graph_rows_selecting .graph_rows_selected {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
   }
 }
 
