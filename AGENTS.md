@@ -72,7 +72,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 - **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git sees no conflict if two changes raise it, so compare it when adapting.
 - **Colors are constants in `theme.rs`**, named by what they mean. Only `theme/` mentions others. Add new ones to `theme/palette.rs`, and their backgrounds to `theme/readable.rs`.
-- **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
+- **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and `docs/tui.md` change with it.
 - **Texts for the user are plain and short**, with the same words. Those of TUI and page: `crates/choreographer-texts/texts.json`, except built sentences. Names of states: core's `state.rs`.
 - **Start programs only with `choreographer_client::start`**, also in tests. Clippy rejects other ways, and `start.rs` says why.
 - **The core does no I/O**, and only the daemon opens the database.
@@ -98,7 +98,7 @@ cargo fmt --all
 - The binary `choreographer` has no library: use `--bins` instead of `--lib` for `mcp.rs`.
 - Integration tests: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs` in `crates/choreographer/tests`. Scripted agents: `support/`. They and `choreographer-web`'s server tests need sockets, which Claude Code's sandbox forbids.
 - For tests of the TUI, `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
-- `bin/try-tui` shows the TUI with sample data. Only if the result is visible. `bin/screenshots` makes the README's pictures. Only if your task asks.
+- `bin/try-tui` shows the TUI with sample data. Only if the result is visible. `bin/screenshots` makes the documents' pictures. Only if your task asks.
 - `bin/try-web FILE` follows steps in Chrome. See `--help`. No pipe or heredoc.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
 - No other build directories.
@@ -111,7 +111,7 @@ cargo fmt --all
 - `docs/mcp.md`: connected agents.
 - `docs/lessons-risks-questions.md`: risks, open questions.
 - `docs/decisions/`: experiments: stopping agents (0003), worktrees with build output (0004).
-- `README.md`, `docs/{web,settings}.md`: how the program is used. `docs/development.md`: scripts.
+- `README.md`, `docs/{tui,web,settings}.md`: how the program is used. `docs/development.md`: scripts.
 
 ## Keep this file up to date
 

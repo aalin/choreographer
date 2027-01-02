@@ -1,6 +1,6 @@
 # Architecture
 
-An overview for people who are new to the code. The [README](../README.md) explains how to use Choreographer.
+An overview for people who are new to the code. The [README](../README.md) and [docs/tui.md](tui.md) explain how to use Choreographer.
 
 - [Quirks](quirks.md): what a contributor can trip over.
 - [Lessons, risks and open questions](lessons-risks-questions.md).

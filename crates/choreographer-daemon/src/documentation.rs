@@ -9,8 +9,9 @@ use std::sync::LazyLock;
 
 /// If passages fit equally well, the earlier document wins. So the README is last: it has only short
 /// sections about what the others explain.
-const DOCUMENTS: [(&str, &str); 4] = [
+const DOCUMENTS: [(&str, &str); 5] = [
     ("docs/web.md", include_str!("../../../docs/web.md")),
+    ("docs/tui.md", include_str!("../../../docs/tui.md")),
     (
         "docs/settings.md",
         include_str!("../../../docs/settings.md"),
@@ -514,6 +515,11 @@ mod tests {
             ("more workers", "max_workers = "),
             ("what does H do?", "- `H`, or the button in the details"),
             ("HOLD task h", "- `H`, or the button in the details"),
+            ("how do I promote merged work?", "until you promote it"),
+            ("promote", "until you promote it"),
+            ("copy text", "- Drag over text to select it"),
+            ("clipboard tmux", "`set -g set-clipboard on`"),
+            ("zoom the graph", "the picture of the graph"),
             ("idle_min", "idle_minutes = 60"),
             (
                 "how do I open the web app on my phone?",

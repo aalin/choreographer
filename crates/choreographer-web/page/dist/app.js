@@ -1659,7 +1659,7 @@ var texts_default = {
     remove_selection: { tui: "remove the selection" },
     text_box: { tui: "copy what is selected in a text box. Without a selection, it leaves" },
     label_nothing_arrives: { tui: "nothing arrives" },
-    nothing_arrives: { tui: "the terminal must allow programs to write to the clipboard, see the README. Otherwise select with the terminal, see below" }
+    nothing_arrives: { tui: "the terminal must allow programs to write to the clipboard, see docs/tui.md. Otherwise select with the terminal, see below" }
   },
   help_mouse: {
     title: { tui: "Mouse" },
@@ -3562,7 +3562,7 @@ var texts_default2 = {
     remove_selection: { tui: "remove the selection" },
     text_box: { tui: "copy what is selected in a text box. Without a selection, it leaves" },
     label_nothing_arrives: { tui: "nothing arrives" },
-    nothing_arrives: { tui: "the terminal must allow programs to write to the clipboard, see the README. Otherwise select with the terminal, see below" }
+    nothing_arrives: { tui: "the terminal must allow programs to write to the clipboard, see docs/tui.md. Otherwise select with the terminal, see below" }
   },
   help_mouse: {
     title: { tui: "Mouse" },
