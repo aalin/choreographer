@@ -532,15 +532,12 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let cards = Cards::of(app.known());
     let mut hints = Vec::new();
     if cards.find(app.selection).is_some() {
-        hints.push(("enter", texts::windows::OPEN_HINT));
+        hints.push(("enter", texts::key_hints::OPEN));
         hints.extend(hold_hint(app));
     }
     hints.push(("b", texts::board::CLOSE_HINT));
     if !cards.is_empty() {
-        hints.push((
-            "\u{2190}\u{2191}\u{2193}\u{2192}",
-            texts::windows::MOVE_HINT,
-        ));
+        hints.push(("\u{2190}\u{2191}\u{2193}\u{2192}", texts::key_hints::MOVE));
     }
     if app.can_move_card(&cards) {
         hints.push(("shift+\u{2191}\u{2193}", texts::board::CHANGE_ORDER_HINT));

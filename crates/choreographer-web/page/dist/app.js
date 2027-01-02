@@ -5466,14 +5466,7 @@ function Line({ above: above5, entry: { id, said: said2, version: version2 }, is
 // ../../choreographer-texts/texts.json
 var texts_default = {
   windows: {
-    unsent_text: { tui: "unsent text" },
-    show_fewer: { tui: "show fewer" },
-    go_to_it_hint: { tui: "go to it" },
-    move_hint: { tui: "move" },
-    back_hint: { tui: "back" },
-    close_hint: { tui: "close" },
-    open_hint: { tui: "open" },
-    show_hint: { tui: "show" }
+    unsent_text: { tui: "unsent text" }
   },
   status: {
     needs_you: { tui: "NEEDS YOU" },
@@ -5530,10 +5523,7 @@ var texts_default = {
     title: { tui: "This directory cannot be opened" },
     run_commands: { tui: "Run the commands in another terminal, in this directory. Then try again here." },
     try_again: { tui: "try again" },
-    start_daemon: { tui: "start the daemon" },
-    trying: { tui: "Trying again..." },
-    leave_hint: { tui: "leave" },
-    themes_hint: { tui: "themes" }
+    trying: { tui: "Trying again..." }
   },
   plan: {
     empty: { tui: "There are no tasks yet. Press m and tell the planner what you want." },
@@ -5727,7 +5717,6 @@ var texts_default = {
   },
   permissions: {
     tab: { tui: "Permissions" },
-    tab_hint: { tui: "permissions" },
     asked_short: { tui: "Agents ask for permissions." },
     how_to_request: { tui: "To request it, put this under [mcp] in choreographer.toml:" },
     is_requested: { tui: "It counts only after you confirm it." },
@@ -5760,7 +5749,6 @@ var texts_default = {
     empty_period: { tui: "No agent ran in this time." },
     tokens_hint: { tui: "tokens" },
     dollars_hint: { tui: "dollars" },
-    open_task_hint: { tui: "open task" },
     other_session_hint: { tui: "other session" },
     context_hint: { tui: "what fills the context" },
     exact_numbers_hint: { tui: "exact numbers" },
@@ -5829,7 +5817,6 @@ var texts_default = {
     answer_button: { tui: "Answer" },
     dismiss_button: { tui: "Dismiss" },
     more_in_answer: { tui: "… Answer shows all of it" },
-    scroll_hint: { tui: "scroll" },
     decide_rest_hint: { tui: "decide the rest" },
     next_question_hint: { tui: "next" },
     next_task_hint: { tui: "next task" },
@@ -5842,13 +5829,10 @@ var texts_default = {
     title: { tui: "Ideas" },
     new_button: { tui: "New idea" },
     planned_and_closed: { tui: "PLANNED AND CLOSED" },
-    choose_hint: { tui: "choose" },
     close_idea_hint: { tui: "close idea" },
     open_again_hint: { tui: "open again" },
     new_title: { tui: "New idea" },
     list_button: { tui: "Ideas" },
-    next_link_hint: { tui: "next link" },
-    leave_links_hint: { tui: "leave the links" },
     write_hint: { tui: "write" },
     accept_hint: { tui: "put into the plan" },
     empty: { tui: "There are no messages." },
@@ -5982,7 +5966,11 @@ var texts_default = {
     close_list: { tui: "Close" },
     copy_code: { tui: "copy code" },
     open_link: { tui: "open link" },
-    whole_width: { tui: "whole width" }
+    whole_width: { tui: "whole width" },
+    go_to_it: { tui: "go to it" },
+    open: { tui: "open" },
+    show: { tui: "show" },
+    show_fewer: { tui: "show fewer" }
   },
   text_boxes: {
     invite_idea_or_architect: { tui: "Describe your idea or ask @architect" },

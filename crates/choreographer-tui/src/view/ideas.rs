@@ -346,7 +346,7 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, area: Rect) {
     hints.extend(next_hint(idea));
     hints.extend(task_hint(idea));
     if has_more {
-        hints.push(("[ or ]", texts::ideas::SCROLL_HINT));
+        hints.push(("[ or ]", texts::key_hints::SCROLL));
     }
     draw_keys(frame, app, area, area.width, &hints);
 }
@@ -603,9 +603,9 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
         inner,
         [top, height, count],
     );
-    let mut hints: Vec<Hint> = vec![("\u{2191}\u{2193}", texts::ideas::CHOOSE_HINT)];
+    let mut hints: Vec<Hint> = vec![("\u{2191}\u{2193}", texts::key_hints::CHOOSE)];
     if is_single {
-        hints.push(("enter", texts::windows::OPEN_HINT));
+        hints.push(("enter", texts::key_hints::OPEN));
         hints.extend(change_hint(app));
     }
     if has_focus {
@@ -672,8 +672,8 @@ fn draw_idea(frame: &mut Frame<'_>, app: &App, area: Rect) {
     if let Some(verb) = app.linked_verb() {
         hints.extend([
             ("enter", verb),
-            ("L", texts::ideas::NEXT_LINK_HINT),
-            ("esc", texts::ideas::LEAVE_LINKS_HINT),
+            ("L", texts::key_hints::NEXT_LINK),
+            ("esc", texts::key_hints::LEAVE_LINKS),
         ]);
     } else {
         // Without it, the button to go on is in the place of the box.

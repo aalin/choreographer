@@ -75,7 +75,7 @@ pub fn list_lines(app: &App, related: &Related, width: usize) -> Vec<Linked> {
         let row = Row::Fold(related.list);
         let is_selected = selected == Some(row);
         let text = match related.hidden.len() {
-            0 => texts::windows::SHOW_FEWER.into(),
+            0 => texts::key_hints::SHOW_FEWER.into(),
             count => {
                 let states = related.hidden.iter().flatten();
                 match states.filter(|state| **state == State::Done).count() {

@@ -139,13 +139,13 @@ pub fn draw_ready(frame: &mut Frame<'_>, app: &App) {
         hits.add_decision(place, Target::Key(key), &ready.commit);
         frame.render_widget(Line::from(text), place);
     }
-    let mut hints = vec![("esc", texts::windows::CLOSE_HINT)];
+    let mut hints = vec![("esc", texts::key_hints::CLOSE)];
     if !work.is_empty() {
         hints.splice(
             0..0,
             [
                 ("enter", texts::ready::OPEN_HINT),
-                ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+                ("\u{2191}\u{2193}", texts::key_hints::MOVE),
             ],
         );
     }

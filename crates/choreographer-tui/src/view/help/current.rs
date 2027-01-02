@@ -111,27 +111,27 @@ fn explain(hint: Hint) -> Hint {
         ("[ or ]", texts::key_hints::TO_LINKED_TASK) => texts::keys_now::TO_LINKED_TASK,
         ("v", _) => texts::keys_now::NEXT_VIEW,
         // The board.
-        ("enter", "open") => texts::keys_now::SHOW_CARD,
+        ("enter", texts::key_hints::OPEN) => texts::keys_now::SHOW_CARD,
         ("b", _) => return ("b, esc", texts::keys_now::CLOSE_BOARD),
         (_, texts::key_hints::MOVE) => return ("arrows", texts::keys_now::MOVE_ON_BOARD),
-        (_, "change order") => {
+        (_, texts::board::CHANGE_ORDER_HINT) => {
             let key = "shift+\u{2191} \u{2193}";
             return (key, texts::keys_now::MOVE_CARD);
         }
         // The usage.
-        ("enter", "show") => texts::keys_now::OPEN_USED,
+        ("enter", texts::key_hints::SHOW) => texts::keys_now::OPEN_USED,
         ("u", texts::key_hints::CLOSE) => texts::keys_now::CLOSE_USAGE,
-        ("[ or ]", "exact numbers") => texts::keys_now::EXACT_NUMBERS,
-        ("[ or ]", "other session") => texts::keys_now::OTHER_SESSION,
-        ("s", "milestones") => texts::keys_now::BY_MILESTONES,
+        ("[ or ]", texts::usage::EXACT_NUMBERS_HINT) => texts::keys_now::EXACT_NUMBERS,
+        ("[ or ]", texts::usage::OTHER_SESSION_HINT) => texts::keys_now::OTHER_SESSION,
+        ("s", texts::usage::MILESTONES_HINT) => texts::keys_now::BY_MILESTONES,
         ("s", _) => texts::keys_now::BY_TASKS,
-        ("g", "map") => texts::keys_now::AS_MAP,
-        ("g", "list") => texts::keys_now::AS_LIST,
-        ("$", "dollars") => texts::keys_now::IN_DOLLARS,
+        ("g", texts::usage::MAP_HINT) => texts::keys_now::AS_MAP,
+        ("g", texts::usage::LIST_HINT) => texts::keys_now::AS_LIST,
+        ("$", texts::usage::DOLLARS_HINT) => texts::keys_now::IN_DOLLARS,
         ("$", _) => texts::keys_now::IN_TOKENS,
         ("f", _) => texts::keys_now::FILLS_CONTEXT,
         // A directory that cannot be opened.
-        ("r", "try again") => texts::keys_now::TRY_AGAIN,
+        ("r", texts::opening::TRY_AGAIN) => texts::keys_now::TRY_AGAIN,
         ("r", texts::key_hints::START_DAEMON) => texts::keys_now::START_DAEMON,
         _ => text,
     };
@@ -435,7 +435,7 @@ fn in_usage(app: &App, keys: &mut Keys) {
         }
     }
     let mut hints = usage::hints(app);
-    hints.retain(|hint| has_rows || *hint != ("enter", "show"));
+    hints.retain(|hint| has_rows || *hint != ("enter", texts::key_hints::SHOW));
     if !is_details && spent.within.is_none() {
         // There is nothing to go back to, so both keys do the same.
         hints.retain(|(key, _)| *key != "u");

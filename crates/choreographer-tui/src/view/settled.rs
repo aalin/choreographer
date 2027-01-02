@@ -118,8 +118,8 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
     let decisions = &list.decisions;
     decisions.is_narrow.set(is_narrow);
     let mut hints = vec![
-        ("esc", texts::windows::CLOSE_HINT),
-        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+        ("esc", texts::key_hints::CLOSE),
+        ("\u{2191}\u{2193}", texts::key_hints::MOVE),
     ];
     if decisions.entries.is_empty() {
         let (text, color) = match &decisions.problem {
@@ -147,7 +147,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
         hints.insert(1, super::MORE);
     } else {
         draw_entries(frame, app, decisions, is_low, inner);
-        hints.insert(0, ("enter", texts::windows::SHOW_HINT));
+        hints.insert(0, ("enter", texts::key_hints::SHOW));
         if decisions.chosen().is_some_and(|entry| !entry.is_read) {
             hints.insert(1, ("r", texts::decisions::MARK_AS_READ_HINT));
         }
@@ -156,7 +156,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
         // A narrow window has no room for the last ones.
         hints.insert(1, ("a", texts::decisions::MARK_ALL_AS_READ_HINT));
     }
-    hints.push(("tab", texts::permissions::TAB_HINT));
+    hints.push(("tab", texts::key_hints::PERMISSIONS));
     draw_keys(frame, app, area, area.width, &hints);
 }
 

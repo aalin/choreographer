@@ -54,9 +54,9 @@ pub fn draw_files(frame: &mut Frame<'_>, app: &App) {
     let part = [top, visible, entries.len()];
     draw_scrollbar(frame, &app.hits, Scrolled::Files, inner, part);
     let hints = [
-        ("enter", texts::windows::GO_TO_IT_HINT),
-        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
-        ("esc", texts::windows::BACK_HINT),
+        ("enter", texts::key_hints::GO_TO_IT),
+        ("\u{2191}\u{2193}", texts::key_hints::MOVE),
+        ("esc", texts::key_hints::BACK),
     ];
     draw_keys(frame, app, area, area.width, &hints);
 }

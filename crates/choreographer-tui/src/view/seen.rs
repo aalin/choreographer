@@ -199,7 +199,7 @@ impl Section {
         let mut button = 0..0;
         if hidden > 0 || strip.rows.len() > 1 {
             let text = match shows_all {
-                true => texts::windows::SHOW_FEWER.into(),
+                true => texts::key_hints::SHOW_FEWER.into(),
                 false => format!("{hidden} more"),
             };
             title.push_span(decoration("  "));

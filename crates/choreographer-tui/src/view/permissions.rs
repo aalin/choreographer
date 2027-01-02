@@ -207,8 +207,8 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App) {
         }
     }
     let mut hints = vec![
-        ("esc", texts::windows::BACK_HINT),
-        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+        ("esc", texts::key_hints::BACK),
+        ("\u{2191}\u{2193}", texts::key_hints::MOVE),
         ("tab", texts::decisions::TAB_HINT),
     ];
     match change(state_of(app, list.current())) {

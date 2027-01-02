@@ -97,7 +97,7 @@ pub fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
             app,
             area,
             area.width,
-            &[("u", texts::windows::CLOSE_HINT)],
+            &[("u", texts::key_hints::CLOSE)],
         );
         return;
     };
@@ -135,7 +135,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
     if spent.details.is_some() {
         let task = app
             .used_task()
-            .map(|_| ("enter", texts::usage::OPEN_TASK_HINT));
+            .map(|_| ("enter", texts::key_hints::OPEN_TASK));
         let mut hints: Vec<_> = task.into_iter().collect();
         match &spent.context {
             Some(context) if context.others() != (false, false) => {
@@ -145,19 +145,19 @@ pub fn hints(app: &App) -> Vec<Hint> {
             _ => {}
         }
         hints.extend([
-            ("esc", texts::windows::BACK_HINT),
-            ("u", texts::windows::CLOSE_HINT),
+            ("esc", texts::key_hints::BACK),
+            ("u", texts::key_hints::CLOSE),
         ]);
         if spent.context.is_none() {
             hints.push(unit);
         }
         return hints;
     }
-    let mut hints = vec![("enter", texts::windows::SHOW_HINT)];
+    let mut hints = vec![("enter", texts::key_hints::SHOW)];
     if spent.within.is_some() {
-        hints.push(("esc", texts::windows::BACK_HINT));
+        hints.push(("esc", texts::key_hints::BACK));
     }
-    hints.push(("u", texts::windows::CLOSE_HINT));
+    hints.push(("u", texts::key_hints::CLOSE));
     if spent.columns.get() > 0 {
         hints.push(("[ or ]", texts::usage::EXACT_NUMBERS_HINT));
     }

@@ -81,7 +81,7 @@ fn retry(app: &App, failed: &Failed) -> Option<Hint> {
     match app.connection {
         Connection::Connected => (!failed.is_trying).then_some(("r", texts::opening::TRY_AGAIN)),
         Connection::Reconnecting => None,
-        Connection::DaemonStopped => Some(("r", texts::opening::START_DAEMON)),
+        Connection::DaemonStopped => Some(("r", texts::key_hints::START_DAEMON)),
     }
 }
 
@@ -113,8 +113,8 @@ fn draw_button(frame: &mut Frame<'_>, app: &App, failed: &Failed, area: Rect) {
 /// The keys at the bottom of the screen. The help has its own place there.
 pub fn hints(app: &App, failed: &Failed) -> Vec<Hint> {
     let others = [
-        ("q", texts::opening::LEAVE_HINT),
-        ("T", texts::opening::THEMES_HINT),
+        ("q", texts::key_hints::LEAVE),
+        ("T", texts::key_hints::THEMES),
     ];
     retry(app, failed).into_iter().chain(others).collect()
 }

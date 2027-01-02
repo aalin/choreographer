@@ -64,9 +64,9 @@ pub fn draw_find(frame: &mut Frame<'_>, app: &App) {
     frame.render_widget(Line::from(words.fg(theme::SECONDARY)), note);
     draw_rows(frame, app, find, list);
     let hints = [
-        ("enter", texts::windows::GO_TO_IT_HINT),
-        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
-        ("esc", texts::windows::CLOSE_HINT),
+        ("enter", texts::key_hints::GO_TO_IT),
+        ("\u{2191}\u{2193}", texts::key_hints::MOVE),
+        ("esc", texts::key_hints::CLOSE),
     ];
     draw_keys(frame, app, area, area.width, &hints);
 }

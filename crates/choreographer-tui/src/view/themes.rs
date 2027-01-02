@@ -129,8 +129,8 @@ pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
     }
     let mut hints = vec![
         ("enter", texts::themes::USE_HINT),
-        ("esc", texts::windows::BACK_HINT),
-        ("\u{2191}\u{2193}", texts::windows::MOVE_HINT),
+        ("esc", texts::key_hints::BACK),
+        ("\u{2191}\u{2193}", texts::key_hints::MOVE),
     ];
     if keeps > 0 {
         hints.insert(1, ("y", texts::themes::COPY_HINT));
