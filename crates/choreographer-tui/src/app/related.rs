@@ -7,6 +7,7 @@ use crate::view::state::{self, State};
 use choreographer_core::graph::{Task, TaskId};
 use choreographer_core::image::ImageId;
 use choreographer_core::queue::Queue;
+use choreographer_texts::tui as texts;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
@@ -26,11 +27,11 @@ pub enum List {
 impl List {
     pub fn title(self) -> &'static str {
         match self {
-            Self::OnHold => "Waits for what is on hold",
-            Self::Together => "One worker, together with",
-            Self::Needs => "Needs",
-            Self::WaitsFor => "Waits for",
-            Self::NeededBy => "Needed by",
+            Self::OnHold => texts::task_links::ON_HOLD,
+            Self::Together => texts::task_links::TOGETHER,
+            Self::Needs => texts::task_links::NEEDS,
+            Self::WaitsFor => texts::task_links::WAITS_FOR,
+            Self::NeededBy => texts::task_links::NEEDED_BY,
         }
     }
 }

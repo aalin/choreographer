@@ -5,6 +5,7 @@ use super::{Action, App, PressedOn};
 use crate::mouse::Area;
 use crate::panes::Pane;
 use crate::theme::Color;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Position;
 
@@ -34,10 +35,10 @@ impl App {
     /// What `enter` does with the selected link, as long as it is visible.
     pub fn linked_verb(&self) -> Option<&'static str> {
         Some(match self.linked.as_ref()?.on {
-            PressedOn::Task(_) => "open task",
-            PressedOn::Code(_) => "copy code",
-            PressedOn::Image(_) => "open image",
-            PressedOn::Link { .. } | PressedOn::Target(_) => "open link",
+            PressedOn::Task(_) => texts::key_hints::OPEN_TASK,
+            PressedOn::Code(_) => texts::key_hints::COPY_CODE,
+            PressedOn::Image(_) => texts::key_hints::OPEN_IMAGE,
+            PressedOn::Link { .. } | PressedOn::Target(_) => texts::key_hints::OPEN_LINK,
         })
     }
 
@@ -61,7 +62,7 @@ impl App {
                 let now = place.and_then(|(position, _)| self.marked_at(*position));
                 // The text can have changed since the user selected it.
                 let Some(now) = now.filter(|now| *now == linked.on) else {
-                    self.notice = Some("This link is not visible any more".into());
+                    self.notice = Some(texts::notices::LINK_GONE.into());
                     return Some(Vec::new());
                 };
                 // The next key can go on from here.
@@ -84,7 +85,7 @@ impl App {
             current.and_then(|linked| images.iter().position(|(mark, _)| *mark == linked.mark));
         let next = current.map_or(0, |index| (index + 1) % images.len());
         let Some((mark, image)) = images.into_iter().nth(next) else {
-            self.notice = Some("No image is visible in this pane".into());
+            self.notice = Some(texts::notices::NO_IMAGE.into());
             return Vec::new();
         };
         let actions = self.open_image(&image);
@@ -109,7 +110,7 @@ impl App {
             Some(Linked { mark: *mark, on })
         });
         if self.linked.is_none() {
-            self.notice = Some("No link is visible in this pane".into());
+            self.notice = Some(texts::notices::NO_LINK.into());
         }
     }
 }

@@ -17,6 +17,7 @@ use choreographer_core::idea::{
 };
 use choreographer_core::protocol::{ChatMessage, Command, PlannerNow, Speaker};
 use choreographer_core::question::QuestionId;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 use std::cell::Cell;
 
@@ -546,7 +547,7 @@ impl App {
     pub(super) fn decide_rest(&mut self, id: IdeaId) -> Vec<Action> {
         let idea = self.ideas.chosen();
         if idea.is_none_or(|idea| idea.summary.id != id || !idea.is_open()) {
-            self.notice = Some("This idea is closed now".into());
+            self.notice = Some(texts::notices::IDEA_CLOSED.into());
             return Vec::new();
         }
         self.tell_idea(Some(id), DECIDE_REST.into(), Vec::new())
@@ -605,7 +606,7 @@ impl App {
             self.ideas.hides_talk = false;
             self.open_form(self.message_purpose());
         } else {
-            self.notice = Some("Press r to open this idea again, then write to it".into());
+            self.notice = Some(texts::notices::IDEA_CLOSED_WRITE.into());
         }
     }
 
@@ -671,7 +672,7 @@ impl App {
                     if waits || question.is_some() {
                         self.ask_about_idea(id, question);
                     } else {
-                        self.notice = Some("This idea has no open question".into());
+                        self.notice = Some(texts::notices::IDEA_WITHOUT_QUESTION.into());
                     }
                 }
             }
@@ -769,7 +770,7 @@ impl App {
         let purpose = self.form.as_ref().map(|form| &form.purpose);
         if matches!(purpose, Some(Purpose::Idea(Some(_)))) && !self.can_write() {
             self.leave();
-            self.notice = Some("This idea is closed now. Your text is kept".into());
+            self.notice = Some(texts::notices::IDEA_CLOSED_TEXT_KEPT.into());
         }
         if !self.ideas.is_open || self.help == Help::Complete || !self.ideas.shows_talk() {
             return Vec::new();

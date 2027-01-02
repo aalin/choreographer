@@ -7,6 +7,7 @@ use crate::app::{App, Kind};
 use crate::mouse::Target;
 use choreographer_core::needs::{self, Note};
 use choreographer_core::text::printable;
+use choreographer_texts::tui as texts;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -82,14 +83,14 @@ struct Waiting {
 fn waiting(app: &App) -> Vec<Waiting> {
     let decisions = app.decisions().into_iter().map(|decision| {
         let kind = match decision.kind {
-            Kind::Proposal => "New plan",
-            Kind::Question => "Question",
-            Kind::Approach => "Approach",
-            Kind::PlannerQuestion => "Planner asks",
-            Kind::IdeaQuestion => "Idea asks",
-            Kind::IdeaDraft => "Draft",
-            Kind::Review => "Review",
-            Kind::Failure => "Failed",
+            Kind::Proposal => texts::notifications::PROPOSAL,
+            Kind::Question => texts::notifications::QUESTION,
+            Kind::Approach => texts::notifications::APPROACH,
+            Kind::PlannerQuestion => texts::notifications::PLANNER_QUESTION,
+            Kind::IdeaQuestion => texts::notifications::IDEA_QUESTION,
+            Kind::IdeaDraft => texts::notifications::IDEA_DRAFT,
+            Kind::Review => texts::notifications::REVIEW,
+            Kind::Failure => texts::notifications::FAILURE,
         };
         Waiting {
             subject: Subject::Decision(decision.kind, decision.target),
@@ -109,7 +110,7 @@ fn waiting(app: &App) -> Vec<Waiting> {
         },
         Note::Commands => Waiting {
             subject: Subject::Commands,
-            text: "Commands: choreographer.toml needs your consent".into(),
+            text: texts::notifications::COMMANDS.into(),
         },
     }));
     all

@@ -7,6 +7,7 @@ use crate::panes::Pane;
 use choreographer_core::idea::IdeaId;
 use choreographer_core::protocol::{Command, Speaker};
 use choreographer_core::to_architect;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 
 /// Stops it, after a question.
@@ -78,7 +79,7 @@ impl App {
     /// Stops the answer to the question that was asked at this time, and never a later one.
     pub(super) fn stop_architect(&mut self, idea: Option<IdeaId>, since: i64) -> Vec<Action> {
         if self.connection == Connection::Connected && self.architect_since(idea) != Some(since) {
-            self.notice = Some("The architect has ended already, so nothing was stopped".into());
+            self.notice = Some(texts::notices::ARCHITECT_ENDED.into());
             return Vec::new();
         }
         self.send(|path| Command::StopArchitect { path, idea })

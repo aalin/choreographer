@@ -14,158 +14,96 @@ use crate::theme;
 use choreographer_core::assignment::Pause;
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::protocol::Speaker;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 
 const STEPS: [&str; 5] = [
-    "Press m and tell the planner what you want to build.",
-    "The planner proposes tasks. Press o to read the proposal and to decide.",
-    "Workers do the tasks by themselves, each in its own copy of the project.",
-    "Press o when something needs you: a question, an approach, a draft, or work to review.",
-    "Press P to see what is merged, and to bring it into your main branch.",
+    texts::help::STEP_1,
+    texts::help::STEP_2,
+    texts::help::STEP_3,
+    texts::help::STEP_4,
+    texts::help::STEP_5,
 ];
 
 /// Shown before the keys, because it explains what is always visible.
 const SCREEN: (&str, &[(&str, &str)]) = (
-    "The top of the screen",
+    texts::help_top::TITLE,
     &[
+        (texts::help_top::LABEL_NEEDS_YOU, texts::help_top::NEEDS_YOU),
+        (texts::help_top::LABEL_NOW, texts::help_top::NOW),
+        (texts::help_top::LABEL_STEP, texts::help_top::STEP),
         (
-            "NEEDS YOU",
-            "every decision that waits for you. Click one, or press o for the first",
+            texts::help_top::LABEL_FREE_WORKER,
+            texts::help_top::FREE_WORKER,
         ),
+        (texts::help_top::LABEL_PROMOTE, texts::help_top::PROMOTE),
         (
-            "NOW",
-            "what every agent does at this moment. Click one to see its task",
+            texts::help_top::LABEL_NO_AGENTS_MD,
+            texts::help_top::NO_AGENTS_MD,
         ),
-        (
-            "3/6 Write tests",
-            "a worker is at step 3 of 6. It lists the steps itself, and they take different times",
-        ),
-        (
-            "1 worker free",
-            "why no other work starts, although tasks are left",
-        ),
-        (
-            "Promote 5 tasks",
-            "merged work that your main branch does not have yet. Click it, or press P",
-        ),
-        (
-            "No AGENTS.md",
-            "agents have no description of the project. The planner can propose a task that writes one",
-        ),
-        (
-            "+2 more",
-            "click to see the others. The list of tasks has them, too",
-        ),
+        (texts::help_top::LABEL_MORE, texts::help_top::MORE),
     ],
 );
 
 const DECISIONS: (&str, &[(&str, &str)]) = (
-    "What needs you: the colored place at the top of the details",
+    texts::help_deciding::TITLE,
     &[
         (
-            "\u{25b8}\u{25c6} Review: ...",
-            "the open item of NEEDS YOU. The details start with the same title and color. Below it is \
-             what to do, and a button for each answer",
+            texts::help_deciding::LABEL_OPEN_ITEM,
+            texts::help_deciding::OPEN_ITEM,
         ),
         (
-            "green",
-            "the most likely answer. A dark red one throws something away",
+            texts::help_deciding::LABEL_GREEN,
+            texts::help_deciding::GREEN,
         ),
-        (
-            "a",
-            "accept a proposal, answer a question, approve an approach, or approve and merge",
-        ),
-        (
-            "r",
-            "request changes with all your comments, comment on an approach, or try failed work again",
-        ),
-        (
-            "x",
-            "reject a proposal, or finished work, whose task is then on hold until you release it with \
-             H. Or dismiss a question of the planner without an answer",
-        ),
-        (
-            "c",
-            "cancel work that asks, shows its approach or has failed. In a review, c comments on the line",
-        ),
-        (
-            "y, n",
-            "answer a question that replaces the buttons, or that is in the middle of the screen. \
-             esc and all other keys mean no",
-        ),
-        (
-            "o",
-            "after a decision, go to the next one. The message goes away when you do something else",
-        ),
+        ("a", texts::help_deciding::ACCEPT),
+        ("r", texts::help_deciding::REQUEST_CHANGES),
+        ("x", texts::help_deciding::REJECT),
+        ("c", texts::help_deciding::CANCEL),
+        ("y, n", texts::help_deciding::CONFIRM),
+        ("o", texts::help_deciding::NEXT),
     ],
 );
 
 const ANSWERS: (&str, &[(&str, &str)]) = (
-    "The list of answers to a question",
+    texts::help_answers::TITLE,
     &[
-        (
-            "\u{2191} \u{2193}, 1-9",
-            "move to an answer, or choose it by its number. A click chooses, too. Nothing is sent \
-             before you press enter",
-        ),
-        (
-            "space",
-            "switch an answer on or off, if you can choose several",
-        ),
-        (
-            "enter",
-            "send your answer. With several questions, go to the next one, and send all of them at \
-             the end",
-        ),
-        (
-            "\u{2190} \u{2192}",
-            "go back to an earlier question, or on to the next one",
-        ),
-        ("c", "add a comment to your answer"),
-        ("page up/down", "scroll a long question"),
-        (
-            "\u{2605}",
-            "what the worker or the planner recommends, and why",
-        ),
-        (
-            "\u{2606}",
-            "what a connected agent recommends, and why. It is no answer: you decide",
-        ),
-        ("esc", "leave the list. What you have chosen stays"),
+        ("\u{2191} \u{2193}, 1-9", texts::help_answers::MOVE),
+        ("space", texts::help_answers::SWITCH),
+        ("enter", texts::help_answers::SEND),
+        ("\u{2190} \u{2192}", texts::help_answers::OTHER_QUESTION),
+        ("c", texts::keys_now::COMMENT_ON_ANSWER),
+        ("page up/down", texts::help_answers::SCROLL),
+        ("\u{2605}", texts::help_answers::RECOMMENDED),
+        ("\u{2606}", texts::help_answers::ADVISED),
+        ("esc", texts::keys_now::LEAVE_ANSWERS),
     ],
 );
 
 const USAGE: (&str, &[(&str, &str)]) = (
-    "Usage",
+    texts::help_usage::TITLE,
     &[
-        (
-            "$1.20",
-            "what the agents report, not what you pay by subscription",
-        ),
-        (
-            "$1.20+",
-            "at least this, because some runs reported nothing",
-        ),
+        ("$1.20", texts::help_usage::AMOUNT),
+        ("$1.20+", texts::help_usage::AT_LEAST),
     ],
 );
 
 const LIMITS: (&str, &[(&str, &str)]) = (
-    "Limits of your subscription",
+    texts::help_limits::TITLE,
     &[
-        ("5h: 61% left", "what is left of the limit for five hours"),
-        ("7d: 63% left", "the same for seven days"),
         (
-            "was reset",
-            "the limit is new, and no agent has reported it yet",
+            texts::help_limits::LABEL_FIVE_HOURS,
+            texts::help_limits::FIVE_HOURS,
         ),
         (
-            "2 h ago",
-            "the last report from Claude. Your other programs use the same limits, so less can be \
-             left by now",
+            texts::help_limits::LABEL_SEVEN_DAYS,
+            texts::help_limits::SEVEN_DAYS,
         ),
+        (texts::help_limits::LABEL_RESET, texts::help_limits::RESET),
+        (texts::help_limits::LABEL_AGE, texts::help_limits::AGE),
     ],
 );
 
@@ -173,799 +111,381 @@ const LIMITS: (&str, &[(&str, &str)]) = (
 fn states() -> Vec<(State, &'static str)> {
     let task = TaskId;
     vec![
-        (State::NeedsAnswer, "an agent asked you something"),
-        (
-            State::NeedsApproval,
-            "the worker says what it will do, and waits for you",
-        ),
-        (State::NeedsReview, "finished, and you decide about it"),
-        (State::Failed, "it goes on when you press r, or ends with c"),
-        (State::Working, "a worker is on it"),
+        (State::NeedsAnswer, texts::help_states::NEEDS_ANSWER),
+        (State::NeedsApproval, texts::help_states::NEEDS_APPROVAL),
+        (State::NeedsReview, texts::help_states::NEEDS_REVIEW),
+        (State::Failed, texts::help_states::FAILED),
+        (State::Working, texts::help_states::WORKING),
         (
             State::PreparesApproach,
-            "the worker reads, and then shows you what it will do",
+            texts::help_states::PREPARES_APPROACH,
         ),
         (
             State::ResolvesConflicts,
-            "other merged work changed the same places, so its worker adapts it",
+            texts::help_states::RESOLVES_CONFLICTS,
         ),
         (
             State::FixesChecksAfterMerge,
-            "a check fails together with other merged work",
+            texts::help_states::FIXES_CHECKS_AFTER_MERGE,
         ),
-        (
-            State::FixesCheck,
-            "a check fails on the finished work itself",
-        ),
-        (
-            State::AsksPlanner,
-            "the planner looks at a question first, but you can answer too",
-        ),
+        (State::FixesCheck, texts::help_states::FIXES_CHECK),
+        (State::AsksPlanner, texts::help_states::ASKS_PLANNER),
         (
             State::ArchitectDecides,
-            "you left a question to the architect. J takes it back, and you can answer, too",
+            texts::help_states::ARCHITECT_DECIDES,
         ),
-        (State::AgentReviews, "another agent reads the changes"),
-        (
-            State::Merging,
-            "it becomes part of choreographer/integration",
-        ),
-        (
-            State::OnHold("later".into()),
-            "it starts only after somebody releases it with H",
-        ),
+        (State::AgentReviews, texts::help_states::AGENT_REVIEWS),
+        (State::Merging, texts::help_states::MERGING),
+        (State::OnHold("later".into()), texts::help_states::ON_HOLD),
         (
             State::WorkPaused(Box::new(Pause {
                 by: Author::User,
                 reason: None,
                 since: None,
             })),
-            "the worker goes on only after you press H",
+            texts::help_states::WORK_PAUSED,
         ),
-        (State::WorkPausing, "the worker stops in a moment"),
+        (State::WorkPausing, texts::help_states::WORK_PAUSING),
         (
             State::BehindHold(vec![task(2)]),
-            "it cannot start before that one is released and done",
+            texts::help_states::BEHIND_HOLD,
         ),
         (
             State::Blocked(vec![task(2), task(3)]),
-            "it needs their results",
+            texts::help_states::BLOCKED,
         ),
-        (State::HeldBack(task(4)), "both would change the same files"),
+        (State::HeldBack(task(4)), texts::help_states::HELD_BACK),
         (
             State::NeedsInstructions,
-            "the planner writes them shortly before the task starts",
+            texts::help_states::NEEDS_INSTRUCTIONS,
         ),
-        (
-            State::PlannerPrepares,
-            "the planner writes the instructions now",
-        ),
-        (State::WaitsForWorker, "it starts when a worker is free"),
+        (State::PlannerPrepares, texts::help_states::PLANNER_PREPARES),
+        (State::WaitsForWorker, texts::help_states::WAITS_FOR_WORKER),
         (
             State::WaitsForReviewer,
-            "an agent reviews it when one is free",
+            texts::help_states::WAITS_FOR_REVIEWER,
         ),
-        (
-            State::WaitsForMerge,
-            "approved. Work is merged one after the other",
-        ),
-        (State::Paused, "nothing new starts until you press p"),
-        (
-            State::CannotStart,
-            "a problem or commands of the project need you first",
-        ),
+        (State::WaitsForMerge, texts::help_states::WAITS_FOR_MERGE),
+        (State::Paused, texts::help_states::PAUSED),
+        (State::CannotStart, texts::help_states::CANNOT_START),
         (
             State::LimitReached("Claude limit reached, continues at 00:20".into()),
-            "it goes on by itself then. R tries it now",
+            texts::help_states::LIMIT_REACHED,
         ),
-        (State::Done, "merged, or finished without changes"),
-        (State::Cancelled, "you or the planner stopped it"),
+        (State::Done, texts::help_states::DONE),
+        (State::Cancelled, texts::help_states::CANCELLED),
     ]
 }
 
 const KEYS: [(&str, &[(&str, &str)]); 14] = [
     (
-        "Everywhere",
+        texts::help_everywhere::TITLE,
         &[
+            ("?", texts::help_everywhere::HELP),
+            ("o", texts::keys_now::DECIDE),
+            ("b", texts::help_everywhere::BOARD),
+            ("u", texts::help_everywhere::USAGE),
+            ("i", texts::help_everywhere::IDEAS),
+            ("/", texts::help_everywhere::FIND),
+            ("P", texts::help_everywhere::PROMOTE),
+            ("A, D", texts::help_everywhere::AGENTS_MD),
+            ("L", texts::help_everywhere::LINKS),
+            ("I", texts::help_everywhere::IMAGES),
+            ("m", texts::keys_now::MESSAGE),
+            ("n", texts::help_everywhere::NEW_TASK),
+            ("H", texts::help_everywhere::HOLD),
+            ("w", texts::help_everywhere::MESSAGE_TO_WORKER),
+            ("M", texts::help_everywhere::MODEL),
+            ("F", texts::help_everywhere::APPROACH_FIRST),
+            ("U", texts::help_everywhere::DISSOLVE_GROUP),
+            ("T", texts::help_everywhere::THEMES),
+            ("E", texts::help_everywhere::PERMISSIONS),
+            ("p", texts::help_everywhere::PAUSE),
+            ("q", texts::help_everywhere::LEAVE),
+            ("R", texts::help_everywhere::TRY_NOW),
+            ("S", texts::help_everywhere::STOP),
+            ("r", texts::help_everywhere::TRY_AGAIN),
+            ("t", texts::help_everywhere::ALLOW_COMMANDS),
+        ],
+    ),
+    (
+        texts::help_text_boxes::TITLE,
+        &[
+            ("enter", texts::help_text_boxes::SEND),
+            ("ctrl+j", texts::help_text_boxes::NEW_LINE),
+            ("ctrl+g", texts::help_text_boxes::OWN_EDITOR),
+            ("esc", texts::help_text_boxes::LEAVE),
             (
-                "?",
-                "show the keys that work where you are now. ? again shows this help, and esc closes \
-                 either one",
+                texts::help_text_boxes::LABEL_UNSENT,
+                texts::help_text_boxes::UNSENT,
             ),
-            ("o", "go to what needs a decision"),
-            ("b", "show all tasks as a board, or go back to the panes"),
+            ("ctrl+u", texts::help_text_boxes::EMPTY),
+            ("ctrl+z, ctrl+y", texts::help_text_boxes::UNDO),
+            ("arrows", texts::help_text_boxes::MOVE),
+            ("home, end", texts::help_text_boxes::LINE_ENDS),
+            ("ctrl+w", texts::help_text_boxes::REMOVE_WORD),
             (
-                "u",
-                "show what tokens were used for, or go back to the panes",
+                texts::help_text_boxes::LABEL_DRAG_FILE,
+                texts::help_text_boxes::DRAG_FILE,
             ),
-            ("i", "discuss ideas, or go back to the panes"),
+            ("ctrl+v", texts::help_text_boxes::PASTE_IMAGE),
             (
-                "/",
-                "find a task by its number, words of its title or description, or a state such as \
-                 running, next, on hold, paused, review, failed or merged. Below the tasks are all other \
-                 texts with these words: the conversation, instructions, questions, reviews, \
-                 summaries and the log. \u{2191} \u{2193} and the wheel move, enter or a click \
-                 goes there, and esc closes it",
+                texts::help_text_boxes::LABEL_IMAGE,
+                texts::help_text_boxes::IMAGE,
             ),
+            ("page up/down", texts::help_text_boxes::SCROLL),
             (
-                "P",
-                "list the merged work that is not in your main branch yet. P again promotes it, \
-                 after a question. Nothing is pushed. `choreographer promote` does the same in a \
-                 shell",
-            ),
-            (
-                "A, D",
-                "while the top says that there is no AGENTS.md: A asks the planner to propose a task \
-                 that writes one, and D never shows this again for the project",
-            ),
-            (
-                "L",
-                "go to the next link that is visible in the pane with the focus: an address, a \
-                 task such as #85, an image, or a button that copies code. enter opens it, and esc \
-                 leaves",
-            ),
-            (
-                "I",
-                "open the next image that is visible in the pane with the focus, in your default \
-                 program. Agents open some while they work: the output, the conversation and the \
-                 review show them, and a click opens one, too",
-            ),
-            ("m", "write to the planner"),
-            ("n", "add a task yourself, without the planner"),
-            (
-                "H",
-                "put the selected task on hold, or release it. If its work has begun, pause it, \
-                 or let it go on. It asks for a reason, which may stay empty. A pause of more \
-                 than about an hour costs more tokens",
-            ),
-            (
-                "w",
-                "write to the worker of the selected task. A running worker stops what it is doing, \
-                 reads the message and goes on. If its work waits, is paused or has failed, it \
-                 reads the message when it goes on. The output and the review show all messages",
-            ),
-            (
-                "M",
-                "choose the model for a task that has not started, if your settings offer several",
-            ),
-            (
-                "F",
-                "choose whether the worker of a task that has not started shows its approach first. \
-                 The instructions of the task say what applies and why",
-            ),
-            (
-                "U",
-                "dissolve the group of the selected task. One worker does all tasks of a group \
-                 together; without it, each starts on its own",
-            ),
-            (
-                "T",
-                "choose the colors of the screen. It shows each theme while you move through the \
-                 list. enter or a click uses one until you quit, and esc goes back. With a, one \
-                 light and one dark theme follow the background of the terminal. y copies the \
-                 line that keeps the choice, for config.toml or choreographer.toml. Your own \
-                 themes are in themes.toml, next to config.toml",
-            ),
-            (
-                "E",
-                "see what connected agents, your own Claude Code or Codex sessions, may do in this \
-                 project. choreographer.toml can only ask for a permission. It counts after you \
-                 confirm it with enter and y, and until you revoke it with enter. It counts for \
-                 every connected agent of the project. tab switches to what these agents have \
-                 decided and why, where r marks one as read and a all of them",
-            ),
-            (
-                "p",
-                "pause or resume the project. While it is paused, running work is finished, nothing new \
-                 starts, and the planner and the agents of ideas answer no new messages. A line at \
-                 the top says so, and its button resumes, too",
-            ),
-            (
-                "q",
-                "leave: running work finishes in the background. It asks first if text is unsent",
-            ),
-            (
-                "R",
-                "while a usage limit is reached and work waits for it: try now, because the limit can \
-                 be lifted earlier. If it is still reached, the work waits again",
-            ),
-            (
-                "S",
-                "stop all work at once and leave. The work is kept, and goes on when you open the \
-                 project again",
-            ),
-            (
-                "r",
-                "while the screen says that the directory cannot be opened: try again, after you did \
-                 in another terminal what it says. If the daemon was stopped, start it again",
-            ),
-            (
-                "t",
-                "allow the commands of the project, after you have seen all of them. The button \
-                 does the same, but asks once more",
+                texts::help_text_boxes::LABEL_MOUSE,
+                texts::help_text_boxes::MOUSE,
             ),
         ],
     ),
     (
-        "Text boxes",
+        texts::help_ideas::TITLE,
         &[
-            ("enter", "send"),
+            ("/plan", texts::help_ideas::PLAN_COMMAND),
+            ("\u{2191} \u{2193}", texts::keys_now::CHOOSE_IDEA),
+            ("enter, m", texts::help_ideas::WRITE),
+            ("n", texts::keys_now::NEW_IDEA),
+            ("x, r", texts::help_ideas::CLOSE),
+            ("a, tab, X", texts::help_ideas::ANSWER),
+            ("J", texts::help_ideas::HAND_OVER),
+            ("d", texts::help_ideas::DECIDE_REST),
             (
-                "ctrl+j",
-                "new line. shift+enter and alt+enter do the same, if the terminal reports them",
+                texts::help_ideas::LABEL_DECISION,
+                texts::help_ideas::DECISION,
             ),
-            (
-                "ctrl+g",
-                "write the text in your own editor, from VISUAL or EDITOR in your shell. Save and \
-                 close it, and the text is in the box. Only enter sends it",
-            ),
-            (
-                "esc",
-                "leave the box and keep the text. A click on something else does the same",
-            ),
-            (
-                "\u{270e} unsent",
-                "the key that opened the box, or a click, continues the text",
-            ),
-            ("ctrl+u", "empty the box, which also discards the draft"),
-            ("ctrl+z, ctrl+y", "undo and redo. ctrl+shift+z is redo, too"),
-            (
-                "arrows",
-                "move. With alt or ctrl by word, and with shift they select",
-            ),
-            (
-                "home, end",
-                "start and end of the line. With ctrl, of the text",
-            ),
-            ("ctrl+w", "remove a word"),
-            (
-                "drag a file",
-                "add an image to a message, as PNG, JPEG, GIF or WebP, up to 10 MB each and 10 for a \
-                 message",
-            ),
-            (
-                "ctrl+v",
-                "add the image from the clipboard. Text is pasted with the key of the terminal",
-            ),
-            (
-                "[image 1: \u{2026} \u{2717}]",
-                "an image of the message. A click removes it, and so does backspace at the start \
-                 of the text, the last one first",
-            ),
-            ("page up/down", "scroll the text beside the box"),
-            ("mouse", "click to set the cursor, drag to select"),
+            ("A", texts::help_ideas::PLAN),
+            ("K", texts::help_ideas::STOP_ARCHITECT),
+            ("@architect", texts::help_ideas::ASK_ARCHITECT),
+            ("L, enter", texts::help_ideas::TASKS),
+            ("v", texts::help_ideas::SWITCH),
+            ("page up/down", texts::help_ideas::SCROLL),
+            (texts::key_hints::IDEAS_1_WAITS, texts::help_ideas::WAITING),
+            ("esc, i", texts::help_ideas::BACK),
         ],
     ),
     (
-        "Ideas: discuss something before it becomes tasks",
+        texts::help_board::TITLE,
         &[
+            ("On hold", texts::help_board::ON_HOLD),
+            ("Next", texts::help_board::NEXT),
+            (texts::help_board::LABEL_ORDER, texts::help_board::ORDER),
+            ("Working", texts::help_board::WORKING),
+            ("Needs you", texts::help_board::NEEDS_YOU),
+            ("Done", texts::help_board::DONE),
+            ("arrows", texts::help_board::MOVE),
+            ("enter", texts::help_board::OPEN),
             (
-                "/plan",
-                "at the start of a message to the planner, begins an idea with the rest of the \
-                 text. It has an agent and a conversation of its own, and changes nothing in the plan",
+                texts::help_board::LABEL_DRAG_CARD,
+                texts::help_board::DRAG_CARD,
             ),
-            ("\u{2191} \u{2193}", "choose an idea"),
-            (
-                "enter, m",
-                "write to it. In a small window, enter first opens its conversation",
-            ),
-            ("n", "begin a new idea"),
-            (
-                "x, r",
-                "close the idea without tasks, after a question, and open it again",
-            ),
-            (
-                "a, tab, X",
-                "answer its open question with the same list as for the planner, go to the next \
-                 question, or dismiss one without an answer",
-            ),
-            (
-                "J",
-                "let the architect decide the open question, or take it back. It works as for a \
-                 proposal",
-            ),
-            (
-                "d",
-                "let the agent decide the rest, after a question: it decides what is open and drafts \
-                 the tasks. Nothing is in the plan yet",
-            ),
-            (
-                "\u{2713} ... (you)",
-                "a decision, and who made it: you or the agent. [ and ] scroll the questions, the \
-                 decisions and the draft",
-            ),
-            (
-                "A",
-                "put the draft of the idea into the plan, after a question. In a draft, 1 is one of \
-                 its own tasks and #12 one of the plan. (new), (changed) and (removed) say what is \
-                 different since you wrote last",
-            ),
-            (
-                "K",
-                "stop the architect while it is asked, after a question",
-            ),
-            (
-                "@architect",
-                "begins a message to the architect, and the agent waits. It also works in the first \
-                 message of a new idea",
-            ),
-            (
-                "L, enter",
-                "select one of the tasks that came from the idea, and open it",
-            ),
-            (
-                "v",
-                "in a small window, switch between the conversation and the questions, decisions \
-                 and draft",
-            ),
-            (
-                "page up/down",
-                "scroll the conversation. G goes to its newest messages",
-            ),
-            (
-                "ideas: 1 waits",
-                "at the bottom of the screen: the agent of an idea answered, asks something, has \
-                 a draft for you or failed",
-            ),
-            (
-                "esc, i",
-                "go back. A text that you have not sent stays with its idea",
-            ),
+            ("shift+\u{2191} \u{2193}", texts::help_board::MOVE_CARD),
+            ("g", texts::help_board::GRAPH),
+            ("1 2 3", texts::help_board::PANES),
+            ("b, esc", texts::keys_now::CLOSE_BOARD),
         ],
     ),
     (
-        "Board: every task as a card in the column of its stage",
+        texts::help_used::TITLE,
         &[
             (
-                "On hold",
-                "does not start until it is released with H. Below are the tasks that wait for it",
+                texts::help_used::LABEL_NEW_CONTEXT,
+                texts::help_used::NEW_CONTEXT,
             ),
-            (
-                "Next",
-                "all coming tasks in the order in which they will probably start, and what each \
-                 one waits for. Work that was interrupted comes first",
-            ),
-            (
-                "1st, 2nd",
-                "the place of a task in this order. The number after it is that of the task",
-            ),
-            ("Working", "agents work on it, review it or merge it"),
-            (
-                "Needs you",
-                "a question, an approach, a review or a failure",
-            ),
-            ("Done", "the highest number is at the top"),
-            (
-                "arrows",
-                "move between cards and columns. h j k l do the same",
-            ),
-            (
-                "enter",
-                "show the card in the panes, where you can decide about it",
-            ),
-            (
-                "drag a card",
-                "in Next or On hold, change when its task starts. A line shows where it will be, \
-                 and below the board is why it cannot go further. esc cancels",
-            ),
-            (
-                "shift+\u{2191} \u{2193}",
-                "the same with the selected card, by one place",
-            ),
-            ("g", "close the board and show the graph"),
-            ("1 2 3", "close the board and go to that pane"),
-            ("b, esc", "close the board"),
+            (texts::help_used::LABEL_OUTPUT, texts::help_used::OUTPUT),
+            (texts::help_used::LABEL_CACHED, texts::help_used::CACHED),
+            (texts::help_used::LABEL_STEPS, texts::help_used::STEPS),
+            ("\u{2265}", texts::help_used::AT_LEAST),
+            ("arrows", texts::help_used::MOVE),
+            ("d, w, a", texts::help_used::DAYS),
+            ("$", texts::help_used::DOLLARS),
+            ("s", texts::help_used::MILESTONES),
+            ("g", texts::help_used::MAP),
+            ("[ or ]", texts::help_used::CHART),
+            ("enter", texts::help_used::OPEN),
+            ("f", texts::help_used::CONTEXT),
+            ("[ or ]", texts::help_used::OTHER_SESSION),
+            ("~", texts::help_used::ESTIMATED),
+            ("esc", texts::help_used::BACK),
+            ("u", texts::help_used::CLOSE),
         ],
     ),
     (
-        "What tokens and dollars were used for",
+        texts::help_panes::TITLE,
         &[
+            ("1 2 3, tab", texts::help_panes::FOCUS),
+            ("\u{2191} \u{2193}", texts::help_panes::SELECT),
             (
-                "new context",
-                "what the agents read for the first time. Together with the output, it decides \
-                 about the bars and the order",
+                texts::help_panes::LABEL_FINISHED,
+                texts::help_panes::FINISHED,
             ),
-            ("output", "what the agents wrote, including their thoughts"),
-            (
-                "cached",
-                "what they read again, which costs much less but is much more. c adds it to the \
-                 charts",
-            ),
-            (
-                "steps",
-                "how often the agent called its model. It reads everything again each time, so \
-                 many steps mean many cached tokens. Codex does not report them",
-            ),
-            (
-                "\u{2265}",
-                "at least this, because some runs were cut off, go on or reported nothing",
-            ),
-            ("arrows", "move in the list or in the map"),
-            ("d, w, a", "today, the last 7 days, or everything"),
-            (
-                "$",
-                "switch between tokens and dollars. These are list prices reported by Claude, and \
-                 with a subscription not your bill. The cost of Codex is unknown",
-            ),
-            ("s", "switch between tasks and milestones"),
-            (
-                "g",
-                "switch between the list and the map, in which each task is as large as its share",
-            ),
-            (
-                "[ or ]",
-                "choose a column of the chart to see its exact numbers. In the list, \u{2190} \
-                 \u{2192} do the same. A click does, too",
-            ),
-            (
-                "enter",
-                "show the tasks of a milestone, the runs of a task or of the planner, and from \
-                 there the task itself. A click does the same",
-            ),
-            (
-                "f",
-                "in the runs of a task or of the planner: show what fills the context of the \
-                 agent, and the largest files and results in it",
-            ),
-            (
-                "[ or ]",
-                "there: the session before, or the next one. A session goes on over several runs",
-            ),
-            (
-                "~",
-                "estimated from the length of the text. The size of the whole context is measured, \
-                 but Codex does not report it",
-            ),
-            ("esc", "back, and at last close the view"),
-            ("u", "close the view"),
+            ("enter, space", texts::help_panes::OPEN),
+            ("page up/down", texts::help_panes::SCROLL),
+            ("< >", texts::help_panes::HIDE),
+            ("Z", texts::help_panes::FOCUS_MODE),
+            ("+ -", texts::help_panes::WIDTH),
+            ("=", texts::help_panes::NORMAL_WIDTH),
         ],
     ),
     (
-        "Panes",
+        texts::help_conversation::TITLE,
         &[
-            ("1 2 3, tab", "focus the tasks, the details or the planner"),
+            ("enter", texts::help_conversation::WRITE),
+            ("\u{258e}", texts::help_conversation::MESSAGE),
+            ("@architect", texts::help_conversation::ASK_ARCHITECT),
             (
-                "\u{2191} \u{2193}",
-                "select a task, or scroll the other panes",
+                texts::help_conversation::LABEL_SENDING,
+                texts::help_conversation::SENDING,
             ),
             (
-                "\u{25b8} 12 finished",
-                "the finished tasks of a milestone. A click shows and hides them",
+                texts::help_conversation::LABEL_SENT,
+                texts::help_conversation::SENT,
             ),
             (
-                "enter, space",
-                "in the tasks, open the selected one. On a line of finished tasks, both keys show \
-                 and hide them",
-            ),
-            ("page up/down", "scroll the details, or the conversation"),
-            ("< >", "hide or show the tasks, or the conversation"),
-            (
-                "Z",
-                "switch the focus mode on or off: the pane with the focus keeps its colors, and the \
-                 others are dimmed, the one under the mouse less. It needs 24-bit colors and lasts \
-                 until you quit. `focus_mode = true` in config.toml turns it on at the start",
+                texts::help_conversation::LABEL_READ,
+                texts::help_conversation::READ,
             ),
             (
-                "+ -",
-                "make the pane with the focus wider or narrower. The middle takes from both sides. \
-                 In the picture of the graph, they zoom",
-            ),
-            (
-                "=",
-                "back to the normal widths. Widths and hidden panes are kept for the next start",
-            ),
-        ],
-    ),
-    (
-        "The conversation with the planner",
-        &[
-            ("enter", "write to the planner, like m"),
-            (
-                "\u{258e}",
-                "a message. Yours are on the right. The planner, the architect and connected \
-                 agents are on the left. The name and the time are above the first of several in a row",
-            ),
-            (
-                "@architect",
-                "begins a message that the architect answers instead of the planner, if \
-                 config.toml or choreographer.toml has [roles.architect]. The planner stays quiet until you write to it, \
-                 and then gets everything that you and the architect said",
-            ),
-            ("\u{25cb} Sending", "your message is on its way"),
-            (
-                "\u{2713} Sent",
-                "it is stored, and the planner reads it next",
-            ),
-            ("\u{2713}\u{2713} Read", "the planner works with it"),
-            (
-                "\u{2717} Not sent",
-                "it did not arrive. m, or a click, opens the text again",
+                texts::help_conversation::LABEL_NOT_SENT,
+                texts::help_conversation::NOT_SENT,
             ),
             (
                 "\u{2713} \u{2717} ? \u{2013} \u{b7}",
-                "something happened: merged, failed, it needs you, cancelled, or something else. \
-                 Click the number of a task to open it",
+                texts::help_conversation::EVENTS,
             ),
+            ("G", texts::help_conversation::NEWEST),
+            ("K", texts::help_conversation::STOP_ARCHITECT),
+            ("N", texts::help_conversation::START_FRESH),
+        ],
+    ),
+    (
+        texts::help_details::TITLE,
+        &[
+            ("v", texts::help_details::NEXT_VIEW),
+            ("e", texts::help_details::OPEN_ALL),
+            ("g", texts::help_details::GRAPH),
+            ("d", texts::help_details::FINISHED),
+            ("s", texts::help_details::PICTURE),
+            ("f", texts::help_details::FILL_WINDOW),
+            ("+ - =", texts::help_details::ZOOM),
+            ("arrows", texts::help_details::SELECT),
+            ("enter", texts::help_details::OPEN),
+            ("[ or ]", texts::help_details::LINKS),
+            ("backspace", texts::help_details::WAY_BACK),
             (
-                "G",
-                "go to the first new message, or to the end. The button below the messages does \
-                 the same, and is there while you read further up",
+                texts::help_details::LABEL_IMAGES,
+                texts::help_details::IMAGES,
             ),
+            ("c", texts::help_details::CANCEL),
+            ("x", texts::help_details::REJECT),
             (
-                "K",
-                "while the architect is asked: stop it, after a question. Its answer is lost, and \
-                 if the planner asked, it goes on without the advice. In an idea, it does the same",
+                texts::help_details::LABEL_LONG_TITLE,
+                texts::help_details::LONG_TITLE,
             ),
+            ("esc", texts::help_details::BACK),
+        ],
+    ),
+    (
+        texts::help_proposal::TITLE,
+        &[
+            ("a, x", texts::help_proposal::DECIDE),
+            ("J", texts::help_proposal::HAND_OVER),
+            ("esc", texts::help_proposal::PUT_ASIDE),
+        ],
+    ),
+    (
+        texts::help_approach::TITLE,
+        &[
+            ("a", texts::help_approach::APPROVE),
+            ("r", texts::help_approach::COMMENT),
+            ("page up/down", texts::help_approach::SCROLL),
+            ("c", texts::help_approach::CANCEL),
+        ],
+    ),
+    (
+        texts::help_so_far::TITLE,
+        &[
+            ("\u{2191} \u{2193}, [ or ]", texts::help_so_far::MOVE),
+            ("f", texts::keys_now::FILES),
+            ("\u{258c}", texts::help_so_far::NEW),
+        ],
+    ),
+    (
+        texts::help_review::TITLE,
+        &[
+            ("z", texts::help_review::WIDTH),
+            ("\u{2191} \u{2193}", texts::help_review::MOVE),
+            ("\u{2190} \u{2192}", texts::help_review::FILES),
+            ("[ or ]", texts::help_review::FILES_EVERYWHERE),
+            ("f", texts::help_review::OUTLINE),
+            (texts::help_review::LABEL_IMAGES, texts::help_review::IMAGES),
+            ("\u{2606}", texts::help_review::ADVISED),
+            ("c", texts::help_review::COMMENT),
+            ("r", texts::help_review::REQUEST_CHANGES),
+            ("a", texts::help_review::APPROVE),
+            ("x", texts::help_review::REJECT),
+            ("esc", texts::help_review::LEAVE),
+        ],
+    ),
+    (
+        texts::help_copy::TITLE,
+        &[
+            (texts::help_copy::LABEL_BUTTON, texts::help_copy::BUTTON),
+            ("C", texts::help_copy::NEWEST_CODE),
+            (texts::help_copy::LABEL_DRAG, texts::help_copy::DRAG),
             (
-                "N",
-                "start fresh, after a question: the planner writes short notes and goes on with \
-                 them, which costs less than a long session. Good before a long break. The \
-                 conversation stays visible",
+                texts::help_copy::LABEL_DOUBLE_CLICK,
+                texts::help_copy::DOUBLE_CLICK,
+            ),
+            ("esc, click", texts::help_copy::REMOVE_SELECTION),
+            ("ctrl+c", texts::help_copy::TEXT_BOX),
+            (
+                texts::help_copy::LABEL_NOTHING_ARRIVES,
+                texts::help_copy::NOTHING_ARRIVES,
             ),
         ],
     ),
     (
-        "Details: the selected task, in the middle",
+        texts::help_mouse::TITLE,
         &[
+            (texts::help_mouse::LABEL_MOVE, texts::help_mouse::MOVE),
+            (texts::help_mouse::LABEL_CLICK, texts::help_mouse::CLICK),
             (
-                "v",
-                "next view: output, changes so far, progress, approach, instructions, review, graph",
+                texts::help_mouse::LABEL_CLICK_AGAIN,
+                texts::help_mouse::CLICK_AGAIN,
             ),
             (
-                "e",
-                "in the output, open all long results and diffs, or close them",
-            ),
-            ("g", "graph of the open tasks, or back to the details"),
-            (
-                "d",
-                "in the graph, show the finished tasks, too, or hide them",
+                texts::help_mouse::LABEL_CLICK_LINES,
+                texts::help_mouse::CLICK_LINES,
             ),
             (
-                "s",
-                "in the graph, switch between the picture and the text, if the terminal can show \
-                 pictures",
+                texts::help_mouse::LABEL_CLICK_ROW,
+                texts::help_mouse::CLICK_ROW,
             ),
             (
-                "f",
-                "in the graph, give it the whole window, or bring back the panes. esc does that, too",
+                texts::help_mouse::LABEL_CLICK_LINK,
+                texts::help_mouse::CLICK_LINK,
             ),
             (
-                "+ - =",
-                "in the picture of the graph, zoom in, zoom out, or show everything again. The \
-                 wheel zooms to the pointer, dragging moves the picture, and shift with the wheel \
-                 moves it sideways",
+                texts::help_mouse::LABEL_WITH_TERMINAL,
+                texts::help_mouse::LINK_WITH_TERMINAL,
             ),
-            ("arrows", "in the graph, select a task"),
+            (texts::help_mouse::LABEL_WHEEL, texts::help_mouse::WHEEL),
             (
-                "enter",
-                "answer the question, or review finished work. In the graph, show the task",
+                texts::help_mouse::LABEL_DRAG_BAR,
+                texts::help_mouse::DRAG_BAR,
             ),
+            ("\u{2191} \u{2193}", texts::help_mouse::LONG_LINE),
+            (texts::help_mouse::LABEL_DRAG, texts::help_mouse::DRAG),
             (
-                "[ or ]",
-                "move through the tasks under Needs, Waits for and Needed by. enter opens the \
-                 selected one, and esc leaves the list",
+                texts::help_mouse::LABEL_DRAG_BORDER,
+                texts::help_mouse::DRAG_BORDER,
             ),
+            ("\u{2039} \u{203a}", texts::help_mouse::HIDE_PANE),
             (
-                "backspace",
-                "back to the task from which you opened this one, also over several steps",
-            ),
-            (
-                "Images",
-                "what a task shows its worker and reviewers. While you see the instructions of a \
-                 task, a dragged file or ctrl+v adds an image. A click opens one, and so do [ or ] \
-                 and enter. Its \u{2717}, or x after [ or ], removes it, after a question. Without a selected \
-                 image, x rejects finished work",
-            ),
-            ("c", "cancel the work as long as it is not finished"),
-            (
-                "x",
-                "reject finished work, from every view. With a selected image, remove that image",
-            ),
-            (
-                "long title",
-                "in a low pane, the instructions start with the whole title",
-            ),
-            ("esc", "back, and at last to the activity of the project"),
-        ],
-    ),
-    (
-        "Proposal to change the plan",
-        &[
-            ("a, x", "accept or reject it"),
-            (
-                "J",
-                "let the architect decide, if there is one. It works at once, and also for a question. \
-                 J again takes it back. If the architect leaves it to you, its advice is above the \
-                 answers",
-            ),
-            ("esc", "put it aside. o shows it again"),
-        ],
-    ),
-    (
-        "Approach: what a worker will do, before it changes anything",
-        &[
-            (
-                "a",
-                "approve it, and the worker starts. If it has questions, you answer them first in a \
-                 list, whose last step approves",
-            ),
-            (
-                "r",
-                "comment on it. The worker gets the comment with the answers that you have chosen so \
-                 far, and writes a new version. You cannot approve while a comment is unsent",
-            ),
-            (
-                "page up/down",
-                "scroll it, also below the list of its questions",
-            ),
-            ("c", "cancel the work"),
-        ],
-    ),
-    (
-        "Changes so far: everything that unfinished work has changed",
-        &[
-            (
-                "\u{2191} \u{2193}, [ or ]",
-                "move by line or by file, like in a review. You can comment when it is finished",
-            ),
-            ("f", "list the changed files, to jump to one"),
-            (
-                "\u{258c}",
-                "new since you last looked. It goes away when you leave the view and come back",
-            ),
-        ],
-    ),
-    (
-        "Review of finished work",
-        &[
-            (
-                "z",
-                "show the tasks and the conversation beside the review, or give it the whole width \
-                 again. It has the whole width when you open it, and the panes come back when you \
-                 leave it",
-            ),
-            (
-                "\u{2191} \u{2193}",
-                "move by line, when the details have the focus. page up/down moves faster",
-            ),
-            (
-                "\u{2190} \u{2192}",
-                "previous or next file, when the details have the focus",
-            ),
-            ("[ or ]", "the same, from every pane"),
-            (
-                "f",
-                "list the changed files, with the functions and types that were added (+), \
-                 changed (~) or removed (-) in Rust, Ruby, Python, JavaScript and TypeScript. \
-                 enter or a click jumps there, and esc goes back",
-            ),
-            (
-                "Images",
-                "what the workers and reviewers of this work opened, such as screenshots, the \
-                 newest first. e shows all of them, or only the first row again, and I opens one",
-            ),
-            (
-                "\u{2606}",
-                "what a connected agent recommends, at the top of the review. It is no decision: \
-                 you decide",
-            ),
-            ("c", "comment on the line"),
-            (
-                "r",
-                "send your comments and request changes, from every view",
-            ),
-            (
-                "a",
-                "approve and merge. This is not possible while there are comments",
-            ),
-            (
-                "x",
-                "reject the work, from every view. You can say why. Its branch is kept, comments are \
-                 not sent, and the task is on hold until you release it with H",
-            ),
-            (
-                "esc",
-                "leave. Comments are only kept if you do something else",
-            ),
-        ],
-    ),
-    (
-        "Copy text",
-        &[
-            (
-                "Copy",
-                "the button above a block of code copies all of it, exactly as it was written",
-            ),
-            (
-                "C",
-                "copy the newest code of the conversation. For other code, go to its button with L",
-            ),
-            (
-                "drag",
-                "select text in the conversation, the details or a review. It is copied when you \
-                 release the button. Go beyond the edge of the pane to scroll",
-            ),
-            (
-                "double click",
-                "copy a word, a path or an option. A third click copies the whole line",
-            ),
-            ("esc, click", "remove the selection"),
-            (
-                "ctrl+c",
-                "copy what is selected in a text box. Without a selection, it leaves",
-            ),
-            (
-                "nothing arrives",
-                "the terminal must allow programs to write to the clipboard, see the README. \
-                 Otherwise select with the terminal, see below",
-            ),
-        ],
-    ),
-    (
-        "Mouse",
-        &[
-            (
-                "move",
-                "what a click would press is a little brighter, and the pointer changes its shape \
-                 if the terminal can do that",
-            ),
-            (
-                "click",
-                "panes, tasks, cards, lines of a review, boxes of the graph, and every button. \u{25b8} marks what \
-                 is open",
-            ),
-            (
-                "click again",
-                "open what is selected. In a review, wait a moment, because a double click selects \
-                 a word",
-            ),
-            (
-                "click + 34 lines",
-                "in the output, open this result. A click on its title or on show less closes it",
-            ),
-            (
-                "click a row \u{2192}",
-                "in the details, open a task that this one needs or that needs it. The button \
-                 Back to leads back, until you select another task elsewhere",
-            ),
-            (
-                "click a link",
-                "open it in the browser. If its text is not the address, you see the address first \
-                 and are asked",
-            ),
-            (
-                "with the terminal",
-                "its own key and click open a link, too. You may have to hold shift as well",
-            ),
-            (
-                "wheel",
-                "scroll what is under the mouse, or move in a list, also while you write",
-            ),
-            (
-                "drag \u{2590}",
-                "scroll with the bar at the right edge. A click on the bar beside the handle moves \
-                 it there. At the end, the conversation and the output follow new lines again",
-            ),
-            (
-                "\u{2191} \u{2193}",
-                "at the left edge of a review, a long line goes on there. The arrows, page \
-                 up/down and the wheel show the rest. Shift and the wheel stay in this line",
-            ),
-            (
-                "drag",
-                "move the graph. Shift and the wheel move it sideways",
-            ),
-            (
-                "drag \u{2503}",
-                "move the border between two panes. A double click brings back the normal width",
-            ),
-            (
-                "\u{2039} \u{203a}",
-                "in the title of a pane, hide it. At the edge of the screen, show it again",
-            ),
-            (
-                "with the terminal",
-                "hold shift, or option or fn in some terminals, to select whole lines of the screen",
+                texts::help_mouse::LABEL_WITH_TERMINAL,
+                texts::help_mouse::SELECT_WITH_TERMINAL,
             ),
         ],
     ),
@@ -975,12 +495,12 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let inner = draw_background(frame, area, true);
     let title = Rect::new(area.x + 1, area.y, area.width, area.height.min(1));
     frame.render_widget(
-        Line::from(style::focused_title("Help")),
+        Line::from(style::focused_title(texts::help::TITLE)),
         title.intersection(area),
     );
     app.hits.borrow_mut().add_area(area, Area::Help);
     let width = inner.width as usize;
-    let mut lines: Vec<Line<'_>> = vec![style::section("How it works")];
+    let mut lines: Vec<Line<'_>> = vec![style::section(texts::help::STEPS_TITLE)];
     for (index, step) in STEPS.iter().enumerate() {
         let text = wrap(&format!("{} {step}", index + 1), width.saturating_sub(2));
         lines.extend(text.into_iter().map(|line| Line::from(format!("  {line}"))));
@@ -1021,9 +541,8 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
         add(heading, keys);
     }
     lines.push(Line::default());
-    lines.push(style::section("States of a task"));
-    let symbols = "? \u{25c6} \u{2717} need you, \u{25cf} goes on by itself, \u{25cb} waits, \
-                   \u{25a0} is on hold or paused";
+    lines.push(style::section(texts::help_states::TITLE));
+    let symbols = texts::help_states::SYMBOLS;
     let symbols = wrap(symbols, width.saturating_sub(2)).into_iter();
     lines.extend(symbols.map(|line| Line::from(format!("  {line}"))));
     for (state, text) in states() {
@@ -1050,9 +569,9 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     draw_scrollbar(frame, &app.hits, Scrolled::Help, inner, part);
     let hint = (count > visible).then_some(MORE.0);
     let mut hints = vec![
-        ("esc", "close the help"),
-        ("T", "themes"),
-        ("\u{2191}\u{2193}", "scroll"),
+        ("esc", texts::key_hints::CLOSE_HELP),
+        ("T", texts::key_hints::THEMES),
+        ("\u{2191}\u{2193}", texts::key_hints::SCROLL),
     ];
     hints.extend(hint.map(|_| MORE));
     let room = area.width.saturating_sub(draw_usage(frame, app, area));
@@ -1071,7 +590,7 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
         () if has_asked || !app.plan.proposals.is_empty() => 1,
         () => 0,
     };
-    let mut lines = vec![style::section("How to start")];
+    let mut lines = vec![style::section(texts::help::START_TITLE)];
     for (index, text) in STEPS.iter().enumerate() {
         let (mark, color) = match index.cmp(&step) {
             std::cmp::Ordering::Less => ("\u{2713}", Style::new().fg(theme::DONE)),

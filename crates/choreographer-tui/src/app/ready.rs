@@ -5,6 +5,7 @@ use crate::mouse::{Area, Target};
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::project::{MergedWork, ReadyForMain};
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -58,7 +59,7 @@ impl App {
         if self.ready_for_main().is_some() {
             self.ready = Some(Ready::default());
         } else {
-            self.notice = Some("No merged work waits for the main branch".into());
+            self.notice = Some(texts::notices::NOTHING_TO_PROMOTE.into());
         }
     }
 

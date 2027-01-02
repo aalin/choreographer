@@ -11,10 +11,11 @@ use choreographer_core::idea::IdeaId;
 use choreographer_core::protocol::Command;
 use choreographer_core::question::{Answer, QuestionId};
 use choreographer_core::topic::{self, Adviser, Topic};
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::borrow::Cow;
 
-const OVER: &str = "This question does not wait for an answer any more";
+const OVER: &str = texts::notices::QUESTION_OVER;
 
 /// A question, and whose it is. Workers, the planner and each idea number theirs separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,11 +310,11 @@ impl App {
         match outcome {
             Outcome::Ignored | Outcome::Done => {}
             Outcome::TooSoon => {
-                let text = "This has just appeared. Read it, then press enter again";
+                let text = texts::notices::QUESTION_NEW;
                 self.notice = Some(text.into());
             }
             Outcome::Nothing => {
-                self.notice = Some("Choose something first, or write your own answer".into());
+                self.notice = Some(texts::notices::NOTHING_CHOSEN.into());
             }
             Outcome::Write(writing) => self.open_form(Purpose::Answer {
                 asked,

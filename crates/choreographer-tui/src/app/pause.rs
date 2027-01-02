@@ -6,6 +6,7 @@ use crate::mouse::Target;
 use choreographer_core::assignment::{Assignment, AssignmentId};
 use choreographer_core::graph::{Progress, Readiness, TaskId};
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 
 impl App {
     /// Whether the user sees what is selected, so that a key can change it.
@@ -85,7 +86,7 @@ impl App {
                     .and_then(|work| work.state.may_be_paused().err());
                 self.notice = Some(match why {
                     Some(why) => format!("This cannot be paused: {why}"),
-                    None => "Select a task to put it on hold, or to pause its work".into(),
+                    None => texts::notices::NO_TASK_TO_PAUSE.into(),
                 });
             }
         }
@@ -95,9 +96,9 @@ impl App {
     /// Why a reason for a pause cannot be sent any more.
     pub(super) fn pause_over(&self, id: AssignmentId) -> Option<&'static str> {
         match self.assignments.iter().find(|work| work.id == id) {
-            Some(work) if work.pause.is_some() => Some("This work is paused already"),
+            Some(work) if work.pause.is_some() => Some(texts::notices::WORK_PAUSED),
             Some(work) if work.state.may_be_paused().is_ok() => None,
-            _ => Some("This work cannot be paused any more"),
+            _ => Some(texts::notices::WORK_NOT_PAUSABLE),
         }
     }
 

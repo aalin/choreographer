@@ -12,6 +12,7 @@ use choreographer_core::protocol::Command;
 use choreographer_core::question;
 use choreographer_core::search::{Hit, Kind};
 use choreographer_core::settled::{Settled, SettledId, SettledPage, SettledRead, Subject, Work};
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 use std::cell::Cell;
 
@@ -360,7 +361,7 @@ impl App {
             Subject::Approach { work, .. } => self.go_to_work(work, true),
             Subject::IdeaQuestion { idea, .. } => {
                 if self.ideas.find(*idea).is_none() {
-                    self.notice = Some("This idea does not exist any more".into());
+                    self.notice = Some(texts::notices::IDEA_GONE.into());
                     return Vec::new();
                 }
                 self.permission_list = None;
@@ -399,7 +400,7 @@ impl App {
             task => Some(task),
         };
         let Some(selection) = selection else {
-            self.notice = Some("This task is not in the plan any more".into());
+            self.notice = Some(texts::notices::TASK_GONE.into());
             return;
         };
         self.permission_list = None;

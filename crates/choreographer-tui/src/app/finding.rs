@@ -13,6 +13,7 @@ use crate::view::state::{self, State};
 use choreographer_core::protocol::Command;
 use choreographer_core::queue::Queue;
 use choreographer_core::search::{Hit, Kind};
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -338,7 +339,7 @@ impl App {
             let is_there = rows.iter().any(|row| row.selection == chosen);
             find.chosen = is_there.then_some(Goal::Show(chosen));
             if !is_there {
-                self.notice = Some("The chosen task is not in the plan any more".into());
+                self.notice = Some(texts::notices::CHOSEN_TASK_GONE.into());
             }
         }
         find.rows = rows;

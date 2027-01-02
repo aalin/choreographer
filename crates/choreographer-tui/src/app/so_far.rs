@@ -7,6 +7,7 @@ use crate::review::Reviewing;
 use crate::selection::Region;
 use choreographer_core::assignment::{AssignmentId, AssignmentState};
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 
 /// After the review took the place of the changes so far, keys can still be meant for these. This
@@ -67,7 +68,7 @@ impl App {
         if !self.led.is_some_and(is_new) {
             return false;
         }
-        let text = "The work was finished just now, and this is its review. Press the key again";
+        let text = texts::notices::WORK_NOW_IN_REVIEW;
         self.notice = Some(text.into());
         true
     }

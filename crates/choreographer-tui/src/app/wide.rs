@@ -5,6 +5,7 @@
 use super::{App, View};
 use crate::panes::Columns;
 use choreographer_core::assignment::AssignmentId;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 
 /// What has the whole width.
@@ -64,8 +65,11 @@ impl App {
             return None;
         }
         match self.panes.is_middle_alone() {
-            true => self.panes.can_end_room().then_some("show panes"),
-            false => Some("whole width"),
+            true => self
+                .panes
+                .can_end_room()
+                .then_some(texts::key_hints::SHOW_PANES),
+            false => Some(texts::key_hints::WHOLE_WIDTH),
         }
     }
 

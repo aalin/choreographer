@@ -7,6 +7,7 @@ use choreographer_core::draft::{is_same, misfit, name, title};
 use choreographer_core::graph::{Edit, TaskId};
 use choreographer_core::idea::{IdeaId, IdeaState};
 use choreographer_core::protocol::{Command, Plan};
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 
 /// Puts the draft into the plan, after a question.
@@ -113,9 +114,9 @@ impl App {
             return;
         };
         let problem = match (idea.summary.state, &idea.drafted.misfit) {
-            (IdeaState::Planned, _) => "The tasks of this idea are in the plan already".into(),
-            (IdeaState::Closed, _) => "This idea is closed. Press r to open it again".into(),
-            _ if !idea.has_draft() => "This idea has no draft yet".into(),
+            (IdeaState::Planned, _) => texts::notices::IDEA_PLANNED.into(),
+            (IdeaState::Closed, _) => texts::notices::IDEA_CLOSED_REOPEN.into(),
+            _ if !idea.has_draft() => texts::notices::IDEA_WITHOUT_DRAFT.into(),
             (_, Some(misfit)) => format!(
                 "The draft does not fit the plan any more: {misfit}. Ask the agent for a new one"
             ),
@@ -144,11 +145,11 @@ impl App {
         let idea = self.ideas.find(*id);
         let problem = match idea {
             Some(idea) if idea.is_open() && idea.drafted.edits != *asked => {
-                "The draft has changed. Read it again before you put it into the plan"
+                texts::notices::DRAFT_CHANGED
             }
             Some(idea) if idea.can_be_planned() => return,
-            Some(idea) if idea.is_open() => "The draft does not fit the plan any more",
-            _ => "This idea is not open any more",
+            Some(idea) if idea.is_open() => texts::notices::DRAFT_MISFIT,
+            _ => texts::notices::IDEA_NOT_OPEN,
         };
         self.confirming = None;
         self.notice = Some(problem.into());

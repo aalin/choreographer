@@ -70,6 +70,7 @@ use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::listed;
 use choreographer_core::search;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
@@ -88,7 +89,7 @@ const UNSENT: &str = "\u{270e}";
 const USAGE_RUNS: usize = 8;
 
 /// Shown if a text has more lines than fit.
-const MORE: Hint = ("page up/down", "scroll");
+const MORE: Hint = ("page up/down", texts::key_hints::SCROLL);
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     theme::draw_with(app.shown_theme().clone());
@@ -306,7 +307,7 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
         }
     }
     let mut end = line.right();
-    for (key, name) in [('b', "Board"), ('u', "Usage")] {
+    for (key, name) in [('b', texts::buttons::BOARD), ('u', texts::buttons::USAGE)] {
         let target = Target::Key(KeyCode::Char(key).into());
         // Both places are always there. The place does not depend on the panes that slide.
         let is_here = match key {
@@ -333,7 +334,7 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
     }
     // Everything else in the title is more important.
     if app.can_dim() && place.tabs.contains(&Pane::Details) {
-        let text = style::toggle("Z", "Focus", app.focus_mode.is_on());
+        let text = style::toggle("Z", texts::buttons::FOCUS_MODE, app.focus_mode.is_on());
         let width = style::width(&text);
         let start = end.saturating_sub(width);
         if x <= start {
@@ -656,27 +657,27 @@ fn is_to_agent(purpose: &Purpose) -> bool {
 /// terminal with 120 columns.
 fn invitation(app: &App, purpose: &Purpose) -> &'static str {
     match (purpose, app.has_architect()) {
-        (Purpose::Idea(None), true) => "Describe your idea or ask @architect",
-        (Purpose::Idea(None), false) => "Describe your idea",
-        (Purpose::Idea(Some(_)), true) => "Write about this idea or to @architect",
-        (Purpose::Idea(Some(_)), false) => "Write about this idea",
-        (_, true) => "Write to planner or @architect",
-        (_, false) => "Write to the planner",
+        (Purpose::Idea(None), true) => texts::text_boxes::INVITE_IDEA_OR_ARCHITECT,
+        (Purpose::Idea(None), false) => texts::text_boxes::INVITE_IDEA,
+        (Purpose::Idea(Some(_)), true) => texts::text_boxes::INVITE_ABOUT_IDEA_OR_ARCHITECT,
+        (Purpose::Idea(Some(_)), false) => texts::text_boxes::INVITE_ABOUT_IDEA,
+        (_, true) => texts::text_boxes::INVITE_PLANNER_OR_ARCHITECT,
+        (_, false) => texts::text_boxes::INVITE_PLANNER,
     }
 }
 
 fn form_title(app: &App, form: &Form) -> String {
     if is_for_architect(form) {
-        return " Ask the architect ".into();
+        return texts::text_boxes::TITLE_FOR_ARCHITECT.into();
     }
     // What is written already says who gets it.
     if app.has_architect() && form.is_empty() && is_to_agent(&form.purpose) {
         return format!(" {} ", invitation(app, &form.purpose));
     }
     match &form.purpose {
-        Purpose::Message => " Write to the planner ".into(),
-        Purpose::Idea(None) => " Describe your idea ".into(),
-        Purpose::Idea(Some(_)) => " Write about this idea ".into(),
+        Purpose::Message => texts::text_boxes::INVITE_PLANNER.into(),
+        Purpose::Idea(None) => texts::text_boxes::INVITE_IDEA.into(),
+        Purpose::Idea(Some(_)) => texts::text_boxes::INVITE_ABOUT_IDEA.into(),
         Purpose::Comment {
             assignment,
             row,
@@ -700,7 +701,7 @@ fn form_title(app: &App, form: &Form) -> String {
             let name = app.name(*assignment);
             format!(" What has to be different in {name}? ")
         }
-        Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
+        Purpose::Rejection { .. } => texts::text_boxes::TITLE_REJECTION.into(),
         Purpose::RejectWork { assignment } => {
             let name = app.name(*assignment);
             format!(" Why reject {name}? This may stay empty ")
@@ -715,7 +716,7 @@ fn form_title(app: &App, form: &Form) -> String {
         Purpose::Worker { assignment } => {
             format!(" Write to the worker of {} ", app.name(*assignment))
         }
-        Purpose::Title => " New task: title ".into(),
+        Purpose::Title => texts::text_boxes::TITLE_NEW_TASK.into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
         Purpose::Answer {
             asked,
@@ -785,9 +786,13 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     let width = usize::from(title.width);
     let spans = match form.over {
         _ if !has_focus => {
-            let mut spans = vec![" Unsent message ".fg(theme::HEADING).bold()];
+            let mut spans = vec![
+                format!(" {} ", texts::text_boxes::TITLE_UNSENT)
+                    .fg(theme::HEADING)
+                    .bold(),
+            ];
             let start = style::width(&spans);
-            let button = style::action("m", "continue");
+            let button = style::action("m", texts::key_hints::CONTINUE);
             let place = Rect::new(title.x + start, title.y, style::width(&button), 1);
             let key = KeyCode::Char('m').into();
             let mut hits = app.hits.borrow_mut();
@@ -813,7 +818,9 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
         let width = |text| style::width(&style::action(name, text));
         // It may cover the space behind the title.
         let room = (area.right() + 1).saturating_sub(title.x + used);
-        let text = [long, "edit"].into_iter().find(|text| width(text) <= room);
+        let text = [long, texts::key_hints::OWN_EDITOR_SHORT]
+            .into_iter()
+            .find(|text| width(text) <= room);
         if let Some(text) = text.filter(|_| has_cursor) {
             hints.remove(index);
             let place = Rect::new(
@@ -916,7 +923,7 @@ fn notes(app: &App) -> Vec<Note> {
         let text = text.trim().lines().next().unwrap_or_default().to_owned();
         Note {
             text: format!("Unsent {what}: {text}"),
-            button: style::action(&key.to_string(), "continue"),
+            button: style::action(&key.to_string(), texts::key_hints::CONTINUE),
             target: Target::Key(KeyCode::Char(key).into()),
         }
     };
@@ -937,7 +944,7 @@ fn notes(app: &App) -> Vec<Note> {
                         let mut note = note(&what, form, 'c');
                         note.target = Target::Row(*row);
                         if *row != reviewing.cursor {
-                            note.button = style::button("go to it");
+                            note.button = style::button(texts::buttons::GO_TO_COMMENT);
                         }
                         note
                     }
@@ -991,8 +998,8 @@ fn notes(app: &App) -> Vec<Note> {
 
 fn unsent_choice() -> Note {
     Note {
-        text: "You have chosen something, but not sent it".into(),
-        button: style::action("a", "continue"),
+        text: texts::text_boxes::UNSENT_CHOICE.into(),
+        button: style::action("a", texts::key_hints::CONTINUE),
         target: Target::Key(KeyCode::Char('a').into()),
     }
 }
@@ -1094,7 +1101,7 @@ fn cut(text: &str, width: usize) -> String {
 type Hint = (&'static str, &'static str);
 
 /// Opens the text of a box in the user's own editor.
-const OWN_EDITOR: Hint = ("ctrl+g", "editor");
+const OWN_EDITOR: Hint = ("ctrl+g", texts::key_hints::OWN_EDITOR);
 
 /// The key with this name, which a click on it presses. See [`sentence::keys`] for several.
 fn key(name: &str) -> Option<KeyEvent> {
@@ -1142,7 +1149,10 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(help_width)]).areas(line);
     draw_hints(frame, app, &hints, left, Target::Key);
     if has_help {
-        frame.render_widget(Line::from(style::action("?", "help")), right);
+        frame.render_widget(
+            Line::from(style::action("?", texts::key_hints::HELP)),
+            right,
+        );
         let key = KeyCode::Char('?').into();
         app.hits.borrow_mut().add(right, Target::Key(key));
     }
@@ -1152,11 +1162,11 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
 /// readable, so it can take several lines.
 fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
     let quiet = |text: &str| {
-        let text = cut(text, screen.width.into());
+        let text = cut(&format!(" {text}"), screen.width.into());
         (vec![Line::from(text.fg(theme::SECONDARY))], Vec::new())
     };
     if app.confirming.is_some() {
-        return quiet(" Please answer the question first. Any other key or click means no.");
+        return quiet(texts::notices::ANSWER_FIRST);
     }
     if let Some(copied) = &app.copied {
         let text = cut(&format!(" {copied}"), screen.width.into());
@@ -1169,45 +1179,42 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         let room = usize::from(screen.width).saturating_sub(9);
         let (text, color) = match held.landing.map(|landing| landing.reason) {
             Some(Some(reason)) => (reason, theme::NEEDS_YOU),
-            Some(None) => (
-                "Release to put it there. esc cancels.".into(),
-                theme::SECONDARY,
-            ),
-            None => ("Released here, nothing changes.".into(), theme::SECONDARY),
+            Some(None) => (texts::notices::RELEASE_TO_MOVE.into(), theme::SECONDARY),
+            None => (texts::notices::RELEASE_FOR_NOTHING.into(), theme::SECONDARY),
         };
         let text = cut(&format!(" {text}"), room);
         return (vec![Line::from(text.fg(color))], Vec::new());
     }
     let (message, color) = match &app.notice {
         Some(notice) => (notice.as_str(), theme::FAILED),
-        None if app.stop_request.is_some() => ("Stopping...", theme::NEEDS_YOU),
+        None if app.stop_request.is_some() => (texts::notices::STOPPING, theme::NEEDS_YOU),
         None if app.find.is_some() => {
-            return quiet(" All keys go to the search. Closing it changes nothing.");
+            return quiet(texts::notices::KEYS_GO_TO_SEARCH);
         }
         None if app.ready.is_some() => {
-            return quiet(" All keys go to the list. Closing it changes nothing.");
+            return quiet(texts::notices::KEYS_GO_TO_LIST);
         }
         None if app.theme_list.is_some() => {
-            return quiet(" All keys go to the list. Closing it brings back your colors.");
+            return quiet(texts::notices::KEYS_GO_TO_THEMES);
         }
         None if app
             .permission_list
             .as_ref()
             .is_some_and(|list| list.asks.is_some()) =>
         {
-            return quiet(" Please answer the question first. Any other key or click means no.");
+            return quiet(texts::notices::ANSWER_FIRST);
         }
         None if app.permission_list.is_some() => {
-            return quiet(" All keys go to the list. Closing it changes nothing.");
+            return quiet(texts::notices::KEYS_GO_TO_LIST);
         }
         None if app.files.is_some() => {
-            return quiet(" All keys go to the list. Closing it changes nothing.");
+            return quiet(texts::notices::KEYS_GO_TO_LIST);
         }
         None if app.form.is_some() => {
-            return quiet(" All keys go to the text box. It keeps your text when you leave it.");
+            return quiet(texts::notices::KEYS_GO_TO_TEXT_BOX);
         }
         None if app.help == Help::Short => {
-            return quiet(" Close this list first, then use its keys.");
+            return quiet(texts::notices::KEYS_GO_TO_HELP);
         }
         None if app.help == Help::Complete => return (vec![Line::default()], Vec::new()),
         None => return (Vec::new(), hints(app)),
@@ -1236,28 +1243,30 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
         Purpose::Answer {
             writing: Writing::Comment,
             ..
-        } => "add",
-        Purpose::Answer { .. } if is_multiple => "add",
-        Purpose::Answer { .. } if list.is_some_and(|list| list.topics().len() > 1) => "continue",
+        } => texts::key_hints::ADD,
+        Purpose::Answer { .. } if is_multiple => texts::key_hints::ADD,
+        Purpose::Answer { .. } if list.is_some_and(|list| list.topics().len() > 1) => {
+            texts::key_hints::CONTINUE
+        }
         Purpose::Answer {
             asked: Asked::Approach(..),
             ..
-        } => "approve",
-        Purpose::Title => "continue",
-        Purpose::Hold { .. } => "put on hold",
-        Purpose::Pause { .. } => "pause",
-        Purpose::RejectWork { .. } => "reject",
-        Purpose::Comment { .. } => "add",
-        _ => "send",
+        } => texts::key_hints::APPROVE,
+        Purpose::Title => texts::key_hints::CONTINUE,
+        Purpose::Hold { .. } => texts::key_hints::PUT_ON_HOLD,
+        Purpose::Pause { .. } => texts::key_hints::PAUSE,
+        Purpose::RejectWork { .. } => texts::key_hints::REJECT,
+        Purpose::Comment { .. } => texts::key_hints::ADD,
+        _ => texts::key_hints::SEND,
     };
-    let mut hints = vec![("enter", enter), ("esc", "leave")];
+    let mut hints = vec![("enter", enter), ("esc", texts::key_hints::LEAVE)];
     if !form.purpose.is_one_line() {
-        hints.push(("ctrl+j", "new line"));
+        hints.push(("ctrl+j", texts::key_hints::NEW_LINE));
         hints.push(OWN_EDITOR);
     }
-    hints.push(("ctrl+u", "empty"));
+    hints.push(("ctrl+u", texts::key_hints::EMPTY));
     if is_to_agent(&form.purpose) {
-        hints.push(("ctrl+v", "add image"));
+        hints.push(("ctrl+v", texts::key_hints::ADD_IMAGE));
     }
     hints
 }
@@ -1269,67 +1278,67 @@ fn hints(app: &App) -> Vec<Hint> {
     }
     let mut hints = Vec::new();
     if app.connection == Connection::DaemonStopped {
-        hints.push(("r", "start the daemon"));
+        hints.push(("r", texts::key_hints::START_DAEMON));
     }
     if app.decisions().iter().any(|one| !one.is_open) {
-        hints.push(("o", "decide"));
+        hints.push(("o", texts::key_hints::DECIDE));
     }
     let is_connected = app.connection == Connection::Connected;
     let has_panes = !app.covers_panes();
     // Otherwise the box for messages is visible anyway.
     if is_connected && app.panes.columns.get() == Columns::Three && has_panes {
         hints.push(match app.draft(&Purpose::Message) {
-            Some(_) => ("m", "continue message"),
-            None => ("m", "write to planner"),
+            Some(_) => ("m", texts::key_hints::CONTINUE_MESSAGE),
+            None => ("m", texts::key_hints::MESSAGE),
         });
     }
     if has_panes {
-        hints.push(("b", "board"));
-        hints.push(("u", "usage"));
+        hints.push(("b", texts::key_hints::BOARD));
+        hints.push(("u", texts::key_hints::USAGE));
     }
     if !app.ideas.is_open() {
         let name = match app.ideas.waiting() {
-            0 => "ideas",
-            1 => "ideas: 1 waits",
-            2 => "ideas: 2 wait",
-            3 => "ideas: 3 wait",
-            _ => "ideas: many wait",
+            0 => texts::key_hints::IDEAS,
+            1 => texts::key_hints::IDEAS_1_WAITS,
+            2 => texts::key_hints::IDEAS_2_WAIT,
+            3 => texts::key_hints::IDEAS_3_WAIT,
+            _ => texts::key_hints::IDEAS_MANY_WAIT,
         };
         if has_panes || app.ideas.waiting() > 0 {
             hints.push(("i", name));
         }
     }
-    hints.push(("q", "leave"));
+    hints.push(("q", texts::key_hints::LEAVE));
     // There, the key begins an idea.
     if is_connected && !app.ideas.is_open() {
         hints.push(match app.draft(&Purpose::Title) {
-            Some(_) => ("n", "continue new task"),
-            None => ("n", "new task"),
+            Some(_) => ("n", texts::key_hints::CONTINUE_NEW_TASK),
+            None => ("n", texts::key_hints::NEW_TASK),
         });
     }
     if is_connected {
         hints.push(match app.is_running() {
-            true => ("p", "pause"),
-            false => ("p", "resume"),
+            true => ("p", texts::key_hints::PAUSE),
+            false => ("p", texts::key_hints::RESUME),
         });
         if app.waits_for_limit() {
             hints.push(TRY_NOW);
         }
-        hints.push(("S", "stop"));
+        hints.push(("S", texts::key_hints::STOP));
         if app.new_permissions() > 0 {
-            hints.push(("E", "permissions"));
+            hints.push(("E", texts::key_hints::PERMISSIONS));
         } else if app.new_decisions() > 0 && !app.hits.borrow().shows(Target::Decisions) {
             // The first line has no room for the button.
-            hints.push(("E", "new decisions"));
+            hints.push(("E", texts::key_hints::NEW_DECISIONS));
         }
     }
     if has_panes {
-        hints.push(("tab", "next pane"));
+        hints.push(("tab", texts::key_hints::NEXT_PANE));
     }
     if app.can_dim() {
         hints.push(match app.focus_mode.is_on() {
-            true => ("Z", "end focus mode"),
-            false => ("Z", "focus mode"),
+            true => ("Z", texts::key_hints::END_FOCUS_MODE),
+            false => ("Z", texts::key_hints::FOCUS_MODE),
         });
     }
     hints
@@ -1347,16 +1356,16 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
     if let Some(verb) = app.linked_verb().filter(|_| app.panes.focused() == pane) {
         hints.extend([
             ("enter", verb),
-            ("L", "next link"),
-            ("esc", "leave the links"),
+            ("L", texts::key_hints::NEXT_LINK),
+            ("esc", texts::key_hints::LEAVE_LINKS),
         ]);
         return hints;
     }
     let line = app.focused_line().filter(|_| pane == Pane::Tasks);
     if let Some((_, is_open)) = line {
         hints.push(match is_open {
-            true => ("enter", "hide finished"),
-            false => ("enter", "show finished"),
+            true => ("enter", texts::key_hints::HIDE_FINISHED),
+            false => ("enter", texts::key_hints::SHOW_FINISHED),
         });
     }
     hints.extend(match pane {
@@ -1364,19 +1373,21 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
         Pane::Tasks if !app.panes.is_visible(Pane::Details) => {
             let mut hints: Vec<_> = hold_hint(app).into_iter().collect();
             if app.panes.focused() == Pane::Tasks && line.is_none() && app.selection.is_some() {
-                hints.push(("enter", "details"));
+                hints.push(("enter", texts::key_hints::DETAILS));
             }
             hints
         }
         Pane::Planner => {
-            let fresh = app.can_start_fresh().then_some(("N", "start fresh"));
+            let fresh = app
+                .can_start_fresh()
+                .then_some(("N", texts::key_hints::START_FRESH));
             let image = app.has_seen(pane).then_some(OPEN_IMAGE);
             fresh.into_iter().chain(image).collect()
         }
         Pane::Tasks => Vec::new(),
     });
     if has_more && pane == Pane::Tasks {
-        hints.push(("\u{2191}\u{2193}", "more"));
+        hints.push(("\u{2191}\u{2193}", texts::key_hints::MORE));
     } else if has_more {
         hints.push(MORE);
     }
@@ -1384,25 +1395,28 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
 }
 
 /// Works while something waits for the limit of a provider.
-const TRY_NOW: Hint = ("R", "try now");
+const TRY_NOW: Hint = ("R", texts::key_hints::TRY_NOW);
 
 /// Works in the pane with the focus.
-const OPEN_IMAGE: Hint = ("I", "open image");
+const OPEN_IMAGE: Hint = ("I", texts::key_hints::OPEN_IMAGE);
 
 fn details_hints(app: &App) -> Vec<Hint> {
     if app.model_list.is_some() {
         return vec![
-            ("\u{2191}\u{2193}", "move"),
-            ("enter", "choose"),
-            ("esc", "keep"),
+            ("\u{2191}\u{2193}", texts::key_hints::MOVE),
+            ("enter", texts::key_hints::CHOOSE),
+            ("esc", texts::key_hints::KEEP),
         ];
     }
     let mut hints = Vec::new();
     match app.related_row() {
-        Some(Row::Task(..)) => hints.push(("enter", "open task")),
-        Some(Row::Fold(_)) => hints.push(("enter", "more or fewer")),
+        Some(Row::Task(..)) => hints.push(("enter", texts::key_hints::OPEN_TASK)),
+        Some(Row::Fold(_)) => hints.push(("enter", texts::key_hints::MORE_OR_FEWER)),
         Some(Row::Image(_)) => {
-            hints.extend([("enter", "open image"), ("x", "remove image")]);
+            hints.extend([
+                ("enter", texts::key_hints::OPEN_IMAGE),
+                ("x", texts::key_hints::REMOVE_IMAGE),
+            ]);
         }
         None => {}
     }
@@ -1411,57 +1425,57 @@ fn details_hints(app: &App) -> Vec<Hint> {
     hints.extend(work_hints(app).into_iter().filter(is_free));
     if let Some((is_shown, _)) = app.graph_finished().filter(|_| app.graph_has_focus()) {
         hints.push(match is_shown {
-            true => ("d", "hide finished"),
-            false => ("d", "show finished"),
+            true => ("d", texts::key_hints::HIDE_FINISHED),
+            false => ("d", texts::key_hints::SHOW_FINISHED),
         });
     }
     if let Some(is_picture) = app.picture_switch().filter(|_| app.graph_has_focus()) {
         hints.push(match is_picture {
-            true => ("s", "show as text"),
-            false => ("s", "show as picture"),
+            true => ("s", texts::key_hints::SHOW_AS_TEXT),
+            false => ("s", texts::key_hints::SHOW_AS_PICTURE),
         });
     }
     if let Some(is_full) = app.graph_fills().filter(|_| app.graph_has_focus()) {
         hints.push(match is_full {
-            true => ("f", "show panes"),
-            false => ("f", "fill window"),
+            true => ("f", texts::key_hints::SHOW_PANES),
+            false => ("f", texts::key_hints::FILL_WINDOW),
         });
     }
     if app.graph_zooms() {
-        hints.push(("+ or -", "zoom"));
+        hints.push(("+ or -", texts::key_hints::ZOOM));
         if app.graph_view.is_zoomed() {
-            hints.push(("=", "show all"));
+            hints.push(("=", texts::key_hints::SHOW_ALL));
         }
     }
     hints.extend(hold_hint(app));
-    hints.extend(app.model_task().map(|_| ("M", "model")));
+    hints.extend(app.model_task().map(|_| ("M", texts::key_hints::MODEL)));
     // The instructions say what applies now.
     if let Some((task, _)) = app.holdable()
         && app.view() == View::Instructions
     {
         hints.push(match app.needs_approach(task) {
-            true => ("F", "no approach first"),
-            false => ("F", "approach first"),
+            true => ("F", texts::key_hints::NO_APPROACH_FIRST),
+            false => ("F", texts::key_hints::APPROACH_FIRST),
         });
     }
     if app.view() == View::Output && app.output.can_fold() {
         hints.push(match app.output.all_open() {
-            true => ("e", "close all"),
-            false => ("e", "open all"),
+            true => ("e", texts::key_hints::CLOSE_ALL),
+            false => ("e", texts::key_hints::OPEN_ALL),
         });
     }
     if app.view() == View::Review && app.seen.can_fold.get() {
         hints.push(match app.seen.shows_all {
-            true => ("e", "fewer images"),
-            false => ("e", "all images"),
+            true => ("e", texts::key_hints::FEWER_IMAGES),
+            false => ("e", texts::key_hints::ALL_IMAGES),
         });
     }
     hints.extend(app.has_seen(Pane::Details).then_some(OPEN_IMAGE));
     if app.has_related() {
-        hints.push(("[ or ]", "to linked task"));
+        hints.push(("[ or ]", texts::key_hints::TO_LINKED_TASK));
     }
     if app.views().len() > 2 {
-        hints.push(("v", "next view"));
+        hints.push(("v", texts::key_hints::NEXT_VIEW));
     }
     hints
 }
@@ -1472,15 +1486,24 @@ fn details_hints(app: &App) -> Vec<Hint> {
 fn hold_hint(app: &App) -> Vec<Hint> {
     let Some((task, is_on_hold)) = app.holdable() else {
         let hint = app.pausable().map(|(_, is_paused)| match is_paused {
-            true => ("H", "resume"),
-            false => ("H", "pause"),
+            true => ("H", texts::key_hints::RESUME),
+            false => ("H", texts::key_hints::PAUSE),
         });
-        let write = app.writable().map(|_| ("w", "write to worker"));
+        let write = app
+            .writable()
+            .map(|_| ("w", texts::key_hints::MESSAGE_TO_WORKER));
         return write.into_iter().chain(hint).collect();
     };
-    let mut hints = vec![("H", if is_on_hold { "release" } else { "hold" })];
+    let mut hints = vec![(
+        "H",
+        if is_on_hold {
+            texts::key_hints::RELEASE
+        } else {
+            texts::key_hints::HOLD
+        },
+    )];
     if app.plan.graph.group_of(task).is_some() {
-        hints.push(("U", "dissolve group"));
+        hints.push(("U", texts::key_hints::DISSOLVE_GROUP));
     }
     hints
 }
@@ -1489,55 +1512,65 @@ fn hold_hint(app: &App) -> Vec<Hint> {
 /// the user are in the place for decisions.
 fn work_hints(app: &App) -> Vec<Hint> {
     if app.shown_proposal().is_some() || app.shown_question().is_some() {
-        return vec![("esc", "put aside")];
+        return vec![("esc", texts::key_hints::PUT_ASIDE)];
     }
     // The arrows belong to the pane with the focus, and the brackets work everywhere.
     let keys = match app.panes.focused() {
         Pane::Details => "\u{2190} \u{2192}",
         Pane::Tasks | Pane::Planner => "[ or ]",
     };
-    let files = (keys, "prev/next file");
+    let files = (keys, texts::key_hints::OTHER_FILE);
     if app.reviewing().is_some() {
-        return vec![("c", "comment"), files, ("esc", "back")];
+        return vec![
+            ("c", texts::key_hints::COMMENT),
+            files,
+            ("esc", texts::key_hints::BACK),
+        ];
     }
     let work = app.work();
     let hints = match app.view() {
         View::Log => return Vec::new(),
         View::Graph | View::Instructions if app.related_row().is_some() => {
-            return vec![("esc", "leave the list")];
+            return vec![("esc", texts::key_hints::LEAVE_LIST)];
         }
         View::Graph if app.deciding().is_none() && app.selected_task().is_some() => {
-            return vec![("enter", "details")];
+            return vec![("enter", texts::key_hints::DETAILS)];
         }
         View::Review => {
             let wide = app.wide_hint().map(|text| ("z", text));
-            return wide.into_iter().chain([("esc", "back")]).collect();
+            return wide
+                .into_iter()
+                .chain([("esc", texts::key_hints::BACK)])
+                .collect();
         }
         View::Graph | View::Changes | View::Question => {
-            return vec![("esc", "back")];
+            return vec![("esc", texts::key_hints::BACK)];
         }
         View::Output | View::SoFar | View::Progress | View::Approach | View::Instructions => {
             match work.map(|work| work.state) {
                 // Otherwise these are large buttons.
                 Some(AssignmentState::NeedsInput) if app.deciding().is_none() => {
-                    vec![("a", "answer"), ("c", "cancel")]
+                    vec![
+                        ("a", texts::key_hints::ANSWER),
+                        ("c", texts::key_hints::CANCEL),
+                    ]
                 }
                 Some(AssignmentState::InReview) if app.has_read_changes() => {
-                    vec![("enter", "review")]
+                    vec![("enter", texts::key_hints::REVIEW)]
                 }
                 Some(
                     AssignmentState::Queued
                     | AssignmentState::Running
                     | AssignmentState::Reviewing
                     | AssignmentState::Approved,
-                ) => vec![("c", "cancel")],
+                ) => vec![("c", texts::key_hints::CANCEL)],
                 _ => Vec::new(),
             }
         }
     };
     let has_files = app.view() == View::SoFar && app.so_far.shown().is_some();
     let hints = hints.into_iter().chain(has_files.then_some(files));
-    hints.chain([("esc", "close")]).collect()
+    hints.chain([("esc", texts::key_hints::CLOSE)]).collect()
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use choreographer_core::fresh::{NOTHING_TO_DO, PlannerSession};
 use choreographer_core::graph::{Edit, HandedOverState, ProposalId};
 use choreographer_core::needs;
 use choreographer_core::question::Part;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -57,7 +58,7 @@ fn answer(key: &'static str, text: impl Into<String>, look: Look) -> Answer {
 fn reject() -> Answer {
     Answer {
         target: Some(Target::Reject),
-        ..answer("x", "Reject", Look::Drops)
+        ..answer("x", texts::buttons::REJECT, Look::Drops)
     }
 }
 
@@ -228,40 +229,40 @@ fn question(app: &App, confirm: &Confirm) -> Place {
     };
     let (text, color, (yes, look), no) = match confirm {
         Confirm::Stop if app.has_unsent() => drops(
-            "Stop all work, leave, and drop your unsent text?".into(),
-            "Yes, stop everything",
-            "No",
+            texts::questions::STOP_WITH_UNSENT.into(),
+            texts::questions::YES_STOP_ALL,
+            texts::questions::NO,
         ),
         Confirm::Stop => drops(
-            "Stop all work in this project and leave?".into(),
-            "Yes, stop everything",
-            "No",
+            texts::questions::STOP.into(),
+            texts::questions::YES_STOP_ALL,
+            texts::questions::NO,
         ),
         Confirm::Quit => drops(
-            "Leave and drop your unsent text?".into(),
-            "Yes, leave",
-            "No, stay",
+            texts::questions::LEAVE.into(),
+            texts::questions::YES_LEAVE,
+            texts::questions::NO_STAY,
         ),
         Confirm::Cancel(id) => drops(
             format!("Cancel the work on {}? Its branch is kept.", name(id)),
-            "Yes, cancel it",
-            "No, keep it",
+            texts::questions::YES_CANCEL,
+            texts::questions::NO_KEEP,
         ),
         Confirm::Dismiss(_) => drops(
-            "Dismiss this question without an answer? The planner is told.".into(),
-            "Yes, dismiss it",
-            "No, keep it",
+            texts::questions::DISMISS.into(),
+            texts::questions::YES_DISMISS,
+            texts::questions::NO_KEEP,
         ),
         Confirm::LeaveReview(_) => drops(
-            "Leave the review and drop your comments?".into(),
-            "Yes, drop them",
-            "No, stay",
+            texts::questions::LEAVE_REVIEW.into(),
+            texts::questions::YES_DROP_COMMENTS,
+            texts::questions::NO_STAY,
         ),
         Confirm::Accept(id, _) => (
             format!("Accept proposal {}? Its tasks can start then.", id.0),
             theme::NEEDS_YOU,
-            ("Yes, accept", Look::Likely),
-            "No",
+            (texts::questions::YES_ACCEPT, Look::Likely),
+            texts::questions::NO,
         ),
         Confirm::Approve(id, _) => {
             let failed = app.reviews.get(id).map_or(0, |r| r.failed_checks());
@@ -272,8 +273,8 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             (
                 format!("Approve and merge {}{although}?", name(id)),
                 color,
-                ("Yes, approve", look),
-                "No",
+                (texts::questions::YES_APPROVE, look),
+                texts::questions::NO,
             )
         }
         Confirm::ApproveApproach(id, _) => (
@@ -282,15 +283,15 @@ fn question(app: &App, confirm: &Confirm) -> Place {
                 name(id)
             ),
             theme::NEEDS_YOU,
-            ("Yes, approve", Look::Likely),
-            "No",
+            (texts::questions::YES_APPROVE, Look::Likely),
+            texts::questions::NO,
         ),
         Confirm::StartFresh => (
             app.planner_session()
                 .map_or(NOTHING_TO_DO.into(), PlannerSession::question),
             theme::NEEDS_YOU,
-            ("Yes, start fresh", Look::Likely),
-            "No, go on",
+            (texts::questions::YES_START_FRESH, Look::Likely),
+            texts::questions::NO_GO_ON,
         ),
         Confirm::StopArchitect(idea, _) => {
             let who = if idea.is_some() { "agent" } else { "planner" };
@@ -300,41 +301,37 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             };
             drops(
                 format!("Stop the architect? Its answer is lost{after}."),
-                "Yes, stop it",
-                "No, wait for it",
+                texts::questions::YES_STOP_ARCHITECT,
+                texts::questions::NO_WAIT,
             )
         }
         Confirm::TakeBack(_) => drops(
-            "Take this back? The architect also has something else to decide or to answer here, \
-             and that stops, too."
-                .into(),
-            "Yes, stop all of it",
-            "No, wait for it",
+            texts::questions::TAKE_BACK.into(),
+            texts::questions::YES_TAKE_BACK,
+            texts::questions::NO_WAIT,
         ),
         Confirm::Open(address) => (
             format!("Open this address?\n{}", address.as_str()),
             theme::NEEDS_YOU,
-            ("Yes, open it", Look::Likely),
-            "No",
+            (texts::questions::YES_OPEN, Look::Likely),
+            texts::questions::NO,
         ),
         Confirm::CloseIdea(_) => (
-            "Close this idea without tasks? You can open it again.".into(),
+            texts::questions::CLOSE_IDEA.into(),
             theme::NEEDS_YOU,
-            ("Yes, close it", Look::Plain),
-            "No, keep it open",
+            (texts::questions::YES_CLOSE_IDEA, Look::Plain),
+            texts::questions::NO_KEEP_OPEN,
         ),
         Confirm::DismissInIdea(..) => drops(
-            "Dismiss this question without an answer? The agent is told.".into(),
-            "Yes, dismiss it",
-            "No, keep it",
+            texts::questions::DISMISS_IN_IDEA.into(),
+            texts::questions::YES_DISMISS,
+            texts::questions::NO_KEEP,
         ),
         Confirm::DecideRest(_) => (
-            "Let the agent decide the rest? This ends the discussion: the agent withdraws its \
-             questions, decides what is open and drafts the tasks. Nothing is in the plan yet."
-                .into(),
+            texts::questions::DECIDE_REST.into(),
             theme::NEEDS_YOU,
-            ("Yes, decide the rest", Look::Likely),
-            "No, go on",
+            (texts::questions::YES_DECIDE_REST, Look::Likely),
+            texts::questions::NO_GO_ON,
         ),
         Confirm::PlanIdea(_, draft) => {
             let tasks = draft.iter();
@@ -347,8 +344,8 @@ fn question(app: &App, confirm: &Confirm) -> Place {
                     super::draft::tasks(tasks.count())
                 ),
                 theme::NEEDS_YOU,
-                ("Yes, put it into the plan", Look::Likely),
-                "No, go on",
+                (texts::questions::YES_PLAN_IDEA, Look::Likely),
+                texts::questions::NO_GO_ON,
             )
         }
         Confirm::RemoveImage(task, image) => {
@@ -357,18 +354,18 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             let name = image.map_or("this image", |image| &image.name);
             drops(
                 format!("Remove {} from task {}?", cut(name, 40), task.0),
-                "Yes, remove it",
-                "No, keep it",
+                texts::questions::YES_REMOVE,
+                texts::questions::NO_KEEP,
             )
         }
         Confirm::Trust(commands) => (
             match commands.len() {
-                1 => "Allow this command of choreographer.toml?".into(),
+                1 => texts::questions::ALLOW_COMMAND.into(),
                 count => format!("Allow these {count} commands of choreographer.toml?"),
             },
             theme::NEEDS_YOU,
-            ("Yes, allow", Look::Likely),
-            "No",
+            (texts::questions::YES_ALLOW, Look::Likely),
+            texts::questions::NO,
         ),
         Confirm::Promote { main, commits, .. } => (
             format!(
@@ -376,8 +373,8 @@ fn question(app: &App, confirm: &Confirm) -> Place {
                 ready::commits(*commits)
             ),
             theme::NEEDS_YOU,
-            ("Yes, promote", Look::Likely),
-            "No",
+            (texts::questions::YES_PROMOTE, Look::Likely),
+            texts::questions::NO,
         ),
     };
     let mut place = Place::new(color);
@@ -393,12 +390,12 @@ fn writing(app: &App, decision: &Decision) -> Place {
     place.title = Some(title(decision));
     match app.form.as_ref().map(|form| &form.purpose) {
         Some(Purpose::Answer { .. }) => place.task(
-            "Write your answer in the box below.",
-            "Write your answer below.",
+            texts::deciding::WRITE_ANSWER,
+            texts::deciding::WRITE_ANSWER_SHORT,
         ),
         Some(Purpose::Changes { .. }) => place.task(
-            "Write in the box below what the worker has to change.",
-            "Write below what has to change.",
+            texts::deciding::WRITE_CHANGES,
+            texts::deciding::WRITE_CHANGES_SHORT,
         ),
         Some(Purpose::Approach { .. }) => {
             let has_choice =
@@ -412,20 +409,20 @@ fn writing(app: &App, decision: &Decision) -> Place {
                     "Write in the box below what has to be different. The worker then hands in a \
                      new version.{also}"
                 ),
-                "Write below what has to be different.",
+                texts::deciding::WRITE_APPROACH_SHORT,
             );
         }
         Some(Purpose::Pause { .. }) => place.task(
-            "Write in the box below why you pause this work. It may stay empty.",
-            "Write below why you pause this.",
+            texts::deciding::WRITE_PAUSE,
+            texts::deciding::WRITE_PAUSE_SHORT,
         ),
         Some(Purpose::RejectWork { .. }) => place.task(
-            "Write in the box below why you reject this work. It may stay empty.",
-            "Write below why you reject this.",
+            texts::deciding::WRITE_WORK_REJECTION,
+            texts::deciding::WRITE_REJECTION_SHORT,
         ),
         Some(Purpose::Rejection { .. }) => place.task(
-            "Write in the box below why you reject this. It may stay empty.",
-            "Write below why you reject this.",
+            texts::deciding::WRITE_REJECTION,
+            texts::deciding::WRITE_REJECTION_SHORT,
         ),
         _ => {}
     }
@@ -447,39 +444,27 @@ fn decided(app: &App, after: &After) -> Place {
     });
     let is_paused = app.is_put_aside(after.target);
     let text = match after.decided {
-        Decided::Accepted => "Accepted. The tasks start as soon as they can.",
-        Decided::Rejected => "Rejected. The plan stays as it is.",
+        Decided::Accepted => texts::deciding::ACCEPTED,
+        Decided::Rejected => texts::deciding::REJECTED,
         Decided::Answered if matches!(after.target, Target::Question(_)) => {
-            "Answered. The planner reads it."
+            texts::deciding::PLANNER_ANSWERED
         }
-        Decided::Answered if is_paused => {
-            "Answered. The work is paused, and goes on after you resume it with H."
-        }
-        Decided::ApproachApproved if is_paused => {
-            "Approved. The work is paused, and goes on after you resume it with H."
-        }
-        Decided::ApproachCommented if is_paused => {
-            "Sent. The work is paused, and goes on after you resume it with H."
-        }
-        Decided::Answered => "Answered. The worker goes on.",
-        Decided::ApproachApproved => "Approved. The worker starts the work when it is its turn.",
-        Decided::ApproachCommented => "Sent. The worker writes a new version of its approach.",
-        Decided::Dismissed => "Dismissed. The planner is told.",
-        Decided::Approved if is_over => "Approved. It is done.",
-        Decided::Approved if is_back => {
-            "It does not fit the merged work any more. Its worker adapts it."
-        }
-        Decided::Approved => "Approved. It is being merged.",
-        Decided::ChangesRequested => "Sent. The worker makes the changes.",
-        Decided::Retried => "It is tried again when a worker is free.",
-        Decided::Cancelled => "Cancelled. Its branch is kept.",
-        Decided::WorkRejected { tasks: 0 } => "Rejected. Its branch is kept.",
-        Decided::WorkRejected { tasks: 1 } => {
-            "Rejected. The task is on hold until you release it with H."
-        }
-        Decided::WorkRejected { .. } => {
-            "Rejected. Its tasks are on hold until you release each of them with H."
-        }
+        Decided::Answered if is_paused => texts::deciding::ANSWERED_WHILE_PAUSED,
+        Decided::ApproachApproved if is_paused => texts::deciding::APPROACH_APPROVED_WHILE_PAUSED,
+        Decided::ApproachCommented if is_paused => texts::deciding::APPROACH_COMMENTED_WHILE_PAUSED,
+        Decided::Answered => texts::deciding::ANSWERED,
+        Decided::ApproachApproved => texts::deciding::APPROACH_APPROVED,
+        Decided::ApproachCommented => texts::deciding::APPROACH_COMMENTED,
+        Decided::Dismissed => texts::deciding::DISMISSED,
+        Decided::Approved if is_over => texts::deciding::APPROVED_AND_DONE,
+        Decided::Approved if is_back => texts::deciding::APPROVED_BUT_MISFIT,
+        Decided::Approved => texts::deciding::APPROVED,
+        Decided::ChangesRequested => texts::deciding::CHANGES_REQUESTED,
+        Decided::Retried => texts::deciding::RETRIED,
+        Decided::Cancelled => texts::deciding::CANCELLED,
+        Decided::WorkRejected { tasks: 0 } => texts::deciding::WORK_REJECTED,
+        Decided::WorkRejected { tasks: 1 } => texts::deciding::WORK_REJECTED_1_TASK,
+        Decided::WorkRejected { .. } => texts::deciding::WORK_REJECTED_MANY_TASKS,
     };
     let mut place = Place::new(theme::DONE);
     place.notes.push((text.into(), theme::DONE));
@@ -489,11 +474,14 @@ fn decided(app: &App, after: &After) -> Place {
             place.answers.push(answer("o", text, Look::Likely));
         }
         None if app.notice_text().is_empty() => {
-            place.task("Nothing else needs you now.", "Nothing else needs you.");
+            place.task(
+                texts::deciding::NOTHING_ELSE,
+                texts::deciding::NOTHING_ELSE_SHORT,
+            );
         }
         None => place.task(
-            "The project still needs you. See the top of the screen.",
-            "See the top of the screen.",
+            texts::deciding::PROJECT_NEEDS_YOU,
+            texts::deciding::PROJECT_NEEDS_YOU_SHORT,
         ),
     }
     place
@@ -523,7 +511,11 @@ fn waiting(app: &App, decision: &Decision) -> Place {
     place.title = Some(title(decision));
     match decision.target {
         Target::Decide(_) if app.view() == View::Graph => {
-            place.answers = vec![answer("enter", "Open it to decide", Look::Likely)];
+            place.answers = vec![answer(
+                "enter",
+                texts::buttons::OPEN_TO_DECIDE,
+                Look::Likely,
+            )];
         }
         Target::Decide(id) => match decision.kind {
             Kind::Question => about_question(app, id, &mut place),
@@ -534,12 +526,12 @@ fn waiting(app: &App, decision: &Decision) -> Place {
         Target::Proposal(id) => about_proposal(app, id, &mut place),
         Target::Question(_) => {
             place.task(
-                "The planner waits for your answer. Read the question below, then answer it.",
-                "Read the question, then answer it.",
+                texts::deciding::PLANNER_QUESTION,
+                texts::deciding::QUESTION_SHORT,
             );
             place.answers = vec![
-                answer("a", "Answer", Look::Likely),
-                answer("x", "Dismiss", Look::Drops),
+                answer("a", texts::buttons::ANSWER, Look::Likely),
+                answer("x", texts::buttons::DISMISS, Look::Drops),
             ];
         }
         _ => {}
@@ -548,11 +540,11 @@ fn waiting(app: &App, decision: &Decision) -> Place {
         about_architect(app, decision, &mut place);
     }
     if app.is_put_aside(decision.target) && app.view() != View::Graph {
-        let text = "This work is paused. The worker goes on only after you resume it with H.";
+        let text = texts::deciding::WORK_PAUSED;
         place.notes.push((text.into(), theme::WARNING));
     }
     if !app.can_decide() {
-        let text = "There is no connection to the daemon, so you cannot decide now.";
+        let text = texts::deciding::NOT_CONNECTED;
         place.status = None;
         place.notes = vec![(text.into(), theme::WARNING)];
         place.answers.clear();
@@ -583,8 +575,8 @@ fn about_architect(app: &App, decision: &Decision, place: &mut Place) {
             (place.color, place.title_color) = (colors.color, colors.title_color);
             place.background = colors.background;
             place.task(
-                "You can wait for it, take it back, or decide yourself.",
-                "You can still decide yourself.",
+                texts::deciding::ARCHITECT_DECIDES,
+                texts::deciding::ARCHITECT_DECIDES_SHORT,
             );
             for answer in &mut place.answers {
                 if answer.look == Look::Likely {
@@ -622,29 +614,33 @@ fn about_proposal(app: &App, id: ProposalId, place: &mut Place) {
     if proposal.result.is_ok() {
         place.task(
             format!("{who} to change the plan. Read what changes, then accept or reject it."),
-            "Read it, then accept or reject it.",
+            texts::deciding::PROPOSAL_SHORT,
         );
-        place.answers.push(answer("a", "Accept", Look::Likely));
+        place
+            .answers
+            .push(answer("a", texts::buttons::ACCEPT, Look::Likely));
     } else {
         place.task(
             format!("{who} a change that does not fit the plan any more. The reason is below."),
-            "The reason is below.",
+            texts::deciding::MISFIT_SHORT,
         );
-        let text = "It cannot be accepted, only rejected.";
+        let text = texts::deciding::ONLY_REJECT;
         place.notes.push((text.into(), theme::WARNING));
     }
-    place.answers.push(answer("x", "Reject", Look::Drops));
+    place
+        .answers
+        .push(answer("x", texts::buttons::REJECT, Look::Drops));
 }
 
 fn about_question(app: &App, id: AssignmentId, place: &mut Place) {
     let name = start(app, id);
     place.task(
         format!("{name} waits for your answer. Read the question below, then answer it."),
-        "Read the question, then answer it.",
+        texts::deciding::QUESTION_SHORT,
     );
     place.answers = vec![
-        answer("a", "Answer", Look::Likely),
-        answer("c", "Cancel this work", Look::Drops),
+        answer("a", texts::buttons::ANSWER, Look::Likely),
+        answer("c", texts::buttons::CANCEL_WORK, Look::Drops),
     ];
 }
 
@@ -659,16 +655,16 @@ fn about_approach(app: &App, id: AssignmentId, place: &mut Place) {
         assignment: id,
         version: approach.version,
     };
-    let cancel = || answer("c", "Cancel this work", Look::Drops);
+    let cancel = || answer("c", texts::buttons::CANCEL_WORK, Look::Drops);
     if app.draft(&comment).is_some() {
         // An approval would drop it.
         place.task(
             format!("{name} shows its approach. Send your comment to the worker."),
-            "Send your comment.",
+            texts::deciding::UNSENT_COMMENT_SHORT,
         );
-        let text = "You cannot approve while you have an unsent comment.";
+        let text = texts::deciding::UNSENT_COMMENT;
         place.notes.push((text.into(), theme::WARNING));
-        place.answers = vec![answer("r", "Comment", Look::Likely), cancel()];
+        place.answers = vec![answer("r", texts::buttons::COMMENT, Look::Likely), cancel()];
         return;
     }
     let what = match approach.parts.len() {
@@ -681,8 +677,8 @@ fn about_approach(app: &App, id: AssignmentId, place: &mut Place) {
         format!("Read it, then {what}."),
     );
     place.answers = vec![
-        answer("a", "Approve", Look::Likely),
-        answer("r", "Comment", Look::Plain),
+        answer("a", texts::buttons::APPROVE, Look::Likely),
+        answer("r", texts::buttons::COMMENT, Look::Plain),
         cancel(),
     ];
 }
@@ -691,11 +687,11 @@ fn about_failure(app: &App, id: AssignmentId, place: &mut Place) {
     let name = start(app, id);
     place.task(
         format!("{name} has failed. Read why below, then try again or cancel this work."),
-        "Try again, or cancel this work.",
+        texts::deciding::FAILURE_SHORT,
     );
     place.answers = vec![
-        answer("r", "Try again", Look::Likely),
-        answer("c", "Cancel this work", Look::Drops),
+        answer("r", texts::buttons::TRY_AGAIN, Look::Likely),
+        answer("c", texts::buttons::CANCEL_WORK, Look::Drops),
     ];
 }
 
@@ -710,15 +706,18 @@ fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
                 ),
                 "",
             );
-            ("The changes are still being read.", "Read them again")
+            (
+                texts::deciding::CHANGES_BEING_READ,
+                texts::buttons::READ_CHANGES_AGAIN,
+            )
         } else {
             place.task(
                 format!("{name} is finished. Look at the changes first."),
                 "",
             );
             (
-                "Before you have seen them, you can only reject the work.",
-                "Look at the changes",
+                texts::deciding::CHANGES_NOT_SEEN,
+                texts::buttons::LOOK_AT_CHANGES,
             )
         };
         place.notes.push((text.into(), theme::WARNING));
@@ -741,15 +740,18 @@ fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
         // An approval would drop them.
         place.task(
             format!("{name} is finished. Send your comments to the worker."),
-            "Send your comments.",
+            texts::deciding::COMMENTS_SHORT,
         );
         let text = if comments > 0 {
-            "You cannot approve while there are comments. Rejecting does not send them."
+            texts::deciding::HAS_COMMENTS
         } else {
-            "You cannot approve while you have unsent text. Rejecting does not send it."
+            texts::deciding::HAS_UNSENT_TEXT
         };
         place.notes.push((text.into(), theme::WARNING));
-        place.answers = vec![answer("r", "Request changes", Look::Likely), reject()];
+        place.answers = vec![
+            answer("r", texts::buttons::REQUEST_CHANGES, Look::Likely),
+            reject(),
+        ];
         return;
     }
     place.task(
@@ -757,17 +759,17 @@ fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
             "{name} is finished. Look at the changes, then approve them, ask for others or reject \
              the work."
         ),
-        "Approve, ask for changes, or reject.",
+        texts::deciding::REVIEW_SHORT,
     );
     place.answers = if failed > 0 {
         vec![
-            answer("a", "Approve anyway", Look::Plain),
-            answer("r", "Request changes", Look::Likely),
+            answer("a", texts::buttons::APPROVE_ANYWAY, Look::Plain),
+            answer("r", texts::buttons::REQUEST_CHANGES, Look::Likely),
         ]
     } else {
         vec![
-            answer("a", "Approve", Look::Likely),
-            answer("r", "Request changes", Look::Plain),
+            answer("a", texts::buttons::APPROVE, Look::Likely),
+            answer("r", texts::buttons::REQUEST_CHANGES, Look::Plain),
         ]
     };
     place.answers.push(reject());
@@ -961,7 +963,7 @@ pub fn draw_box(frame: &mut Frame<'_>, app: &App) {
     };
     let screen = frame.area();
     let mut place = question(app, confirm);
-    place.title = Some("Please answer first".into());
+    place.title = Some(texts::questions::TITLE.into());
     let width = screen.width.saturating_sub(2).min(BOX);
     let inner = usize::from(width).saturating_sub(EDGES);
     // An address must be readable, so a very long one says how much is missing.

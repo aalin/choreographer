@@ -8,6 +8,7 @@ use super::App;
 use crate::animation::{Animations, Movement};
 use crate::form::Purpose;
 use crate::panes::Pane;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Position, Rect};
 use std::cell::{Cell, RefCell};
@@ -132,7 +133,7 @@ impl App {
         if self.pulse.has_shades {
             self.focus_mode.is_on = !self.focus_mode.is_on;
         } else {
-            self.notice = Some("The focus mode needs a terminal with 24-bit colors".into());
+            self.notice = Some(texts::notices::FOCUS_MODE_COLORS.into());
         }
     }
 

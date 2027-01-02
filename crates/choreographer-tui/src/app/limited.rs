@@ -2,6 +2,7 @@
 
 use super::{Action, App, Connection};
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 
 impl App {
     /// Whether something would start if no limit were reached.
@@ -23,7 +24,7 @@ impl App {
 
     pub(super) fn try_now(&mut self) -> Vec<Action> {
         if !self.waits_for_limit() {
-            self.notice = Some("No work waits for a limit".into());
+            self.notice = Some(texts::notices::NO_WORK_AT_LIMIT.into());
             return Vec::new();
         }
         self.send(|path| Command::TryNow { path })

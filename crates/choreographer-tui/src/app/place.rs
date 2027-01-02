@@ -6,6 +6,7 @@ use super::{Action, App, Selection, Shown, View};
 use crate::panes::Pane;
 use choreographer_core::protocol::{ChatMessage, Command, LogEntry, Speaker};
 use choreographer_core::search::{Around, Hit, Kind, Whole};
+use choreographer_texts::tui as texts;
 use ratatui::text::Line;
 use std::cell::Cell;
 
@@ -14,7 +15,7 @@ const MARKED: i64 = 2500;
 /// So many words after the first one that matches tell the place from others.
 const WORDS: usize = 12;
 /// Stands for what is left out between an older text and the newest ones.
-const LEFT_OUT: &str = "What came next is not shown here. The search finds it.";
+const LEFT_OUT: &str = texts::notices::SEARCH_LEFT_OUT;
 
 /// The text that the user has opened last from the search.
 #[derive(Debug)]
@@ -106,7 +107,7 @@ impl App {
             }),
         };
         if selection.is_none() && !matches!(hit.kind, Kind::Conversation | Kind::Log) {
-            self.notice = Some("This task is not in the plan any more".into());
+            self.notice = Some(texts::notices::TASK_GONE.into());
             return Vec::new();
         }
         self.find = None;

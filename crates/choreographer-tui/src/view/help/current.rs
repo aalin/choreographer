@@ -15,6 +15,7 @@ use crate::mouse::Area;
 use crate::panes::{Columns, Pane};
 use crate::theme;
 use crate::usage::Shape;
+use choreographer_texts::tui as texts;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Stylize;
@@ -73,65 +74,65 @@ impl Keys {
 fn explain(hint: Hint) -> Hint {
     let (key, text) = hint;
     let text = match hint {
-        ("a", "answer") => "answer the question yourself",
-        ("c", "comment") => "comment on the line of a file",
-        ("c", "cancel") => "cancel the work, after a question",
-        (_, "prev/next file") => "go to the previous or next file",
-        ("enter", "review") => "show the changes that wait for your review",
-        ("enter", "details") => "show the selected task",
-        ("enter", "open task") => "open the task",
-        ("enter", "more or fewer") => "show more or fewer of these tasks",
-        ("enter", "open image") => "open the image",
-        ("x", "remove image") => "remove the image from the task, after a question",
-        ("esc", "leave the list") => "leave the list of linked tasks and images",
-        ("esc", "put aside") => "put it aside. It still waits, and o shows it again",
-        ("esc", "back") => "go back",
-        ("esc", "close") => "go back to the activity of the project",
-        ("H", "hold") => "put the task on hold, so that it does not start",
-        ("H", "release") => "release the task, so that it can start",
-        ("H", "pause") => "pause the work on the task",
-        ("H", "resume") => "resume the paused work on the task",
-        ("w", _) => "write to the worker",
-        ("U", _) => "dissolve the group of the task",
-        ("M", _) => "choose the model for the task",
-        ("F", "approach first") => "let the worker show its approach first",
-        ("F", _) => "let the worker start without showing its approach",
-        ("d", "hide finished") => "hide the finished tasks in the graph",
-        ("d", "show finished") => "show the finished tasks in the graph, too",
-        ("f", "show panes") => "show the tasks and the conversation beside the graph",
-        ("f", "fill window") => "give the graph the whole window",
-        ("+ or -", "zoom") => "zoom in or out",
-        ("=", "show all") => "show the whole graph again",
-        ("I", _) => "open the next image that is visible",
-        ("e", "all images") => "show all images",
-        ("e", "fewer images") => "show only the first row of images",
-        ("e", "open all") => "open all long results and diffs",
-        ("e", _) => "close all long results and diffs",
-        ("[ or ]", "to linked task") => "go through the linked tasks and images",
-        ("v", _) => "show the next view",
+        ("a", texts::key_hints::ANSWER) => texts::keys_now::ANSWER_YOURSELF,
+        ("c", texts::key_hints::COMMENT) => texts::keys_now::COMMENT_ON_LINE,
+        ("c", texts::key_hints::CANCEL) => texts::keys_now::CANCEL,
+        (_, texts::key_hints::OTHER_FILE) => texts::keys_now::OTHER_FILE,
+        ("enter", texts::key_hints::REVIEW) => texts::keys_now::REVIEW,
+        ("enter", texts::key_hints::DETAILS) => texts::keys_now::SHOW_TASK,
+        ("enter", texts::key_hints::OPEN_TASK) => texts::keys_now::OPEN_TASK,
+        ("enter", texts::key_hints::MORE_OR_FEWER) => texts::keys_now::MORE_OR_FEWER,
+        ("enter", texts::key_hints::OPEN_IMAGE) => texts::keys_now::OPEN_IMAGE,
+        ("x", texts::key_hints::REMOVE_IMAGE) => texts::keys_now::REMOVE_IMAGE,
+        ("esc", texts::key_hints::LEAVE_LIST) => texts::keys_now::LEAVE_LIST,
+        ("esc", texts::key_hints::PUT_ASIDE) => texts::keys_now::PUT_ASIDE,
+        ("esc", texts::key_hints::BACK) => texts::keys_now::BACK,
+        ("esc", texts::key_hints::CLOSE) => texts::keys_now::CLOSE,
+        ("H", texts::key_hints::HOLD) => texts::keys_now::HOLD,
+        ("H", texts::key_hints::RELEASE) => texts::keys_now::RELEASE,
+        ("H", texts::key_hints::PAUSE) => texts::keys_now::PAUSE,
+        ("H", texts::key_hints::RESUME) => texts::keys_now::RESUME,
+        ("w", _) => texts::keys_now::MESSAGE_TO_WORKER,
+        ("U", _) => texts::keys_now::DISSOLVE_GROUP,
+        ("M", _) => texts::keys_now::MODEL,
+        ("F", texts::key_hints::APPROACH_FIRST) => texts::keys_now::APPROACH_FIRST,
+        ("F", _) => texts::keys_now::NO_APPROACH_FIRST,
+        ("d", texts::key_hints::HIDE_FINISHED) => texts::keys_now::HIDE_FINISHED_IN_GRAPH,
+        ("d", texts::key_hints::SHOW_FINISHED) => texts::keys_now::SHOW_FINISHED_IN_GRAPH,
+        ("f", texts::key_hints::SHOW_PANES) => texts::keys_now::SHOW_PANES_BY_GRAPH,
+        ("f", texts::key_hints::FILL_WINDOW) => texts::keys_now::FILL_WINDOW,
+        ("+ or -", texts::key_hints::ZOOM) => texts::keys_now::ZOOM,
+        ("=", texts::key_hints::SHOW_ALL) => texts::keys_now::SHOW_ALL,
+        ("I", _) => texts::keys_now::NEXT_IMAGE,
+        ("e", texts::key_hints::ALL_IMAGES) => texts::keys_now::ALL_IMAGES,
+        ("e", texts::key_hints::FEWER_IMAGES) => texts::keys_now::FEWER_IMAGES,
+        ("e", texts::key_hints::OPEN_ALL) => texts::keys_now::OPEN_ALL,
+        ("e", _) => texts::keys_now::CLOSE_ALL,
+        ("[ or ]", texts::key_hints::TO_LINKED_TASK) => texts::keys_now::TO_LINKED_TASK,
+        ("v", _) => texts::keys_now::NEXT_VIEW,
         // The board.
-        ("enter", "open") => "show the card in the panes, where you can decide",
-        ("b", _) => return ("b, esc", "close the board"),
-        (_, "move") => return ("arrows", "move between the cards and columns"),
+        ("enter", "open") => texts::keys_now::SHOW_CARD,
+        ("b", _) => return ("b, esc", texts::keys_now::CLOSE_BOARD),
+        (_, texts::key_hints::MOVE) => return ("arrows", texts::keys_now::MOVE_ON_BOARD),
         (_, "change order") => {
             let key = "shift+\u{2191} \u{2193}";
-            return (key, "change when the card starts, by one place");
+            return (key, texts::keys_now::MOVE_CARD);
         }
         // The usage.
-        ("enter", "show") => "show what is behind the selected row",
-        ("u", "close") => "close the usage",
-        ("[ or ]", "exact numbers") => "choose a column of the chart to see its numbers",
-        ("[ or ]", "other session") => "show the session before, or the next one",
-        ("s", "milestones") => "show milestones instead of tasks",
-        ("s", _) => "show tasks instead of milestones",
-        ("g", "map") => "show a map instead of the list",
-        ("g", "list") => "show the list instead of the map",
-        ("$", "dollars") => "show dollars instead of tokens",
-        ("$", _) => "show tokens instead of dollars",
-        ("f", _) => "show what fills the context of the agent",
+        ("enter", "show") => texts::keys_now::OPEN_USED,
+        ("u", texts::key_hints::CLOSE) => texts::keys_now::CLOSE_USAGE,
+        ("[ or ]", "exact numbers") => texts::keys_now::EXACT_NUMBERS,
+        ("[ or ]", "other session") => texts::keys_now::OTHER_SESSION,
+        ("s", "milestones") => texts::keys_now::BY_MILESTONES,
+        ("s", _) => texts::keys_now::BY_TASKS,
+        ("g", "map") => texts::keys_now::AS_MAP,
+        ("g", "list") => texts::keys_now::AS_LIST,
+        ("$", "dollars") => texts::keys_now::IN_DOLLARS,
+        ("$", _) => texts::keys_now::IN_TOKENS,
+        ("f", _) => texts::keys_now::FILLS_CONTEXT,
         // A directory that cannot be opened.
-        ("r", "try again") => "try again to open the directory",
-        ("r", "start the daemon") => "start the daemon again",
+        ("r", "try again") => texts::keys_now::TRY_AGAIN,
+        ("r", texts::key_hints::START_DAEMON) => texts::keys_now::START_DAEMON,
         _ => text,
     };
     (key, text)
@@ -145,37 +146,37 @@ fn place(app: &App) -> (String, Vec<Hint>) {
         // These are below, or have a better text.
         hints.retain(|(key, _)| !["q", "T"].contains(key));
         keys.explain(hints);
-        keys.add("T", "choose the colors of the screen");
-        return ("This directory".into(), keys.finish());
+        keys.add("T", texts::keys_now::THEMES);
+        return (texts::keys_now::TITLE_DIRECTORY.into(), keys.finish());
     }
     let mut keys = Keys::default();
     if let Some(kept) = app.choosing() {
         answers(app, kept, &mut keys);
-        return ("Answers".into(), keys.finish());
+        return (texts::keys_now::TITLE_ANSWERS.into(), keys.finish());
     }
     let is_stopped = app.connection == Connection::DaemonStopped;
-    keys.add_if(is_stopped, "r", "start the daemon again");
+    keys.add_if(is_stopped, "r", texts::keys_now::START_DAEMON);
     let name = if app.board.is_open() {
         on_board(app, &mut keys);
-        "Board"
+        texts::keys_now::TITLE_BOARD
     } else if app.spent.is_open() {
         in_usage(app, &mut keys);
         match (&app.spent.context, &app.spent.details) {
-            (Some(_), _) => "Context",
-            (None, Some(_)) => "Runs",
-            (None, None) => "Usage",
+            (Some(_), _) => texts::keys_now::TITLE_CONTEXT,
+            (None, Some(_)) => texts::keys_now::TITLE_RUNS,
+            (None, None) => texts::keys_now::TITLE_USAGE,
         }
     } else if app.ideas.is_open() {
         in_ideas(app, &mut keys);
-        "Ideas"
+        texts::keys_now::TITLE_IDEAS
     } else {
         let is_untrusted = !app.untrusted().is_empty();
-        let allow = "allow the commands of the project, once you have seen them";
+        let allow = texts::keys_now::ALLOW_COMMANDS;
         keys.add_if(is_untrusted, "t", allow);
         match app.panes.focused() {
             Pane::Tasks => {
                 in_tasks(app, &mut keys);
-                "Tasks"
+                texts::keys_now::TITLE_TASKS
             }
             Pane::Details => {
                 in_details(app, &mut keys);
@@ -183,7 +184,7 @@ fn place(app: &App) -> (String, Vec<Hint>) {
             }
             Pane::Planner => {
                 in_conversation(app, &mut keys);
-                "Planner"
+                texts::keys_now::TITLE_PLANNER
             }
         }
     };
@@ -195,22 +196,22 @@ fn everywhere(app: &App) -> Vec<Hint> {
     let mut keys = Keys::default();
     if app.opening.failed.is_none() {
         let waits = app.decisions().iter().any(|one| !one.is_open);
-        keys.add_if(waits, "o", "go to what needs a decision");
+        keys.add_if(waits, "o", texts::keys_now::DECIDE);
         // An idea has its own place for messages.
         let writes = app.connection == Connection::Connected && !app.ideas.is_open();
-        keys.add_if(writes, "m", "write to the planner");
-        keys.add("/", "find a task or a text");
+        keys.add_if(writes, "m", texts::keys_now::MESSAGE);
+        keys.add("/", texts::keys_now::FIND);
         let asks = app.new_permissions() > 0;
-        keys.add_if(asks, "E", "see what connected agents ask for");
+        keys.add_if(asks, "E", texts::keys_now::PERMISSIONS);
         let decided = !asks && app.new_decisions() > 0;
-        keys.add_if(decided, "E", "see what connected agents decided");
+        keys.add_if(decided, "E", texts::keys_now::DECISIONS);
     }
     let dims = match app.focus_mode.is_on() {
-        true => "end the focus mode",
-        false => "dim the panes without the focus",
+        true => texts::keys_now::END_FOCUS_MODE,
+        false => texts::keys_now::FOCUS_MODE,
     };
     keys.add_if(app.can_dim(), "Z", dims);
-    keys.add("q", "leave. Running work goes on in the background");
+    keys.add("q", texts::keys_now::LEAVE);
     keys.0
 }
 
@@ -220,22 +221,22 @@ fn decide(app: &App, keys: &mut Keys) {
         return;
     };
     let is_review = app.view() == View::Review;
-    keys.add_if(is_review, "esc", "leave the review");
+    keys.add_if(is_review, "esc", texts::keys_now::LEAVE_REVIEW);
     for key in decision::answers(app) {
         let text = match (key, decision.kind) {
-            ("enter", _) if app.view() == View::Graph => "show the task that needs you",
-            ("enter", _) => "show the changes that wait for your review",
-            ("c", _) => "cancel the work, after a question",
-            ("a", Kind::Proposal) => "accept the proposal, after a question",
-            ("x", Kind::Proposal) => "reject the proposal. You can say why",
-            ("a", Kind::PlannerQuestion | Kind::Question) => "answer the question",
-            ("x", Kind::PlannerQuestion) => "dismiss the question without an answer",
-            ("a", Kind::Approach) => "approve the approach",
-            ("r", Kind::Approach) => "comment on the approach",
-            ("r", Kind::Failure) => "try the failed work again",
-            ("a", Kind::Review) => "approve and merge the work, after a question",
-            ("r", Kind::Review) => "request changes, with all your comments",
-            ("x", Kind::Review) => "reject the work. You can say why",
+            ("enter", _) if app.view() == View::Graph => texts::keys_now::SHOW_NEEDING_TASK,
+            ("enter", _) => texts::keys_now::REVIEW,
+            ("c", _) => texts::keys_now::CANCEL,
+            ("a", Kind::Proposal) => texts::keys_now::ACCEPT,
+            ("x", Kind::Proposal) => texts::keys_now::REJECT,
+            ("a", Kind::PlannerQuestion | Kind::Question) => texts::keys_now::ANSWER,
+            ("x", Kind::PlannerQuestion) => texts::keys_now::DISMISS,
+            ("a", Kind::Approach) => texts::keys_now::APPROVE_APPROACH,
+            ("r", Kind::Approach) => texts::keys_now::COMMENT_ON_APPROACH,
+            ("r", Kind::Failure) => texts::keys_now::RETRY,
+            ("a", Kind::Review) => texts::keys_now::APPROVE,
+            ("r", Kind::Review) => texts::keys_now::REQUEST_CHANGES,
+            ("x", Kind::Review) => texts::keys_now::REJECT_WORK,
             ("J", _) => match app.architect_hint() {
                 Some(text) => text,
                 None => continue,
@@ -256,21 +257,21 @@ fn has_links(app: &App) -> bool {
     !app.links().is_empty()
 }
 
-const LINKS: Hint = ("L", "go to the next link that is visible here");
+const LINKS: Hint = ("L", texts::keys_now::NEXT_LINK);
 
-const STOP: Hint = ("K", "stop the architect, after a question");
+const STOP: Hint = ("K", texts::keys_now::STOP_ARCHITECT);
 
 fn in_tasks(app: &App, keys: &mut Keys) {
     let line = app.focused_line();
     if let Some((_, is_open)) = line {
         let text = match is_open {
-            true => "hide the finished tasks",
-            false => "show the finished tasks",
+            true => texts::keys_now::HIDE_FINISHED,
+            false => texts::keys_now::SHOW_FINISHED,
         };
         keys.add("enter, space", text);
     }
     let has_rows = app.listed().iter().any(|listed| !listed.rows.is_empty());
-    keys.add_if(has_rows, UP_DOWN, "select a task");
+    keys.add_if(has_rows, UP_DOWN, texts::keys_now::SELECT_TASK);
     // The key belongs to the line of finished tasks as long as that is current.
     let mut others = Keys::default();
     decide(app, &mut others);
@@ -278,7 +279,11 @@ fn in_tasks(app: &App, keys: &mut Keys) {
         true => details_hints(app),
         false => hold_hint(app),
     });
-    others.add_if(app.selection.is_some(), "enter", "go to the selected task");
+    others.add_if(
+        app.selection.is_some(),
+        "enter",
+        texts::keys_now::GO_TO_TASK,
+    );
     if line.is_some() {
         others.0.retain(|(key, _)| *key != "enter");
     }
@@ -286,13 +291,17 @@ fn in_tasks(app: &App, keys: &mut Keys) {
         .0
         .into_iter()
         .for_each(|(key, text)| keys.add(key, text));
-    keys.add_if(scrolls_details(app), "page up/down", "scroll the details");
-    keys.add_if(app.has_graph(), "g", "show the graph of the tasks");
-    keys.add("n", "add a task yourself");
-    keys.add("tab", "go to the next pane");
-    keys.add("b", "show all tasks as a board");
+    keys.add_if(
+        scrolls_details(app),
+        "page up/down",
+        texts::keys_now::SCROLL_DETAILS,
+    );
+    keys.add_if(app.has_graph(), "g", texts::keys_now::SHOW_GRAPH);
+    keys.add("n", texts::keys_now::NEW_TASK);
+    keys.add("tab", texts::keys_now::NEXT_PANE);
+    keys.add("b", texts::keys_now::BOARD);
     let can_hide = app.panes.columns.get() != Columns::One;
-    keys.add_if(can_hide, "<", "hide the tasks");
+    keys.add_if(can_hide, "<", texts::keys_now::HIDE_TASKS);
 }
 
 fn scrolls_details(app: &App) -> bool {
@@ -309,10 +318,10 @@ fn in_details(app: &App, keys: &mut Keys) {
     let is_diff = matches!(view, View::Review | View::SoFar);
     let has_files = app.diff().is_some_and(|diff| !diff.entries().is_empty());
     if is_diff && app.diff().is_some() {
-        keys.add(SCROLL, "move by line, or by page");
+        keys.add(SCROLL, texts::keys_now::MOVE_IN_CHANGES);
         if has_files {
-            keys.add(LEFT_RIGHT, "go to the previous or next file");
-            keys.add("f", "list the changed files, to jump to one");
+            keys.add(LEFT_RIGHT, texts::keys_now::OTHER_FILE);
+            keys.add("f", texts::keys_now::FILES);
         }
     }
     if view == View::Review
@@ -321,103 +330,91 @@ fn in_details(app: &App, keys: &mut Keys) {
         keys.add(
             "z",
             match text {
-                "show panes" => "show the tasks and the conversation beside the review",
-                _ => "give the review the whole width",
+                texts::key_hints::SHOW_PANES => texts::keys_now::SHOW_PANES_BY_REVIEW,
+                _ => texts::keys_now::FILL_WIDTH,
             },
         );
     }
     if view == View::Graph {
-        keys.add("arrows", "select a task");
+        keys.add("arrows", texts::keys_now::SELECT_TASK);
     } else if !is_diff && scrolls_details(app) {
-        keys.add(SCROLL, "scroll");
+        keys.add(SCROLL, texts::keys_now::SCROLL);
     }
     let mut hints = details_hints(app);
-    hints.retain(|(_, text)| has_files || *text != "prev/next file");
+    hints.retain(|(_, text)| has_files || *text != texts::key_hints::OTHER_FILE);
     keys.explain(hints);
     let way_back = app.way_back().is_some();
-    keys.add_if(
-        way_back,
-        "backspace",
-        "go back to the task from which you came",
-    );
+    keys.add_if(way_back, "backspace", texts::keys_now::WAY_BACK);
     match view {
-        View::Graph => keys.add("g", "close the graph"),
-        _ => keys.add_if(app.has_graph(), "g", "show the graph of the tasks"),
+        View::Graph => keys.add("g", texts::keys_now::CLOSE_GRAPH),
+        _ => keys.add_if(app.has_graph(), "g", texts::keys_now::SHOW_GRAPH),
     }
-    keys.add_if(view == View::Graph, "esc", "go back");
+    keys.add_if(view == View::Graph, "esc", texts::keys_now::BACK);
     keys.add_if(has_links(app), LINKS.0, LINKS.1);
-    keys.add_if(view == View::Log, "n", "add a task yourself");
-    keys.add("tab", "go to the next pane");
+    keys.add_if(view == View::Log, "n", texts::keys_now::NEW_TASK);
+    keys.add("tab", texts::keys_now::NEXT_PANE);
 }
 
 fn in_conversation(app: &App, keys: &mut Keys) {
-    keys.add("enter", "write to the planner");
+    keys.add("enter", texts::keys_now::MESSAGE);
     if app.hits.borrow().scrollbars.has(Scrolled::Conversation) {
-        keys.add(SCROLL, "scroll the conversation");
-        keys.add("G", "go to the first new message, or to the end");
+        keys.add(SCROLL, texts::keys_now::SCROLL_CONVERSATION);
+        keys.add("G", texts::keys_now::NEWEST_MESSAGES);
     }
     decide(app, keys);
     keys.add_if(app.architect_asked().is_some(), STOP.0, STOP.1);
     let has_code = app.newest_code().is_some();
-    keys.add_if(has_code, "C", "copy the newest code of the conversation");
+    keys.add_if(has_code, "C", texts::keys_now::COPY_CODE);
     let can_start = app.can_start_fresh();
-    keys.add_if(
-        can_start,
-        "N",
-        "let the planner start fresh with short notes",
-    );
+    keys.add_if(can_start, "N", texts::keys_now::START_FRESH);
     keys.add_if(has_links(app), LINKS.0, LINKS.1);
-    keys.add("n", "add a task yourself");
-    keys.add("i", "discuss an idea before it becomes tasks");
-    keys.add("tab", "go to the next pane");
+    keys.add("n", texts::keys_now::NEW_TASK);
+    keys.add("i", texts::keys_now::DISCUSS_IDEA);
+    keys.add("tab", texts::keys_now::NEXT_PANE);
     let can_hide = app.panes.columns.get() == Columns::Three;
-    keys.add_if(can_hide, ">", "hide the conversation");
+    keys.add_if(can_hide, ">", texts::keys_now::HIDE_CONVERSATION);
 }
 
 fn answers(app: &App, kept: &Kept, keys: &mut Keys) {
-    keys.add("esc", "leave the list. What you have chosen stays");
+    keys.add("esc", texts::keys_now::LEAVE_ANSWERS);
     if kept.over.is_some() {
         return;
     }
     let choice = &kept.choice;
     let is_approach = matches!(kept.asked, Asked::Approach(..));
     if let Some(topic) = choice.topic() {
-        keys.add(UP_DOWN, "move to an answer");
-        keys.add("1-9", "choose an answer by its number");
-        keys.add_if(topic.multiple, "space", "switch an answer on or off");
+        keys.add(UP_DOWN, texts::keys_now::MOVE_TO_ANSWER);
+        keys.add("1-9", texts::keys_now::CHOOSE_ANSWER);
+        keys.add_if(topic.multiple, "space", texts::keys_now::SWITCH_ANSWER);
     } else {
-        keys.add("1-9", "go back to a question by its number");
+        keys.add("1-9", texts::keys_now::BACK_TO_QUESTION);
     }
     keys.add(
         "enter",
         match (choice.sends(), choice.position()) {
-            (true, _) if is_approach => "approve the approach with your answer",
-            (true, _) => "send your answer",
-            (false, Some(_)) => "go on to the next question",
-            (false, None) => "go to the question that has no answer yet",
+            (true, _) if is_approach => texts::keys_now::APPROVE_WITH_ANSWER,
+            (true, _) => texts::keys_now::SEND_ANSWER,
+            (false, Some(_)) => texts::keys_now::NEXT_QUESTION_IN_LIST,
+            (false, None) => texts::keys_now::OPEN_QUESTION,
         },
     );
     let is_several = choice.topics().len() > 1;
-    keys.add_if(
-        is_several,
-        LEFT_RIGHT,
-        "go to the question before, or to the next",
-    );
+    keys.add_if(is_several, LEFT_RIGHT, texts::keys_now::OTHER_QUESTION);
     let has_topic = choice.position().is_some();
-    keys.add_if(has_topic, "c", "add a comment to your answer");
+    keys.add_if(has_topic, "c", texts::keys_now::COMMENT_ON_ANSWER);
     hand_over(app, keys);
     let hits = app.hits.borrow();
     let bars = [Scrolled::Question, Scrolled::Options, Scrolled::Settled];
     let scrolls = hits.scrollbars.has_details() || bars.iter().any(|bar| hits.scrollbars.has(*bar));
-    keys.add_if(scrolls, "page up/down", "scroll the question");
+    keys.add_if(scrolls, "page up/down", texts::keys_now::SCROLL_QUESTION);
 }
 
 fn on_board(app: &App, keys: &mut Keys) {
     keys.explain(board::hints(app));
-    keys.add_if(app.has_graph(), "g", "show the graph of the tasks");
-    keys.add("n", "add a task yourself");
-    keys.add("1 2 3", "go to the tasks, the details or the planner");
-    keys.add("u", "show what tokens were used for");
+    keys.add_if(app.has_graph(), "g", texts::keys_now::SHOW_GRAPH);
+    keys.add("n", texts::keys_now::NEW_TASK);
+    keys.add("1 2 3", texts::keys_now::PANES);
+    keys.add("u", texts::keys_now::USAGE);
 }
 
 fn in_usage(app: &App, keys: &mut Keys) {
@@ -426,11 +423,15 @@ fn in_usage(app: &App, keys: &mut Keys) {
     let has_rows = !app.used_rows(&app.used()).is_empty();
     if is_details {
         let hits = app.hits.borrow();
-        keys.add_if(hits.scrollbars.has(Scrolled::UsedRuns), SCROLL, "scroll");
+        keys.add_if(
+            hits.scrollbars.has(Scrolled::UsedRuns),
+            SCROLL,
+            texts::keys_now::SCROLL,
+        );
     } else if has_rows {
         match spent.shape {
-            Shape::Map => keys.add("arrows", "choose a part of the map"),
-            Shape::List => keys.add(UP_DOWN, "choose a row"),
+            Shape::Map => keys.add("arrows", texts::keys_now::CHOOSE_PART),
+            Shape::List => keys.add(UP_DOWN, texts::keys_now::CHOOSE_ROW),
         }
     }
     let mut hints = usage::hints(app);
@@ -438,14 +439,14 @@ fn in_usage(app: &App, keys: &mut Keys) {
     if !is_details && spent.within.is_none() {
         // There is nothing to go back to, so both keys do the same.
         hints.retain(|(key, _)| *key != "u");
-        keys.add("u, esc", "close the usage");
+        keys.add("u, esc", texts::keys_now::CLOSE_USAGE);
     }
     keys.explain(hints);
     if spent.context.is_none() {
-        keys.add("d, w, a", "show today, the last 7 days, or everything");
+        keys.add("d, w, a", texts::keys_now::DAYS);
         // Costs are not divided into kinds of tokens.
         let has_cached = !spent.in_dollars;
-        keys.add_if(has_cached, "c", "show or hide cached tokens in the charts");
+        keys.add_if(has_cached, "c", texts::keys_now::CACHED);
     }
 }
 
@@ -454,30 +455,22 @@ fn in_ideas(app: &App, keys: &mut Keys) {
     let idea = ideas.chosen();
     let is_open = idea.is_some_and(|idea| idea.is_open());
     if !ideas.shows_talk() {
-        keys.add("enter", "open the conversation of the idea");
+        keys.add("enter", texts::keys_now::OPEN_IDEA);
     } else if app.can_write() {
         let text = match idea {
-            Some(_) => "write to the agent of the idea",
-            None => "describe a new idea",
+            Some(_) => texts::keys_now::MESSAGE_TO_IDEA,
+            None => texts::keys_now::DESCRIBE_IDEA,
         };
         keys.add("enter, m", text);
     }
     let asks = idea.is_some_and(|idea| is_open && idea.summary.open_questions > 0);
-    keys.add_if(asks, "a", "answer the open question");
+    keys.add_if(asks, "a", texts::keys_now::ANSWER_IN_IDEA);
     hand_over(app, keys);
     let can_be_planned = idea.is_some_and(|idea| is_open && idea.can_be_planned());
-    keys.add_if(
-        can_be_planned,
-        "A",
-        "put the draft into the plan, after a question",
-    );
+    keys.add_if(can_be_planned, "A", texts::keys_now::PLAN_IDEA);
     let asks_architect = ideas.shows_talk() && app.architect_asked().is_some();
     keys.add_if(asks_architect, STOP.0, STOP.1);
-    keys.add_if(
-        is_open,
-        "d",
-        "let the agent decide the rest, after a question",
-    );
+    keys.add_if(is_open, "d", texts::keys_now::DECIDE_REST);
     let hits = app.hits.borrow();
     let (talk, settled) = (Scrolled::Conversation, Scrolled::Settled);
     let has_settled = hits.scrollbars.has(settled);
@@ -488,32 +481,32 @@ fn in_ideas(app: &App, keys: &mut Keys) {
     if ideas.shows_list() {
         let [open, over] = ideas.ordered();
         let has_ideas = !open.is_empty() || !over.is_empty();
-        keys.add_if(has_ideas, UP_DOWN, "choose an idea");
-        keys.add_if(scrolls, "page up/down", "scroll the conversation");
+        keys.add_if(has_ideas, UP_DOWN, texts::keys_now::CHOOSE_IDEA);
+        keys.add_if(
+            scrolls,
+            "page up/down",
+            texts::keys_now::SCROLL_CONVERSATION,
+        );
     } else {
-        keys.add_if(scrolls, SCROLL, "scroll");
+        keys.add_if(scrolls, SCROLL, texts::keys_now::SCROLL);
     }
-    keys.add("n", "begin a new idea");
-    keys.add_if(
-        is_open,
-        "x",
-        "close the idea without tasks, after a question",
-    );
+    keys.add("n", texts::keys_now::NEW_IDEA);
+    keys.add_if(is_open, "x", texts::keys_now::CLOSE_IDEA);
     let is_over = idea.is_some() && !is_open;
-    keys.add_if(is_over, "r", "open the idea again");
-    let switch = "switch between the conversation and the decisions";
+    keys.add_if(is_over, "r", texts::keys_now::OPEN_IDEA_AGAIN);
+    let switch = texts::keys_now::SWITCH_IN_IDEA;
     keys.add_if(ideas.has_switch.get(), "v", switch);
     let has_more = idea.is_some_and(|idea| idea.questions().len() > 1);
-    keys.add_if(has_more, "tab", "go to the next question");
+    keys.add_if(has_more, "tab", texts::keys_now::NEXT_QUESTION);
     let can_dismiss = app.idea_question().is_some();
-    keys.add_if(can_dismiss, "X", "dismiss the question without an answer");
-    keys.add_if(has_settled, "[ or ]", "scroll the questions and decisions");
+    keys.add_if(can_dismiss, "X", texts::keys_now::DISMISS);
+    keys.add_if(has_settled, "[ or ]", texts::keys_now::SCROLL_SETTLED);
     keys.add_if(has_links(app), LINKS.0, LINKS.1);
     keys.add(
         "esc",
         match ideas.shows_list() {
-            true => "go back to the panes",
-            false => "go back to the list of ideas",
+            true => texts::keys_now::BACK_TO_PANES,
+            false => texts::keys_now::BACK_TO_IDEAS,
         },
     );
 }
@@ -553,7 +546,7 @@ pub fn draw_current(frame: &mut Frame<'_>, app: &App) {
     let mut lines = {
         let mut all = lines(&keys, column, room);
         all.push(Line::default());
-        all.push(style::section("Everywhere"));
+        all.push(style::section(texts::help_everywhere::TITLE));
         all.extend(self::lines(&everywhere, column, room));
         all
     };
@@ -571,7 +564,10 @@ pub fn draw_current(frame: &mut Frame<'_>, app: &App) {
     let part = [first, usize::from(inner.height), lines.len()];
     draw_rows(frame, lines.split_off(first), inner);
     draw_scrollbar(frame, &app.hits, Scrolled::Help, inner, part);
-    let mut hints = vec![("?", "All keys"), ("esc", "Close")];
+    let mut hints = vec![
+        ("?", texts::key_hints::ALL_KEYS),
+        ("esc", texts::key_hints::CLOSE_LIST),
+    ];
     hints.extend((part[2] > part[1]).then_some(MORE));
     draw_keys(frame, app, area, area.width, &hints);
 }

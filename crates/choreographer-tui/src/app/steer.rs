@@ -5,6 +5,7 @@ use crate::form::{Form, Purpose};
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState};
 use choreographer_core::graph::Author;
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 
 /// A message that the daemon has not confirmed.
 #[derive(Debug)]
@@ -51,10 +52,10 @@ impl App {
         };
         work.may_get_message()?;
         Ok(match work.state {
-            _ if work.pause.is_some() => "It reads this when the work is resumed.",
-            AssignmentState::Failed => "It reads this when you try the work again.",
-            AssignmentState::Running => "It stops what it is doing now, reads this and goes on.",
-            _ => "It reads this when its next turn begins.",
+            _ if work.pause.is_some() => texts::text_boxes::WORKER_PAUSED,
+            AssignmentState::Failed => texts::text_boxes::WORKER_FAILED,
+            AssignmentState::Running => texts::text_boxes::WORKER_RUNNING,
+            _ => texts::text_boxes::WORKER_LATER,
         })
     }
 
@@ -91,11 +92,8 @@ impl App {
         let why = self.begun().and_then(|work| work.may_get_message().err());
         self.notice = Some(match why {
             Some(why) => format!("You cannot write to this worker now: {why}"),
-            None if self.holdable().is_some() => {
-                "This task has not started, so it has no worker yet. Write to the planner instead"
-                    .into()
-            }
-            None => "Select a task that a worker has, to write to its worker".into(),
+            None if self.holdable().is_some() => texts::notices::TASK_WITHOUT_WORKER.into(),
+            None => texts::notices::NO_WORKER_SELECTED.into(),
         });
     }
 

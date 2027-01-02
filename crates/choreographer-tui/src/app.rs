@@ -112,6 +112,7 @@ use choreographer_core::protocol::{
 use choreographer_core::question::QuestionId;
 use choreographer_core::text;
 use choreographer_core::usage::Cost;
+use choreographer_texts::tui as texts;
 use jiff::tz::TimeZone;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -134,8 +135,8 @@ const WHEEL: isize = 3;
 /// A click on a button of a decision that has appeared so recently was meant for something else, or
 /// is the second one of a double click.
 pub const CAUTION: Duration = Duration::from_millis(400);
-const DECIDED: &str = "This work does not wait for a review any more";
-const MISFIT: &str = "This work does not fit the merged work any more and goes back to its worker";
+const DECIDED: &str = texts::notices::WORK_DECIDED;
+const MISFIT: &str = texts::notices::WORK_MISFIT;
 
 #[derive(Debug)]
 pub enum Message {
@@ -301,7 +302,7 @@ impl View {
     /// The name on its button.
     pub fn name(self) -> String {
         match self {
-            Self::SoFar => "Changes so far".into(),
+            Self::SoFar => texts::buttons::CHANGES_SO_FAR.into(),
             _ => format!("{self:?}"),
         }
     }
@@ -957,12 +958,12 @@ impl App {
             KeyCode::Char(key @ ('+' | '-' | '=')) if self.graph_zooms() => self.zoom_key(key),
             KeyCode::Char('+') => {
                 if !self.panes.widen(true) {
-                    self.notice = Some("This pane cannot get wider here".into());
+                    self.notice = Some(texts::notices::PANE_WIDEST.into());
                 }
             }
             KeyCode::Char('-') => {
                 if !self.panes.widen(false) {
-                    self.notice = Some("This pane cannot get narrower here".into());
+                    self.notice = Some(texts::notices::PANE_NARROWEST.into());
                 }
             }
             KeyCode::Char('=') => self.panes.reset(),
@@ -1130,7 +1131,7 @@ impl App {
             if self.notices.is_visible() {
                 self.notices.next_page();
             } else {
-                self.notice = Some("Make the terminal larger to read this first".into());
+                self.notice = Some(texts::notices::TERMINAL_TOO_SMALL.into());
             }
             return Vec::new();
         }
@@ -1167,7 +1168,7 @@ impl App {
         let mistakes = self.project.iter().flat_map(|project| &project.mistakes);
         let mut lines: Vec<_> = problem.into_iter().chain(mistakes).cloned().collect();
         if !self.untrusted().is_empty() {
-            lines.push("choreographer.toml wants to run these commands:".into());
+            lines.push(texts::notices::PROJECT_COMMANDS.into());
             let commands = self.untrusted().iter();
             lines.extend(commands.map(|command| format!("  {command}")));
         }
@@ -1179,8 +1180,7 @@ impl App {
         let task = self.holdable().map(|(task, _)| task);
         let task = task.filter(|task| self.plan.graph.group_of(*task).is_some());
         let Some(task) = task else {
-            let text =
-                "Select a task that is in a group and has not started, to dissolve the group";
+            let text = texts::notices::NO_GROUP;
             self.notice = Some(text.into());
             return Vec::new();
         };
@@ -1323,7 +1323,7 @@ impl App {
             KeyCode::Char('c') => {
                 let row = reviewing.cursor;
                 if reviewing.file(row).is_none() {
-                    self.notice = Some("Move to a line of a file to comment on it".into());
+                    self.notice = Some(texts::notices::NO_LINE_TO_COMMENT.into());
                     return true;
                 }
                 let commit = reviewing.review.commit.clone();
@@ -1344,11 +1344,10 @@ impl App {
             }
             // An approval would drop the comments.
             KeyCode::Char('a') if !reviewing.comments.is_empty() => {
-                self.notice =
-                    Some("Press r to send your comments, or press esc to drop them".into());
+                self.notice = Some(texts::notices::SEND_OR_DROP_COMMENTS.into());
             }
             KeyCode::Char('a') if has_draft => {
-                let text = "You have unsent text about this work. Send it, or empty its box";
+                let text = texts::notices::UNSENT_ABOUT_WORK;
                 self.notice = Some(text.into());
             }
             KeyCode::Char('a') => {
@@ -1555,17 +1554,17 @@ impl App {
                     };
                     known.review.commit == *commit && is_there
                 });
-                (!is_same).then_some("There is a newer version of this work")
+                (!is_same).then_some(texts::notices::NEWER_WORK)
             }
             Purpose::Hold { task } => {
                 let mut states = self.plan.states.iter();
                 match states.find(|now| now.task == *task) {
-                    None => Some("This task is not in the plan any more"),
+                    None => Some(texts::notices::TASK_GONE),
                     Some(now) if now.progress != Progress::Open => {
-                        Some("This task has started, so it cannot be put on hold any more")
+                        Some(texts::notices::TASK_STARTED)
                     }
                     Some(now) if now.readiness == Readiness::OnHold => {
-                        Some("This task is on hold already")
+                        Some(texts::notices::TASK_ON_HOLD)
                     }
                     Some(_) => None,
                 }
@@ -1579,7 +1578,7 @@ impl App {
             Purpose::Rejection { proposal } => {
                 let mut proposals = self.plan.proposals.iter();
                 let waits = proposals.any(|waiting| waiting.id == *proposal);
-                (!waits).then_some("This proposal does not wait for you any more")
+                (!waits).then_some(texts::notices::PROPOSAL_DECIDED)
             }
         }
     }
@@ -1638,7 +1637,7 @@ impl App {
         match self.newest_code() {
             Some(code) => self.copy(&code),
             None => {
-                self.notice = Some("There is no code in the conversation".into());
+                self.notice = Some(texts::notices::NO_CODE.into());
                 Vec::new()
             }
         }
@@ -2390,7 +2389,7 @@ impl App {
             self.show_view(View::Graph);
             self.panes.focus(Pane::Details);
         } else {
-            self.notice = Some("There are no tasks yet".into());
+            self.notice = Some(texts::notices::NO_TASKS.into());
         }
     }
 
@@ -2776,7 +2775,7 @@ impl App {
                 };
                 let comment = reviewing.message(&text);
                 if comment.is_empty() {
-                    self.notice = Some("Say what has to change".into());
+                    self.notice = Some(texts::notices::CHANGES_WITHOUT_TEXT.into());
                     return Vec::new();
                 }
                 // The comments stay until the daemon confirms the new state.
@@ -2837,7 +2836,7 @@ impl App {
             _ => return None,
         };
         if !self.reviews.contains_key(work) {
-            return Some("The changes are still being read. Try again in a moment".into());
+            return Some(texts::notices::CHANGES_BEING_READ.into());
         }
         if !matches!(form.purpose, Purpose::Changes { .. }) {
             return None;
@@ -2868,7 +2867,7 @@ impl App {
 
     fn send(&mut self, command: impl FnOnce(PathBuf) -> Command) -> Vec<Action> {
         if self.connection != Connection::Connected {
-            self.notice = Some("Not connected to the daemon".into());
+            self.notice = Some(texts::notices::NOT_CONNECTED.into());
             return Vec::new();
         }
         vec![Action::Send(command(self.path.clone()))]
@@ -3108,7 +3107,7 @@ impl App {
                     );
                     if let Some(earlier) = self.returned.remove(&id) {
                         reviewing.take_comments(&earlier);
-                        let text = "Your comments moved to this new version. Read them again.";
+                        let text = texts::notices::COMMENTS_MOVED;
                         self.notice = Some(text.into());
                     }
                     self.reviews.insert(id, reviewing);

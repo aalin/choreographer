@@ -7,6 +7,7 @@ use crate::form::{Form, Purpose};
 use crate::mouse::Target;
 use choreographer_core::assignment::{AssignmentId, AssignmentState};
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 
 impl App {
@@ -37,7 +38,7 @@ impl App {
             }
             // It was the key for this before. In the review, it writes a comment.
             KeyCode::Char('c') if self.view() != View::Review => {
-                self.notice = Some("This work is finished. Press x to reject it".into());
+                self.notice = Some(texts::notices::WORK_FINISHED.into());
             }
             _ => return false,
         }

@@ -6,6 +6,7 @@ use crate::theme::{self, Theme};
 use choreographer_client::themes::{self, Missing, Palette};
 use choreographer_core::text;
 use choreographer_core::theme::ThemeSetting;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -202,30 +203,18 @@ impl Themes {
     /// Where the line belongs. A second one in the same file would be a mistake.
     pub fn place(&self) -> &'static str {
         match (&self.project, &self.global) {
-            (Some(_), _) => {
-                "replace the theme in choreographer.toml, which counts before config.toml:"
-            }
-            (None, Some(_)) => {
-                "replace the theme in config.toml for all projects, or add a line to \
-                 choreographer.toml for this one, above the first [table]:"
-            }
-            (None, None) => {
-                "add a line to config.toml for all projects, or to choreographer.toml for this \
-                 one, above the first [table]:"
-            }
+            (Some(_), _) => texts::theme_list::REPLACE_IN_PROJECT,
+            (None, Some(_)) => texts::theme_list::REPLACE_GLOBAL,
+            (None, None) => texts::theme_list::ADD,
         }
     }
 
     /// The same after the line was copied. It fits into a narrow window.
     fn place_of_copied(&self) -> &'static str {
         match (&self.project, &self.global) {
-            (Some(_), _) => "Copied. Replace the theme in choreographer.toml with it",
-            (None, Some(_)) => {
-                "Copied. Replace the one in config.toml, or put it on top of choreographer.toml"
-            }
-            (None, None) => {
-                "Copied. Add it to config.toml or choreographer.toml, above the first [table]"
-            }
+            (Some(_), _) => texts::theme_list::COPIED_REPLACE_IN_PROJECT,
+            (None, Some(_)) => texts::theme_list::COPIED_REPLACE_GLOBAL,
+            (None, None) => texts::theme_list::COPIED_ADD,
         }
     }
 }

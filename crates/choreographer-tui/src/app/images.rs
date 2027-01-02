@@ -11,6 +11,7 @@ use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::image::{ImageId, MAX_IMAGES};
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 use std::path::PathBuf;
 
 /// What an image is added to.
@@ -95,7 +96,7 @@ impl App {
         let mut states = self.plan.states.iter();
         let progress = states.find(|state| state.task == task).map(|s| s.progress);
         if progress == Some(Progress::Satisfied) {
-            self.notice = Some("This task is done, so nobody would see the image".into());
+            self.notice = Some(texts::notices::IMAGE_FOR_DONE_TASK.into());
             return Vec::new();
         }
         let add = images.iter().map(|image| image.to_send()).collect();

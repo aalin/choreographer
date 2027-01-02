@@ -4,6 +4,7 @@ use super::{Action, App, View};
 use crate::panes::Pane;
 use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::time::Instant;
 
@@ -26,8 +27,8 @@ impl App {
         let Some(task) = self.model_task() else {
             self.notice = Some(
                 match self.models.is_empty() {
-                    true => "Your settings offer no other models",
-                    false => "Select a task that has not started, to choose its model",
+                    true => texts::notices::NO_OTHER_MODELS,
+                    false => texts::notices::NO_TASK_FOR_MODEL,
                 }
                 .into(),
             );
@@ -95,7 +96,7 @@ impl App {
         }
         self.model_list = None;
         if self.selected_id() == Some(task) && is_visible {
-            self.notice = Some("The model of this task cannot be changed any more".into());
+            self.notice = Some(texts::notices::MODEL_FIXED.into());
         }
     }
 }

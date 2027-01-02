@@ -9,6 +9,7 @@ use crate::view::state::State;
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::protocol::{Command, Plan};
 use choreographer_core::queue::Queue;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -519,7 +520,7 @@ impl App {
         }
         let cards = Cards::of(self.known());
         let Some((task, column, index, others)) = self.movable(&cards) else {
-            self.notice = Some("Select a task that has not started, to move it".into());
+            self.notice = Some(texts::notices::NO_TASK_TO_MOVE.into());
             return Some(Vec::new());
         };
         let wanted = if is_up {

@@ -6,13 +6,14 @@ use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::{AssignmentState, Question, Respondent};
 use choreographer_core::graph::{HandedOverState, ProposalId};
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 
 /// Leaves what the user sees to the architect, or takes it back.
 pub const KEY: KeyCode = KeyCode::Char('J');
 
-const HAND_OVER: &str = "Let the architect decide";
-const TAKE_BACK: &str = "Take it back";
+const HAND_OVER: &str = texts::buttons::HAND_OVER;
+const TAKE_BACK: &str = texts::buttons::TAKE_BACK;
 
 /// What the architect can decide for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,8 +114,8 @@ impl App {
         let what = self.at_hand()?;
         self.architect_button(what)?;
         Some(match self.is_with_architect(what) {
-            true => "take the decision back from the architect",
-            false => "let the architect decide",
+            true => texts::keys_now::TAKE_BACK,
+            false => texts::keys_now::HAND_OVER,
         })
     }
 
@@ -151,7 +152,7 @@ impl App {
     /// Stops the architect, if it still decides this.
     pub(super) fn take_back(&mut self, what: Handed) -> Vec<Action> {
         if !self.is_with_architect(what) {
-            self.notice = Some("The architect has ended already, so nothing was stopped".into());
+            self.notice = Some(texts::notices::ARCHITECT_ENDED.into());
             return Vec::new();
         }
         let idea = match what {

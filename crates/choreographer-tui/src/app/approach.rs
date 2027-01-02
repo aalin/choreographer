@@ -11,11 +11,12 @@ use choreographer_core::approach::Approach;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Command;
+use choreographer_texts::tui as texts;
 use ratatui::crossterm::event::KeyCode;
 
-const NEWER: &str = "There is a newer version of this approach";
-const DECIDED: &str = "This approach does not wait for a decision any more";
-const UNSENT: &str = "You have an unsent comment on this approach. Send it, or empty its box";
+const NEWER: &str = texts::notices::NEWER_APPROACH;
+const DECIDED: &str = texts::notices::APPROACH_DECIDED;
+const UNSENT: &str = texts::notices::APPROACH_UNSENT_COMMENT;
 
 impl App {
     /// This version, if the user can decide about it now.
@@ -131,7 +132,7 @@ impl App {
         comment: String,
     ) -> Vec<Action> {
         if comment.is_empty() {
-            self.notice = Some("Say what has to be different".into());
+            self.notice = Some(texts::notices::APPROACH_WITHOUT_TEXT.into());
             return Vec::new();
         }
         let asked = Asked::Approach(work, version);
@@ -171,8 +172,7 @@ impl App {
     /// Switches it for the selected task, as long as no worker has it.
     pub(super) fn toggle_approach(&mut self) -> Vec<Action> {
         let Some((task, _)) = self.holdable() else {
-            let text = "Select a task that has not started, to choose whether its worker shows its \
-                        approach first";
+            let text = texts::notices::NO_TASK_FOR_APPROACH;
             self.notice = Some(text.into());
             return Vec::new();
         };

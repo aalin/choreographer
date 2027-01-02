@@ -4,6 +4,7 @@
 //! program. `lib.rs` connects both: it gives the terminal away and takes it back.
 
 use choreographer_client::start;
+use choreographer_texts::tui as texts;
 use rustix::termios::{self, OptionalActions, QueueSelector};
 use signal_hook::consts::{SIGINT, SIGQUIT};
 use signal_hook::flag;
@@ -15,8 +16,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-const NOT_SET: &str = "No editor is set. Set EDITOR in your shell, such as export EDITOR=vim, and \
-                       start choreographer again.";
+const NOT_SET: &str = texts::notices::NO_EDITOR;
 /// What a shell returns if it cannot run a program, or does not find it.
 const NOT_STARTED: [i32; 2] = [126, 127];
 
