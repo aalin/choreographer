@@ -136,7 +136,7 @@ mod tests {
                 tree: None,
                 fit: Fit::Misfit(misfit),
                 checks: None,
-                note: None,
+                ..Compared::default()
             };
             let kept = work.store.set_compared(work.id, "work", &compared);
             assert!(kept.unwrap());

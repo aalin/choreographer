@@ -418,6 +418,17 @@ impl fmt::Display for Misfit {
     }
 }
 
+/// What a worker has to do besides resolving conflicts, which decides what it is told about them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Besides {
+    /// Only conflicts are left, so it runs nothing.
+    Nothing,
+    /// A review requested changes as well, so it tests them.
+    Changes,
+    /// The files are generated, and the command that builds them failed.
+    FailedBuild,
+}
+
 /// When it was found that work does not fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Found {
@@ -436,6 +447,11 @@ impl Misfit {
 
     /// What the worker is told. Its changes were applied again before it reads this.
     pub fn prompt(&self, found: Found) -> String {
+        self.prompt_besides(found, Besides::Nothing)
+    }
+
+    /// The same if conflicts may not be all that is left.
+    pub fn prompt_besides(&self, found: Found, besides: Besides) -> String {
         let intro = match found {
             _ if self.is_alone() => "Choreographer ran the project's checks on your work.",
             Found::BeforeApproval => {
@@ -454,11 +470,28 @@ impl Misfit {
             }
         };
         let what = match self {
-            Self::Conflicts(files) => format!(
-                "These files have conflict markers now: {}\n\nResolve the conflicts so that both \
-                 changes keep their purpose. Then check the result",
+            Self::Conflicts(files) if besides == Besides::FailedBuild => format!(
+                "These generated files could not be built again, and only have a line that says so \
+                 now: {}\n\nWhy that failed is below. Correct the cause",
                 files.join(", ")
             ),
+            Self::Conflicts(files) => {
+                let end = match besides {
+                    Besides::Changes => "Then check the result",
+                    _ => {
+                        "Run no builds and no tests, because Choreographer runs the project's \
+                         checks after you hand in. This replaces every general instruction to run \
+                         tests of your own. Hand in as soon as the conflicts are resolved"
+                    }
+                };
+                format!(
+                    "These files have conflict markers now: {}\n\nResolve the conflicts so that \
+                     both changes keep their purpose. Also look for places without conflict \
+                     markers that must change too, such as callers of something that was renamed. \
+                     {end}",
+                    files.join(", ")
+                )
+            }
             Self::Check {
                 command,
                 output,
@@ -1069,6 +1102,7 @@ mod tests {
         );
         let prompt = first.prompt.unwrap();
         assert!(prompt.contains("src/a.rs") && prompt.contains("the whole task"));
+        assert!(prompt.contains("Run no builds and no tests"), "{prompt}");
         assert!(!prompt.contains("approved"), "{prompt}");
         assert_eq!(next(1).state, AssignmentState::Queued);
         let last = next(2);

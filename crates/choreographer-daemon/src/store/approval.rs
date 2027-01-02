@@ -1,5 +1,6 @@
 //! What the user approved, while that work is adapted because other work was merged.
 
+use super::fit;
 use crate::Result;
 use choreographer_core::assignment::{AssignmentId, Misfit};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -62,8 +63,17 @@ pub(super) fn does_not_fit(
     misfit: &Misfit,
     is_approved: bool,
 ) -> Result<()> {
+    // Whoever compares both versions has to know all files, and not only those for the worker.
+    let mut misfit = misfit.clone();
+    if let Misfit::Conflicts(files) = &mut misfit
+        && let Some(compared) = fit::read(transaction, id)?
+    {
+        let missing = compared.stale.into_iter().filter(|f| !files.contains(f));
+        let missing: Vec<_> = missing.collect();
+        files.extend(missing);
+    }
     if let Some(mut approval) = read(transaction, id)? {
-        approval.misfits.push(misfit.clone());
+        approval.misfits.push(misfit);
         return write(transaction, id, &approval);
     }
     if !is_approved {
@@ -81,7 +91,7 @@ pub(super) fn does_not_fit(
     };
     let approval = Approval {
         commit,
-        misfits: vec![misfit.clone()],
+        misfits: vec![misfit],
         needs_user: None,
     };
     write(transaction, id, &approval)
@@ -253,7 +263,7 @@ mod tests {
             tree: None,
             fit: choreographer_core::assignment::Fit::Misfit(conflict()),
             checks: None,
-            note: None,
+            ..super::super::Compared::default()
         };
         assert!(store.misfit(id, "one", &compared).unwrap());
         assert_eq!(store.approval(id), None);

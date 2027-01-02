@@ -215,17 +215,33 @@ impl Server {
             return Ok(RunEnd::Submitted);
         };
         *outcome = Outcome::Changed;
+        // Generated files that had conflicts when the worker got its work back. Git does not find
+        // them again if nothing else was merged since.
+        let mut stale = match &stored.compared {
+            Some(known) if known.build_failed => {
+                match generated::are_built(&job.slot, &commit, &known.stale)? {
+                    true => Vec::new(),
+                    false => known.stale.clone(),
+                }
+            }
+            Some(known) => known.stale.clone(),
+            None => Vec::new(),
+        };
         let old_base = base;
         let mut base = old_base.clone();
         // The results for `commit`, once there are any.
         let mut checks: Option<Vec<Check>> = None;
         for round in 0.. {
             let integrated = worktree::integration(path)?;
-            if integrated != base {
+            if integrated != base || !stale.is_empty() {
                 let combined = match worktree::combine(&job.slot, &integrated, &commit)? {
-                    Combined::Tree(tree) => Ok(tree),
-                    Combined::Conflict(files) => {
-                        match self.build_generated(job, &integrated, &commit) {
+                    Combined::Tree(tree) if stale.is_empty() => Ok(tree),
+                    combined => {
+                        let files = match combined {
+                            Combined::Tree(_) => Vec::new(),
+                            Combined::Conflict(files) => files,
+                        };
+                        match self.build_generated(job, &integrated, &commit, &stale) {
                             Ok(Some(Rebuilt::Tree(tree))) => Ok(tree),
                             Ok(Some(Rebuilt::Failed(note))) => Err((files, Some(note))),
                             Ok(None) => Err((files, None)),
@@ -242,16 +258,17 @@ impl Server {
                     Ok(tree) => tree,
                     Err((files, note)) => {
                         let checks = checks.unwrap_or_default();
-                        let compared = Compared {
+                        let mut compared = Compared {
                             integrated,
-                            tree: None,
-                            fit: Fit::Misfit(Misfit::Conflicts(files)),
-                            checks: None,
-                            note,
+                            stale,
+                            ..Compared::default()
                         };
+                        let generated = job.context.config.generated.as_ref();
+                        generated::record_conflicts(&mut compared, generated, files, note);
                         return self.goes_back(job, &old_base, [&base, &commit], &checks, compared);
                     }
                 };
+                stale.clear();
                 if merges.is_none()
                     && tree == worktree::tree(path, &integrated)?
                     && !is_lost(&integrated)?
@@ -303,7 +320,7 @@ impl Server {
                         tree: Some(worktree::tree(path, &commit)?),
                         fit: Fit::Misfit(failure(failed, !is_combined)),
                         checks: Some(checked.clone()),
-                        note: None,
+                        ..Compared::default()
                     };
                     return self.goes_back(job, &old_base, [&base, &commit], &checked, compared);
                 }
@@ -595,10 +612,8 @@ impl Server {
         self.report_own_output(job)?;
         let mut compared = Compared {
             integrated: integrated.clone(),
-            tree: None,
-            fit: Fit::Fits,
-            checks: None,
-            note: None,
+            stale: stale_of(work),
+            ..Compared::default()
         };
         let record = |compared: &Compared| {
             let mut state = self.state();
@@ -609,33 +624,39 @@ impl Server {
             return Ok(Tried::Merged);
         }
         let message = job.messages("", None, &work.shown.group).merge;
-        // For the worker, if a check fails after its generated files were built again.
-        let mut rebuilt = None;
+        // The generated files that were built again.
+        let mut rebuilt = Vec::new();
+        let generated = context.config.generated.as_ref();
         let merged = match slot.merge(commit, &message)? {
-            Merge::Commit(merged) => merged,
-            Merge::Conflict(files) => match self.build_generated(job, &integrated, commit)? {
-                Some(Rebuilt::Tree(tree)) => {
-                    let command = context.config.generated.as_ref().map(|made| &*made.command);
-                    rebuilt = Some(generated::conflicts_again(
-                        &files,
-                        command.unwrap_or_default(),
-                    ));
-                    let parents = [&*integrated, commit];
-                    let merged = worktree::commit_tree(&job.slot, &tree, &parents, &message)?;
-                    slot.detach(&merged)?;
-                    merged
-                }
-                Some(Rebuilt::Stopped) => return Ok(Tried::Stopped),
-                failed => {
-                    if let Some(Rebuilt::Failed(note)) = failed {
-                        compared.note = Some(note);
+            Merge::Commit(merged) if compared.stale.is_empty() => merged,
+            merged => {
+                let files = match merged {
+                    Merge::Commit(_) => Vec::new(),
+                    Merge::Conflict(files) => files,
+                };
+                let stale = &compared.stale;
+                let built = match self.build_generated(job, &integrated, commit, stale)? {
+                    Some(Rebuilt::Tree(tree)) => {
+                        rebuilt = [&files[..], stale].concat();
+                        let parents = [&*integrated, commit];
+                        let merged = worktree::commit_tree(&job.slot, &tree, &parents, &message)?;
+                        slot.detach(&merged)?;
+                        Ok(merged)
                     }
-                    let misfit = Misfit::Conflicts(files);
-                    compared.fit = Fit::Misfit(misfit.clone());
-                    record(&compared)?;
-                    return Ok(Tried::Misfit(misfit));
+                    Some(Rebuilt::Stopped) => return Ok(Tried::Stopped),
+                    Some(Rebuilt::Failed(note)) => Err(Some(note)),
+                    None => Err(None),
+                };
+                match built {
+                    Ok(merged) => merged,
+                    Err(note) => {
+                        let misfit =
+                            generated::record_conflicts(&mut compared, generated, files, note);
+                        record(&compared)?;
+                        return Ok(Tried::Misfit(misfit));
+                    }
                 }
-            },
+            }
         };
         // Without other work in between, this is what was checked before the review.
         if merged != commit && !context.config.checks.commands.is_empty() {
@@ -657,7 +678,9 @@ impl Server {
             let failed = new_failure(work, &checks).map(|check| failure(check, false));
             compared.checks = Some(checks);
             if let Some(misfit) = failed {
-                compared.note = rebuilt;
+                if let Some(generated) = generated.filter(|_| !rebuilt.is_empty()) {
+                    generated::record_outdated(&mut compared, &rebuilt, &generated.command);
+                }
                 compared.fit = Fit::Misfit(misfit.clone());
                 record(&compared)?;
                 return Ok(Tried::Misfit(misfit));
@@ -813,8 +836,7 @@ impl Server {
             }
         }
         if let Some(commit) = commit.filter(|_| job.assignment.outdated) {
-            let merges = job.assignment.merges.as_deref();
-            let base = job.slot().replay(id, commit, merges, workspace, limit)?;
+            let base = self.apply_again(job, commit)?;
             if job.assignment.base.is_none() {
                 self.setup(job)?;
             }
@@ -1205,21 +1227,20 @@ fn compare(
 ) -> Result<Compared> {
     let mut compared = Compared {
         integrated: integrated.to_owned(),
-        tree: None,
         fit: Fit::Unknown,
-        checks: None,
-        note: None,
+        stale: stale_of(work),
+        ..Compared::default()
     };
     let tree = match worktree::combine(path, integrated, commit) {
-        Ok(Combined::Tree(tree)) => tree,
-        // The run that checks the work builds them again.
-        Ok(Combined::Conflict(files)) if generated.is_some_and(|made| made.has_all(&files)) => {
+        Ok(Combined::Tree(tree)) if compared.stale.is_empty() => tree,
+        Ok(Combined::Conflict(files))
+            if generated::needs_worker(generated, &compared.stale, &files) =>
+        {
+            generated::record_conflicts(&mut compared, generated, files, None);
             return Ok(compared);
         }
-        Ok(Combined::Conflict(files)) => {
-            compared.fit = Fit::Misfit(Misfit::Conflicts(files));
-            return Ok(compared);
-        }
+        // Only generated files are outdated. The run that checks the work builds them again.
+        Ok(_) => return Ok(compared),
         Err(error) => {
             compared.fit = Fit::Unchecked(error.0);
             return Ok(compared);
@@ -1235,6 +1256,12 @@ fn compare(
     }
     compared.tree = Some(tree);
     Ok(compared)
+}
+
+/// The generated files of finished work that have to be built before it can be merged.
+fn stale_of(work: &StoredAssignment) -> Vec<String> {
+    let compared = work.compared.as_ref();
+    compared.map_or_else(Vec::new, |compared| compared.stale.clone())
 }
 
 /// The results of these commands for the same files, if they ran before.

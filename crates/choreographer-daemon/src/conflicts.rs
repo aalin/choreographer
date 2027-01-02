@@ -308,7 +308,7 @@ mod tests {
             tree: None,
             fit: Fit::Misfit(misfit.clone()),
             checks: None,
-            note: None,
+            ..Compared::default()
         };
         let end = RunEnd::Outdated(Found::BeforeApproval, misfit);
         hand_in("two", &end, Some(&compared));
@@ -388,7 +388,7 @@ mod tests {
             tree: None,
             fit: Fit::Misfit(misfit),
             checks: None,
-            note: None,
+            ..Compared::default()
         });
         let (owner, run) = (job.context.owner, job.context.run);
         (store.set_session(owner, Provider::Claude, Some("new"))).unwrap();

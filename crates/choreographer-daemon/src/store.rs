@@ -889,31 +889,34 @@ impl Store {
             (None, _) => ("approved", None),
             (Some(comment), None) => ("queued", Some(changes_prompt(comment, agent))),
             // The worker gets the work on top of what it does not fit.
-            (Some(comment), Some(misfit)) => {
-                let misfit = misfit.prompt(Found::BeforeApproval);
-                let note = compared.as_ref().and_then(|known| known.note.as_deref());
-                let mut prompt = format!("{}\n\n{misfit}", changes_prompt(comment, agent));
-                if let Some(note) = note {
-                    prompt += &format!("\n\n{note}");
-                }
-                ("queued", Some(prompt))
+            (Some(comment), Some(_)) => {
+                let known = compared.as_ref();
+                let misfit = known.and_then(|known| known.prompt(Found::BeforeApproval, true));
+                let note = known.and_then(|known| known.note.clone());
+                let parts = [Some(changes_prompt(comment, agent)), misfit, note];
+                let parts: Vec<_> = parts.into_iter().flatten().collect();
+                ("queued", Some(parts.join("\n\n")))
             }
         };
         let goes_back = changes.is_some();
+        let is_outdated = goes_back && misfit.is_some();
+        let reason = reason::of_changes(misfit);
+        let left = compared.and_then(Compared::after_review);
         let changed = transaction.execute(
             "UPDATE assignments SET state = ?3, prompt = coalesce(?4, prompt), problem = NULL,
                  reminded = 0, crashes = 0, misfits = CASE WHEN ?7 THEN misfits ELSE 0 END,
                  outdated = outdated OR ?5,
-                 compared = CASE WHEN ?6 THEN NULL ELSE compared END, approval = NULL
+                 compared = CASE WHEN ?6 THEN ?8 ELSE compared END, approval = NULL
              WHERE id = ?1 AND state = 'in_review' AND work_commit = ?2",
             params![
                 id.0,
                 commit,
                 state,
                 prompt,
-                goes_back && misfit.is_some(),
+                is_outdated,
                 goes_back,
-                agent.is_some()
+                agent.is_some(),
+                left.as_ref().map(Compared::to_json)
             ],
         )?;
         if changed == 0 {
@@ -921,7 +924,7 @@ impl Store {
             return Err(Error(message.into()));
         }
         if goes_back {
-            reason::set(&transaction, id, reason::of_changes(misfit))?;
+            reason::set(&transaction, id, reason)?;
         }
         transaction.execute(
             "INSERT INTO reviews (assignment_id, work_commit, reviewer, approved, comment,
@@ -990,6 +993,9 @@ impl Store {
         let has_problem = matches!(end, RunEnd::Adapted(..) | RunEnd::StillFails { .. });
         if next.prompt.as_deref() == Some(CONTINUE) {
             next.prompt = Some(continued(&prompt));
+        }
+        if let RunEnd::Outdated(found, _) = end {
+            fit::explain(&transaction, AssignmentId(id), *found, &mut next)?;
         }
 
         transaction.execute(

@@ -3,14 +3,14 @@
 use super::{Store, approval, plan, reason};
 use crate::Result;
 use choreographer_core::assignment::{
-    AssignmentId, AssignmentState, Check, Fit, Found, MAX_CRASHES, MAX_MISFITS, Misfit, Next, Past,
-    RunEnd, after_check, after_misfit,
+    AssignmentId, AssignmentState, Besides, Check, Fit, Found, MAX_CRASHES, MAX_MISFITS, Misfit,
+    Next, Past, RunEnd, after_check, after_misfit,
 };
 use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
 
 /// What is known about finished work together with the integration branch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Compared {
     /// The integrated commit that the work was compared with.
     pub integrated: String,
@@ -22,6 +22,13 @@ pub struct Compared {
     /// What a worker has to know to make it fit, besides the reason.
     #[serde(default)]
     pub note: Option<String>,
+    /// Generated files that do not belong to the other files of the work, because they had conflicts.
+    /// They are built again before anybody gets or merges the work, and stay here until then.
+    #[serde(default)]
+    pub stale: Vec<String>,
+    /// The command for these files failed, so the worker looks for the cause and may build them.
+    #[serde(default)]
+    pub build_failed: bool,
 }
 
 impl Compared {
@@ -30,6 +37,26 @@ impl Compared {
             Fit::Misfit(misfit) => Some(misfit),
             _ => None,
         }
+    }
+
+    /// What the worker is told if it does not fit. `by_review` says that changes were requested, too.
+    pub(super) fn prompt(&self, found: Found, by_review: bool) -> Option<String> {
+        let besides = match (self.build_failed, by_review) {
+            (true, _) => Besides::FailedBuild,
+            (false, true) => Besides::Changes,
+            (false, false) => Besides::Nothing,
+        };
+        Some(self.misfit()?.prompt_besides(found, besides))
+    }
+
+    /// What is still true when the user has requested changes: which files have to be built.
+    pub(super) fn after_review(self) -> Option<Self> {
+        (!self.stale.is_empty()).then(|| Self {
+            integrated: self.integrated,
+            stale: self.stale,
+            build_failed: self.build_failed,
+            ..Self::default()
+        })
     }
 
     pub(super) fn to_json(&self) -> String {
@@ -42,7 +69,45 @@ impl Compared {
     }
 }
 
+/// What is recorded about finished work.
+pub(super) fn read(transaction: &Transaction<'_>, id: AssignmentId) -> Result<Option<Compared>> {
+    let sql = "SELECT compared FROM assignments WHERE id = ?1";
+    let compared = transaction.query_row(sql, [id.0], |row| row.get(0))?;
+    Ok(Compared::parse(compared))
+}
+
+/// Replaces what a worker is told about its conflicts if the command for generated files failed.
+pub(super) fn explain(
+    transaction: &Transaction<'_>,
+    id: AssignmentId,
+    found: Found,
+    next: &mut Next,
+) -> Result<()> {
+    if next.prompt.is_some()
+        && let Some(compared) = read(transaction, id)?.filter(|known| known.build_failed)
+    {
+        next.prompt = compared.prompt(found, false).or(next.prompt.take());
+    }
+    Ok(())
+}
+
 impl Store {
+    /// Remembers which generated files have to be built again before finished work can be used. The
+    /// work was just applied to `base`.
+    pub fn set_stale(&mut self, id: AssignmentId, base: &str, files: &[String]) -> Result<()> {
+        let compared = self.assignment(id)?.compared;
+        let compared = Compared {
+            stale: files.to_vec(),
+            ..compared.unwrap_or_else(|| Compared {
+                integrated: base.to_owned(),
+                ..Compared::default()
+            })
+        };
+        let sql = "UPDATE assignments SET compared = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![id.0, compared.to_json()])?;
+        Ok(())
+    }
+
     /// Keeps what was found out about finished work, unless it changed or was sent back since.
     /// Returns whether it was kept.
     pub fn set_compared(
@@ -74,7 +139,8 @@ impl Store {
         };
         let sql = "SELECT misfits FROM assignments WHERE id = ?1";
         let misfits = transaction.query_row(sql, [id.0], |row| row.get(0))?;
-        let next = after_misfit(Found::BeforeApproval, misfit, misfits);
+        let mut next = after_misfit(Found::BeforeApproval, misfit, misfits);
+        explain(&transaction, id, Found::BeforeApproval, &mut next)?;
         follow(&transaction, id, &next)?;
         if next.state == AssignmentState::Queued {
             reason::set(&transaction, id, reason::of_misfit(misfit))?;
@@ -108,7 +174,14 @@ pub(super) fn end_check(
     state: AssignmentState,
     past: Past,
 ) -> Result<()> {
-    if let Some(next) = after_check(end.clone(), state, past) {
+    if let Some(mut next) = after_check(end.clone(), state, past) {
+        if let RunEnd::Outdated(found, _) = end {
+            let found = match state {
+                AssignmentState::Approved => Found::AfterApproval,
+                _ => *found,
+            };
+            explain(transaction, id, found, &mut next)?;
+        }
         follow(transaction, id, &next)?;
         if next.state == AssignmentState::Queued {
             reason::after(transaction, id, end)?;
@@ -137,9 +210,7 @@ pub(super) fn end_check(
     transaction.execute(sql, params![id.0, crashes])?;
     if crashes >= MAX_CRASHES {
         // The user can still approve it, and then the merge tries it again.
-        let sql = "SELECT compared FROM assignments WHERE id = ?1";
-        let compared = transaction.query_row(sql, [id.0], |row| row.get(0))?;
-        if let Some(mut compared) = Compared::parse(compared) {
+        if let Some(mut compared) = read(transaction, id)? {
             compared.fit = Fit::Unchecked(format!("it was cut off {MAX_CRASHES} times"));
             let sql = "UPDATE assignments SET compared = ?2, crashes = 0 WHERE id = ?1";
             transaction.execute(sql, params![id.0, compared.to_json()])?;
@@ -183,7 +254,7 @@ mod tests {
             tree: None,
             fit,
             checks: None,
-            note: None,
+            ..Compared::default()
         }
     }
 
@@ -251,6 +322,8 @@ mod tests {
         let work = store.assignment(id).unwrap();
         assert!(work.outdated && work.prompt.contains("Shorter"));
         assert!(work.prompt.contains("conflict markers now: file"));
+        // So it also tests what it changes.
+        assert!(!work.prompt.contains("no tests"), "{}", work.prompt);
         hand_in(&mut store, id);
         assert!(
             store.misfit(id, "work", &conflict()).unwrap(),

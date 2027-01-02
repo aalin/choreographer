@@ -420,8 +420,8 @@ impl Slot<'_> {
         self.discard()
     }
 
-    /// Applies finished work again on top of the integration branch, and returns the commit it
-    /// starts from now. Conflicts stay in the files for the worker.
+    /// Applies finished work again on top of the integration branch. Returns the commit it starts
+    /// from now, and the files with conflicts. These stay in the files for the worker.
     pub fn replay(
         &self,
         id: AssignmentId,
@@ -429,7 +429,7 @@ impl Slot<'_> {
         merges: Option<&str>,
         workspace: &Workspace,
         limit: &OutputLimit,
-    ) -> Result<String> {
+    ) -> Result<(String, Vec<String>)> {
         let base = self.start(id, workspace, limit)?;
         let mut args = UNATTENDED.to_vec();
         if merges == Some(commit) {
@@ -443,14 +443,32 @@ impl Slot<'_> {
             args.push(commit);
         }
         let applied = run(&self.directory, &args);
+        let conflicts = self.conflicts()?;
         if let Err(error) = applied
-            && self.conflicts()?.is_empty()
+            && conflicts.is_empty()
         {
             return Err(error);
         }
         // Git refuses to commit or reset while it knows about conflicts. The files keep them.
         run(&self.directory, &["reset", "--quiet"])?;
-        Ok(base)
+        Ok((base, conflicts))
+    }
+
+    /// Takes these files from `tree`, which has at least the files of the last commit. Those that
+    /// it does not have are removed.
+    pub fn take(&self, tree: &str, files: &[String]) -> Result<()> {
+        let source = format!("--source={tree}");
+        for file in files {
+            let run = |args: &[&str]| {
+                let args = [&["--literal-pathspecs"], args, &["--", file]].concat();
+                run(&self.directory, &args)
+            };
+            match run(&["ls-tree", "--name-only", tree])?.is_empty() {
+                true => run(&["clean", "--quiet", "-ffdx"])?,
+                false => run(&["restore", "--quiet", &source, "--worktree"])?,
+            };
+        }
+        Ok(())
     }
 
     /// Merges a commit into the integrated work, without moving the integration branch.

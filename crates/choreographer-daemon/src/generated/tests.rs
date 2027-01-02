@@ -112,6 +112,40 @@ impl Project {
         state.job(&self.paths, project, work, slot).unwrap()
     }
 
+    /// Begins the next run of the worker, up to where its agent would start.
+    fn begin(&self) -> Job {
+        let job = self.job(Some(1));
+        let work = &job.assignment;
+        if work.outdated {
+            let base = self.server.apply_again(&job, work.commit.as_ref().unwrap());
+            let mut state = self.server.state();
+            state.store.set_base(self.id, &base.unwrap()).unwrap();
+        } else {
+            let (workspace, limit) = (&job.context.config.workspace, &job.max_build_output);
+            job.slot().resume(self.id, workspace, limit).unwrap();
+        }
+        job
+    }
+
+    fn end(&self, job: &Job, end: &RunEnd) {
+        job.slot().release().unwrap();
+        let mut state = self.server.state();
+        state.end_run(self.id, end, None, None).unwrap();
+    }
+
+    fn hand_in(&self, job: &Job) -> RunEnd {
+        let mut outcome = Outcome::Changed;
+        let end = self.server.freeze(job, &mut outcome, "Done").unwrap();
+        self.end(job, &end);
+        end
+    }
+
+    /// The daemon starts again and only knows what was stored.
+    fn restart(&mut self) {
+        let (_, state) = state(self.temp.path());
+        self.server.state = Arc::new(Mutex::new(state));
+    }
+
     fn show(&self, what: &str) -> String {
         worktree::run(&self.path, &["show", what]).unwrap()
     }
@@ -171,6 +205,68 @@ fn a_conflict_in_a_source_file_goes_to_the_worker() {
 }
 
 #[test]
+fn the_worker_resolves_only_the_source_and_the_rest_is_built_when_it_hands_in() {
+    let mut project = Project::with(BUILD, "! grep -r Choreographer out", &["src/c"]);
+    project.approve();
+    project.server.run_merge(&project.job(None));
+    let misfits = project.work().approval.unwrap().misfits;
+    let all = Misfit::Conflicts(vec!["src/c".into(), "out/all".into()]);
+    assert_eq!(misfits, [all], "whoever compares the versions knows both");
+
+    let job = project.begin();
+    let told = &job.assignment.prompt;
+    assert!(told.contains("conflict markers now: src/c\n"), "{told}");
+    assert!(told.contains("no tests") && told.contains("- out/all"));
+    let read = |file: &str| fs::read_to_string(job.slot.join(file)).unwrap();
+    assert!(read("src/c").contains("<<<<<<<"));
+    assert_eq!(read("out/all"), "a\nB\n");
+    fs::write(job.slot.join("src/c"), "both\n").unwrap();
+    project.end(&job, &RunEnd::Interrupted);
+    project.restart();
+
+    // Nothing else was merged, so git finds no conflict any more.
+    let job = project.begin();
+    assert_eq!(project.times_built(), 0);
+    let end = project.hand_in(&job);
+    assert!(matches!(end, RunEnd::Adapted(_)), "{end:?}");
+    let work = project.work();
+    let commit = work.commit.unwrap();
+    assert_eq!(project.show(&format!("{commit}:out/all")), "A\nB\nboth");
+    assert_eq!((work.compared, project.times_built()), (None, 1));
+}
+
+#[test]
+fn a_build_that_fails_after_the_conflicts_were_resolved_goes_to_the_worker() {
+    let command = "if grep wrong src/c; then exit 1; fi; cat src/* > out/all";
+    // The worker corrects the cause, or builds the files in its own way.
+    for (file, text, built) in [
+        ("src/c", "right\n", "A\nB\nright"),
+        ("out/all", "own\n", "own"),
+    ] {
+        let project = Project::with(command, "true", &["src/c"]);
+        project.approve();
+        project.server.run_merge(&project.job(None));
+        let job = project.begin();
+        fs::write(job.slot.join("src/c"), "wrong\n").unwrap();
+        let end = project.hand_in(&job);
+        let conflict = Misfit::Conflicts(vec!["out/all".into()]);
+        assert_eq!(end, RunEnd::Outdated(Found::BeforeApproval, conflict));
+
+        let job = project.begin();
+        let told = &job.assignment.prompt;
+        assert!(told.contains("the command failed.\n\nwrong"), "{told}");
+        assert!(!told.contains("no tests"), "{told}");
+        let out = fs::read_to_string(job.slot.join("out/all")).unwrap();
+        assert_eq!(out, PLACEHOLDER);
+        fs::write(job.slot.join(file), text).unwrap();
+        let end = project.hand_in(&job);
+        assert!(matches!(end, RunEnd::Adapted(_)), "{end:?}");
+        let commit = project.work().commit.unwrap();
+        assert_eq!(project.show(&format!("{commit}:out/all")), built);
+    }
+}
+
+#[test]
 fn what_was_not_built_correctly_goes_to_the_worker_with_the_reason() {
     for (command, reason) in [
         ("cat src/* > out/all; echo broken; exit 1", "broken"),
@@ -188,7 +284,8 @@ fn what_was_not_built_correctly_goes_to_the_worker_with_the_reason() {
         assert_eq!((project.integrated("out/all"), work.commit), before);
         let told = project.job(Some(1)).assignment.prompt;
         assert!(told.contains(reason), "{told}");
-        assert!(told.contains("conflict markers now: out/all"), "{told}");
+        assert!(told.contains("a line that says so now: out/all"), "{told}");
+        assert!(!told.contains("no tests"), "{told}");
     }
 }
 

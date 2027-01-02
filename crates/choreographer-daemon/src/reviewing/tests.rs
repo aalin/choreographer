@@ -173,7 +173,7 @@ fn an_approval_is_refused_with_the_reason_unless_everything_allows_it() {
         tree: None,
         fit: Fit::Misfit(Misfit::Conflicts(vec!["db/new".into()])),
         checks: None,
-        note: None,
+        ..Compared::default()
     };
     let (id, base) = (setup.id, setup.base.clone());
     let checks = setup.state.store.assignment(id).unwrap().checks;
