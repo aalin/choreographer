@@ -13,7 +13,7 @@ use crate::reuse;
 use crate::server::{Branches, Server, misfit_message};
 use crate::steer;
 use crate::store::{Answered, Compared, Owner, StoredAssignment, StoredProject, may_go_back};
-use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, tail};
+use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, now, tail};
 use crate::text::Collected;
 use crate::turns;
 use crate::worktree::{self, Combined, INTEGRATION, Merge, OutputLimit, Slot};
@@ -1210,7 +1210,7 @@ impl<'a> Shown<'a> {
             };
             *output = self.output.output();
         }
-        self.entry.since = None;
+        self.entry.end(now());
         self.server.update_note(self.context, &self.entry);
     }
 }

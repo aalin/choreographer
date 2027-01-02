@@ -195,6 +195,7 @@ pub mod tests {
             id: EntryId { run: 1, number },
             subagent: None,
             since: None,
+            took: None,
             what,
         }
     }

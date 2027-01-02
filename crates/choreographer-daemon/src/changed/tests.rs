@@ -130,7 +130,18 @@ fn after(work: impl FnOnce(&Worker)) -> Vec<Call> {
         .collect();
     live.close();
     again.close();
-    assert_eq!(live, again);
+    // The lines of this worker have no times, so only what we wrote ourselves has a duration.
+    let without_times = |log: Log| -> Log {
+        let entries = log.into_entries().into_iter();
+        entries
+            .map(|entry| Entry {
+                took: None,
+                ..entry
+            })
+            .collect()
+    };
+    let live = without_times(live);
+    assert_eq!(live, without_times(again));
     let root = format!("{}/", worker.project.display());
     let calls = live.entries().iter().filter_map(call).cloned();
     let calls = calls.map(|mut call| {

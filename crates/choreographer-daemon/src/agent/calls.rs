@@ -3,7 +3,7 @@
 use super::{AgentEvent, Opened};
 use crate::text;
 use choreographer_core::activity::{
-    Call, CallState, ChangeKind, DiffLine, Entry, EntryId, FileChange, Subagent, What,
+    Call, CallState, ChangeKind, DiffLine, Entry, EntryId, FileChange, Subagent, What, duration,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -21,10 +21,33 @@ pub struct Calls {
     pub now: Option<i64>,
     /// Messages of the planner go to the conversation, which keeps all of them.
     pub has_whole_messages: bool,
-    /// The calls without a result, by the ID that the agent gave them, and their input.
-    open: HashMap<String, (Entry, Value)>,
+    /// The calls without a result, by the ID that the agent gave them.
+    open: HashMap<String, Open>,
     /// The entries of all calls.
     numbers: HashMap<String, u32>,
+}
+
+/// A call without a result.
+struct Open {
+    entry: Entry,
+    input: Value,
+    began: Times,
+}
+
+/// The same moment by the clocks of the agent and of the daemon, as far as they are known.
+#[derive(Clone, Copy)]
+struct Times {
+    agent: Option<i64>,
+    daemon: Option<i64>,
+}
+
+impl Times {
+    /// How long it took until `end`. The clocks can differ, so both times are from the same one.
+    fn until(self, end: Self) -> Option<u64> {
+        let agent = self.agent.zip(end.agent);
+        let (began, ended) = agent.or(self.daemon.zip(end.daemon))?;
+        duration(began, ended)
+    }
 }
 
 /// Who did something, and when.
@@ -59,6 +82,7 @@ impl Calls {
                 call: self.numbers.get(parent).copied(),
             }),
             since: None,
+            took: None,
             what,
         }
     }
@@ -85,12 +109,15 @@ impl Calls {
     /// A call begins. If it is known already, this is a new state of it.
     pub fn begin(&mut self, id: &str, origin: Origin<'_>, call: Call, input: Value) -> AgentEvent {
         let what = What::Call(Box::new(call));
-        let mut entry = match self.open.get(id) {
-            Some((known, _)) => Entry {
-                what,
-                ..known.clone()
-            },
-            None => self.entry(origin, what),
+        let (mut entry, began) = match self.open.get(id) {
+            Some(known) => {
+                let entry = Entry {
+                    what,
+                    ..known.entry.clone()
+                };
+                (entry, known.began)
+            }
+            None => (self.entry(origin, what), self.times(origin.at)),
         };
         entry.since = entry.since.or(origin.at).or(self.now);
         if id.is_empty() {
@@ -98,14 +125,38 @@ impl Calls {
             return AgentEvent::Did(entry);
         }
         self.numbers.insert(id.to_owned(), entry.id.number);
-        self.open.insert(id.to_owned(), (entry.clone(), input));
+        let open = Open {
+            entry: entry.clone(),
+            input,
+            began,
+        };
+        self.open.insert(id.to_owned(), open);
         AgentEvent::Did(entry)
     }
 
-    /// The result of a call arrives. Nothing if the call is not known.
-    pub fn end(&mut self, id: &str, finish: impl FnOnce(&mut Call, &Value)) -> Option<AgentEvent> {
-        let (mut entry, input) = self.open.remove(id)?;
+    /// The time of a line, which the agent may say itself.
+    fn times(&self, at: Option<i64>) -> Times {
+        Times {
+            agent: at,
+            daemon: self.now,
+        }
+    }
+
+    /// The result of a call arrives, at this time if the agent says it. Nothing if the call is not
+    /// known.
+    pub fn end(
+        &mut self,
+        id: &str,
+        at: Option<i64>,
+        finish: impl FnOnce(&mut Call, &Value),
+    ) -> Option<AgentEvent> {
+        let Open {
+            mut entry,
+            input,
+            began,
+        } = self.open.remove(id)?;
         entry.since = None;
+        entry.took = began.until(self.times(at));
         if let What::Call(call) = &mut entry.what {
             call.state = CallState::Worked;
             finish(call, &input);

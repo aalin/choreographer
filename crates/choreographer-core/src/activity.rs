@@ -22,9 +22,15 @@ pub struct Entry {
     /// Set if a subagent did it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent: Option<Subagent>,
-    /// When it began, as long as it runs. Milliseconds since the Unix epoch.
+    /// When it began, as long as it runs. Milliseconds since the Unix epoch. A note has it while
+    /// it is about a wait that goes on, and is no running command because of that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<i64>,
+    /// How long it took, in milliseconds, once it has ended. Nothing if that is not known. If a
+    /// command of the agent waited for its turn, this includes the wait, which also has a note
+    /// with a duration of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took: Option<u64>,
     pub what: What,
 }
 
@@ -181,7 +187,17 @@ impl Output {
     }
 }
 
+/// How long something took, in milliseconds. Nothing if the clock was set back meanwhile.
+pub fn duration(began: i64, ended: i64) -> Option<u64> {
+    u64::try_from(ended - began).ok()
+}
+
 impl Entry {
+    /// It ends now, by the same clock as `since`.
+    pub fn end(&mut self, now: i64) {
+        self.took = self.since.take().and_then(|began| duration(began, now));
+    }
+
     /// The state of a call or a command.
     pub fn state(&self) -> Option<CallState> {
         match &self.what {
@@ -248,6 +264,8 @@ impl Entry {
         let state = match &mut self.what {
             What::Call(call) => &mut call.state,
             What::Command { state, .. } => state,
+            // A wait whose end nobody saw.
+            What::Note { .. } => return self.since.take().is_some(),
             _ => return false,
         };
         if *state != CallState::Running {
@@ -368,6 +386,7 @@ mod tests {
             id: EntryId { run, number },
             subagent: None,
             since: None,
+            took: None,
             what,
         }
     }

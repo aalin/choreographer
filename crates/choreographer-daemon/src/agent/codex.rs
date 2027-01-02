@@ -267,7 +267,13 @@ fn completed(item: &Value, calls: &mut Calls, denied: &mut Vec<String>) -> Vec<A
     } else {
         begin(item, calls)
     };
-    let ended = calls.end(id, |call, _| finish(call, item));
+    let mut ended = calls.end(id, None, |call, _| finish(call, item));
+    if let Some(AgentEvent::Did(entry)) = &mut ended
+        && !is_known
+    {
+        // Codex did not say when it began.
+        entry.took = None;
+    }
     let opened = match &ended {
         Some(AgentEvent::Did(entry)) => calls.opened(entry.id, None, &item["result"]["content"]),
         _ => None,
@@ -414,13 +420,14 @@ fn script(command: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::super::LeftOut;
     use super::super::tests::{agent, arguments, call, launch, log, read, shown};
+    use super::super::{LeftOut, Reader};
     use super::*;
     use crate::config::Provider;
     use crate::images::Attached;
     use choreographer_core::activity::{Entry, What};
     use choreographer_core::model::Effort;
+    use serde_json::json;
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
@@ -811,6 +818,26 @@ mod tests {
         assert!(
             matches!(&log.entries()[0], Entry { what: What::Call(call), .. } if call.steps == steps)
         );
+    }
+
+    #[test]
+    fn a_call_has_a_duration_if_its_start_was_seen() {
+        let line = |kind: &str| {
+            let item = json!({ "id": "a", "type": "command_execution", "command": "ls" });
+            json!({ "type": kind, "item": item }).to_string()
+        };
+        let (start, end) = (line("item.started"), line("item.completed"));
+        let took = |lines: &[(&String, Option<i64>)]| {
+            let mut reader = Reader::new(1);
+            let events = lines.iter().flat_map(|(line, now)| reader.read(line, *now));
+            match events.collect::<Vec<_>>().pop() {
+                Some(AgentEvent::Did(entry)) => entry.took,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(took(&[(&start, Some(5)), (&end, Some(9))]), Some(4));
+        assert_eq!(took(&[(&start, None), (&end, None)]), None);
+        assert_eq!(took(&[(&end, Some(9))]), None);
     }
 
     #[test]

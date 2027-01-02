@@ -445,15 +445,17 @@ impl Server {
     /// Waits until a command of ours may run. The turn lasts as long as the result is kept. Without
     /// one, the command runs anyway, unless the run was stopped.
     pub(crate) fn turn(&self, context: &Context, command: &str) -> Option<Lock> {
-        let mut shown = None;
+        let mut shown: Option<(bool, Entry)> = None;
         let command = text::target(command);
         let taken = Turns::new(&self.paths).take(true, |for_benchmark| {
-            if shown.replace(for_benchmark) != Some(for_benchmark) {
-                let text = turns::waits(for_benchmark, &command);
-                self.note(context, What::Note { text });
+            if shown.as_ref().map(|(known, _)| *known) != Some(for_benchmark) {
+                self.end_turn_wait(context, shown.take().map(|(_, wait)| wait));
+                let wait = self.begin_turn_wait(context, for_benchmark, &command);
+                shown = Some((for_benchmark, wait));
             }
             self.state().runs[&context.owner].stop.is_none()
         });
+        self.end_turn_wait(context, shown.map(|(_, wait)| wait));
         let (lock, problem) = match taken {
             Ok(turn) => return Some(turn),
             Err(NoTurn::Stopped) => return None,
@@ -463,6 +465,24 @@ impl Server {
         let text = format!("Runs {command} without a turn: {problem}");
         self.note(context, What::Note { text });
         lock
+    }
+
+    /// Shows that a command waits for its turn from now on.
+    fn begin_turn_wait(&self, context: &Context, for_benchmark: bool, command: &str) -> Entry {
+        let text = turns::waits(for_benchmark, command);
+        let now = now();
+        let mut entry = context.reader().ours(What::Note { text }, now);
+        entry.since = Some(now);
+        self.update_note(context, &entry);
+        entry
+    }
+
+    /// Keeps how long a wait took, if there was one.
+    fn end_turn_wait(&self, context: &Context, wait: Option<Entry>) {
+        if let Some(mut entry) = wait {
+            entry.end(now());
+            self.update_note(context, &entry);
+        }
     }
 
     /// Shows something that we do in a run, and keeps it with the output of the agent.
@@ -611,6 +631,7 @@ impl Server {
         let mut looked: Option<Instant> = None;
         let waiting = directory.join(turns::WAITING_FILE);
         let (mut doing, mut last_tick) = (None, started);
+        let mut wait = None;
         loop {
             // Pieces of a text that came quickly are shown together, a little later.
             let shown_later = self.state().show_text(context.owner);
@@ -648,16 +669,24 @@ impl Server {
                 }
                 let before = doing;
                 doing = Doing::of(directory);
-                if let Some(now) = doing.filter(|_| doing != before) {
-                    let text = match now {
-                        Doing::Waits => turns::waits(false, "a heavy command"),
-                        Doing::WaitsForBenchmark => turns::waits(true, "a heavy command"),
-                        Doing::RunsAlone => {
-                            "Runs a benchmark alone. Builds, tests and checks wait meanwhile".into()
-                        }
-                        Doing::RunsNotAlone => "Runs a benchmark, but not alone".into(),
+                if doing != before {
+                    self.end_turn_wait(context, wait.take());
+                    let note = |text: &str| {
+                        self.note(context, What::Note { text: text.into() });
                     };
-                    self.note(context, What::Note { text });
+                    let mut waits = |for_benchmark| {
+                        wait =
+                            Some(self.begin_turn_wait(context, for_benchmark, "a heavy command"));
+                    };
+                    match doing {
+                        Some(Doing::Waits) => waits(false),
+                        Some(Doing::WaitsForBenchmark) => waits(true),
+                        Some(Doing::RunsAlone) => {
+                            note("Runs a benchmark alone. Builds, tests and checks wait meanwhile");
+                        }
+                        Some(Doing::RunsNotAlone) => note("Runs a benchmark, but not alone"),
+                        None => {}
+                    }
                 }
                 last_tick = Instant::now();
             }
@@ -687,6 +716,7 @@ impl Server {
                 }
             }
         }
+        self.end_turn_wait(context, wait);
         let status = running.wait()?;
         running.family.extend(process::marked(&context.mark)?);
         process::terminate(&Vec::from_iter(running.family.clone()))?;
@@ -1003,10 +1033,8 @@ mod tests {
         while [ -e alive ]; do sleep 0.1; done
     "#;
 
-    #[test]
-    fn an_error_while_supervising_ends_the_agent_and_its_children() {
-        let temp = tempfile::tempdir().unwrap();
-        let directory = temp.path();
+    /// A run of a worker.
+    fn run(directory: &Path) -> (Server, Context) {
         let (paths, mut state) = state(directory);
         // Nothing else may start.
         state.closing = true;
@@ -1037,6 +1065,89 @@ mod tests {
             paths: Arc::new(paths),
             stop: channel().0,
         };
+        (server, context)
+    }
+
+    /// The only entry of the run, as soon as it is like this.
+    fn entry_when(server: &Server, context: &Context, is_so: impl Fn(&Entry) -> bool) -> Entry {
+        // Only so that a broken test does not hang.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let log = server.state().runs[&context.owner].log.clone();
+            assert!(log.running().is_none(), "a wait is no running command");
+            if let [entry] = log.entries()
+                && is_so(entry)
+            {
+                return entry.clone();
+            }
+            assert!(Instant::now() < deadline, "{:?}", log.entries());
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The same note without the time of its beginning, and with its duration.
+    fn assert_ended(wait: &Entry, ended: &Entry, text: &str) {
+        assert_eq!((ended.id, ended.since), (wait.id, None));
+        assert!(ended.took.is_some());
+        assert_eq!(wait.took, None);
+        assert_eq!((&*wait.line(), &*ended.line()), (text, text));
+    }
+
+    #[test]
+    fn a_wait_for_a_turn_has_a_duration_after_it() {
+        for is_stopped in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let (server, context) = run(temp.path());
+            let turns = Turns::new(&server.paths);
+            let config = GlobalConfig {
+                max_heavy_commands: 1,
+                ..GlobalConfig::default()
+            };
+            turns.prepare(&config, Path::new("/missing")).unwrap();
+            let other = turns.take(true, |_| false).unwrap();
+            let wait = thread::scope(|scope| {
+                let turn = scope.spawn(|| server.turn(&context, "./check").is_some());
+                let wait = entry_when(&server, &context, |entry| entry.since.is_some());
+                if is_stopped {
+                    server.stop(context.owner, Stop::Interrupt);
+                } else {
+                    drop(other);
+                }
+                assert_eq!(turn.join().unwrap(), !is_stopped);
+                wait
+            });
+            let ended = entry_when(&server, &context, |_| true);
+            assert_ended(&wait, &ended, "Waits for its turn to run ./check");
+        }
+    }
+
+    #[test]
+    fn a_wait_of_an_agents_command_has_a_duration_after_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let (server, context) = run(temp.path());
+        let file = server.run_directory(context.run).unwrap();
+        let file = File::create(file.join(turns::WAITING_FILE)).unwrap();
+        file.lock().unwrap();
+        let go = temp.path().join("go");
+        let mut command = Command::new("sh");
+        command.args(["-c", "while [ ! -e \"$1\" ]; do sleep 0.1; done", "sh"]);
+        command.arg(&go);
+        thread::scope(|scope| {
+            let agent = scope.spawn(|| server.supervise(&context, command, "", "log", |_| false));
+            let wait = entry_when(&server, &context, |entry| entry.since.is_some());
+            file.unlock().unwrap();
+            let ended = entry_when(&server, &context, |entry| entry.since.is_none());
+            assert_ended(&wait, &ended, "Waits for its turn to run a heavy command");
+            fs::write(&go, "").unwrap();
+            assert!(agent.join().unwrap().unwrap().unwrap().success());
+        });
+    }
+
+    #[test]
+    fn an_error_while_supervising_ends_the_agent_and_its_children() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path();
+        let (server, context) = run(directory);
 
         let log = directory.join("log");
         let made = start::output(Command::new("mkfifo").arg(&log)).unwrap();

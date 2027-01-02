@@ -516,7 +516,45 @@ mod tests {
         }
     }
 
-    /// What clients get while the output is written is what they get when it is read again.
+    #[test]
+    fn a_call_that_ends_has_its_duration() {
+        let at = |line: String, second: u32| {
+            let mut line: Value = serde_json::from_str(&line).unwrap();
+            line["timestamp"] = format!("2027-01-02T10:00:{second:02}.000Z").into();
+            line.to_string()
+        };
+        let took = |lines: [String; 2], clock: [Option<i64>; 2]| {
+            let mut reader = Reader::new(1);
+            let events = lines.iter().zip(clock);
+            let events = events.flat_map(|(line, now)| reader.read(line, now));
+            match events.collect::<Vec<_>>().pop() {
+                Some(AgentEvent::Did(entry)) => (entry.state(), entry.since, entry.took),
+                other => panic!("{other:?}"),
+            }
+        };
+        let begin = || used("a", "Bash", json!({ "command": "x" }));
+        let end = || result("a", "ok".into(), Value::Null);
+        let (live, later) = ([Some(1000), Some(1500)], [None, None]);
+        let ended = |took| (Some(CallState::Worked), None, took);
+        // Claude Code's own times count more than our clock.
+        assert_eq!(
+            took([at(begin(), 1), at(end(), 4)], live),
+            ended(Some(3000))
+        );
+        assert_eq!(
+            took([at(begin(), 1), at(end(), 4)], later),
+            ended(Some(3000))
+        );
+        assert_eq!(took([begin(), end()], live), ended(Some(500)));
+        assert_eq!(took([begin(), end()], later), ended(None));
+        // Two clocks are never compared, and a clock can be set back.
+        assert_eq!(took([at(begin(), 1), end()], live), ended(Some(500)));
+        assert_eq!(took([at(begin(), 1), end()], later), ended(None));
+        assert_eq!(took([at(begin(), 4), at(end(), 1)], live), ended(None));
+    }
+
+    /// What clients get while the output is written is what they get when it is read again, apart
+    /// from durations that only our clock knew.
     #[test]
     fn entries_are_the_same_live_and_later() {
         let mut live = Reader::new(7);
@@ -538,7 +576,7 @@ mod tests {
         log.add(setup.clone());
         write(&mut live, &mut log, own_line(&setup));
         setup.what = command(CallState::Worked);
-        setup.since = None;
+        setup.end(9);
         log.add(setup.clone());
         write(&mut live, &mut log, own_line(&setup));
         for line in [
@@ -560,7 +598,25 @@ mod tests {
         let mut again: Log = entries.collect();
         log.close();
         again.close();
-        assert_eq!(log, again);
+        let times = |log: &Log| -> Vec<_> {
+            let times = log.entries().iter().map(|entry| (entry.since, entry.took));
+            times.collect()
+        };
+        // Claude Code's lines have no time here, and ours have their own.
+        let none = (None, None);
+        assert_eq!(times(&log), [(None, Some(4)), none, (None, Some(0)), none]);
+        assert_eq!(times(&again), [(None, Some(4)), none, none, none]);
+        let without_times = |log: Log| -> Log {
+            let entries = log.into_entries().into_iter();
+            entries
+                .map(|entry| Entry {
+                    took: None,
+                    ..entry
+                })
+                .collect()
+        };
+        let log = without_times(log);
+        assert_eq!(log, without_times(again));
         let states: Vec<_> = log.entries().iter().map(Entry::state).collect();
         let (worked, open) = (Some(CallState::Worked), Some(CallState::Unfinished));
         assert_eq!(

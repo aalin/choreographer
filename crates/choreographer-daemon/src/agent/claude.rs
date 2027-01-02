@@ -196,7 +196,7 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
                 let extra = &event["tool_use_result"];
                 let mut goes_on = extra["backgroundTaskId"].is_string();
                 let mut path = None;
-                let ended = calls.end(id, |call, input| {
+                let ended = calls.end(id, origin.at, |call, input| {
                     path = input["file_path"].as_str().map(str::to_owned);
                     goes_on |= input["run_in_background"] == true;
                     results::finish(call, input, block, extra);

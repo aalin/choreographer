@@ -4200,6 +4200,29 @@ fn seen_by_everybody(workers: &Workers, script: &str) -> [Vec<Entry>; 4] {
     [live, late, after, restarted]
 }
 
+/// Everybody sees the same, apart from how long calls took. The agents of these tests write no
+/// times, so only the daemon's clock knows it, and nobody does who asks after the end.
+fn assert_same(all: [Vec<Entry>; 4]) {
+    let has_ended = |entry: &Entry| {
+        let state = entry.state();
+        state.is_some_and(|state| state != CallState::Unfinished)
+    };
+    let all = all.into_iter().enumerate().map(|(index, mut entries)| {
+        let is_live = index < 2;
+        for entry in &mut entries {
+            let is_call = matches!(entry.what, What::Call(_));
+            let is_known = has_ended(entry) && (is_live || !is_call);
+            assert_eq!(entry.took.is_some(), is_known, "{index}: {entry:?}");
+            if is_call {
+                entry.took = None;
+            }
+        }
+        entries
+    });
+    let all: Vec<_> = all.collect();
+    all.iter().for_each(|entries| assert_eq!(entries, &all[2]));
+}
+
 #[test]
 fn everybody_sees_the_same_output_at_any_time() {
     let settings = "[workspace]\nsetup = [\"echo prepared\"]\n[checks]\ncommands = [\"true\"]";
@@ -4234,7 +4257,7 @@ fn everybody_sees_the_same_output_at_any_time() {
         panic!("{:?}", all[2][0]);
     };
     assert_eq!(output.start, ["prepared"]);
-    all.iter().for_each(|entries| assert_eq!(entries, &all[2]));
+    assert_same(all);
 
     let script = script(
         &codex,
@@ -4245,7 +4268,7 @@ fn everybody_sees_the_same_output_at_any_time() {
     let all = seen_by_everybody(&codex, &script);
     let lines: Vec<_> = all[2].iter().map(Entry::line).collect();
     assert_eq!(lines, ["turn 1", "> Shell: ls", "Turn ended"]);
-    all.iter().for_each(|entries| assert_eq!(entries, &all[2]));
+    assert_same(all);
 }
 
 #[test]
