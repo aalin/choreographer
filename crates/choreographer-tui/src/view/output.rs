@@ -38,6 +38,12 @@ const TARGET: usize = 2;
 const COMFORTABLE: u16 = 12;
 /// A lower pane has no line that says what happens now. The row NOW has it, too.
 const WITH_STATUS: u16 = 8;
+/// A step that took less time does not say how long, so that the long ones stand out. Milliseconds.
+const LONG: u64 = 2000;
+/// A narrower pane has no times, because the titles need the room.
+const WITH_TIMES: usize = 30;
+/// The least space between a title and its time.
+const BEFORE_TIME: usize = 2;
 
 const MARK: &str = "\u{25cf}";
 const FAILED: &str = "\u{2717}";
@@ -249,7 +255,9 @@ fn label(app: &App, before: Option<&Entry>, entry: &Entry) -> Option<String> {
 /// What the agent does now, and for how long.
 fn status(app: &App, width: usize) -> Line<'static> {
     let log = app.output.log();
-    let running = log.running();
+    // An agent's own command runs while it waits for its turn, and then the wait says more.
+    let waiting = log.entries().last().filter(|entry| is_waiting(entry));
+    let running = waiting.or_else(|| log.running());
     let project = app.project.as_ref().map(|project| &*project.path);
     let project = project.unwrap_or(Path::new("/"));
     let text = match running {
@@ -266,6 +274,11 @@ fn status(app: &App, width: usize) -> Line<'static> {
     };
     let since = running.map_or(app.output.since, |entry| entry.since);
     status_line(app, &text, since, theme::WORKING, width)
+}
+
+/// Whether this is a note about a wait that goes on.
+fn is_waiting(entry: &Entry) -> bool {
+    matches!(entry.what, What::Note { .. }) && entry.since.is_some()
 }
 
 /// Says what an agent does, and since when. It moves once a second.
@@ -301,6 +314,25 @@ fn duration(milliseconds: i64) -> String {
     }
 }
 
+/// How long a finished step took, if that is worth a place in a pane of this width.
+fn time(entry: &Entry, width: usize) -> Option<String> {
+    let is_step = matches!(
+        entry.what,
+        What::Call(_) | What::Command { .. } | What::Note { .. }
+    );
+    let took = entry.took.filter(|took| *took >= LONG)?;
+    (is_step && width >= WITH_TIMES).then(|| duration(took.try_into().unwrap_or(i64::MAX)))
+}
+
+/// Puts a time at the right edge of the first line, which has left room for it.
+fn add_time(lines: &mut [Line<'static>], time: String, width: usize) {
+    if let Some(line) = lines.first_mut() {
+        let space = width.saturating_sub(line.width() + time.len());
+        line.push_span(decoration(" ".repeat(space)));
+        line.push_span(decoration(time.fg(theme::QUIET)));
+    }
+}
+
 /// How an entry looks. What a subagent did has a bar at its left.
 fn block(app: &App, entry: &Entry, width: usize) -> std::rc::Rc<Block> {
     app.output.block(entry, width, |is_open| {
@@ -318,14 +350,18 @@ fn block(app: &App, entry: &Entry, width: usize) -> std::rc::Rc<Block> {
         let project = app.project.as_ref().map(|project| &*project.path);
         let project = project.unwrap_or(Path::new("/"));
         let room = width.saturating_sub(indent(entry));
+        let time = time(entry, width);
+        let reserved = time.as_ref().map_or(0, |time| time.len() + BEFORE_TIME);
         let mut parts = match &entry.what {
-            What::Call(call) => format_call(call, project, room, is_open),
+            What::Call(call) => format_call(call, project, room, reserved, is_open),
             What::Command {
                 command,
                 state,
                 output,
-            } => format_command(command, *state, output, room, is_open),
-            What::Note { text } => Parts::plain(text, theme::SECONDARY, room),
+            } => format_command(command, *state, output, room, reserved, is_open),
+            What::Note { text } => {
+                Parts::plain(text, theme::SECONDARY, room.saturating_sub(reserved))
+            }
             What::Ended { error, denied } => {
                 let color = match (error, denied.is_empty()) {
                     (Some(_), _) => theme::FAILED,
@@ -336,6 +372,9 @@ fn block(app: &App, entry: &Entry, width: usize) -> std::rc::Rc<Block> {
             }
             What::Message { .. } => Parts::default(),
         };
+        if let Some(time) = time {
+            add_time(&mut parts.lines, time, room);
+        }
         mark_subagent(entry, &mut parts.lines);
         Block {
             width,
@@ -411,6 +450,8 @@ struct Title<'a> {
     state: CallState,
     name: String,
     target: &'a str,
+    /// The columns at the right that stay free for the time.
+    reserved: usize,
     /// Whether a closed block has only the title.
     is_alone: bool,
 }
@@ -420,12 +461,14 @@ fn format_command(
     state: CallState,
     output: &Output,
     width: usize,
+    reserved: usize,
     is_open: bool,
 ) -> Parts {
     let title = Title {
         state,
         name: "$".into(),
         target: command,
+        reserved,
         is_alone: false,
     };
     format(
@@ -437,7 +480,7 @@ fn format_command(
     )
 }
 
-fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Parts {
+fn format_call(call: &Call, project: &Path, width: usize, reserved: usize, is_open: bool) -> Parts {
     let target = relative(&call.target, project);
     let done = call
         .steps
@@ -451,6 +494,7 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
             name => name.to_owned(),
         },
         target: &target,
+        reserved,
         is_alone: false,
     };
     if !call.steps.is_empty() {
@@ -599,7 +643,7 @@ fn heading(title: &Title<'_>, width: usize, rows: usize) -> (Vec<Line<'static>>,
         CallState::Unfinished => (UNFINISHED, theme::WARNING),
     };
     let start = Span::raw(&title.name).width() + 1;
-    let room = width.saturating_sub(2);
+    let room = width.saturating_sub(title.reserved + 2);
     // The name takes the place of these characters in the first row.
     let room = room.max(1);
     let is_wide = start + 8 > room;

@@ -364,6 +364,23 @@ fn worked(name: &str, target: &str) -> Call {
 }
 
 #[test]
+fn the_time_of_a_step_is_not_copied() {
+    let command = "cargo test ".repeat(30) + "--release";
+    let mut app = output(vec![worked("Bash", &command), worked("Read", "a")]);
+    let mut entry = app.output.log().entries()[0].clone();
+    entry.took = Some(134_000);
+    app.output.add(entry, 0);
+    press(&mut app, 'e');
+    assert!(sized(&app, SIZE.0, SIZE.1).contains(" 2m 14s"));
+    let expected = format!("Bash {command}\n");
+    let actions = select(&mut app, SIZE, "Bash", "Read");
+    let [Action::Copy(text)] = &actions[..] else {
+        panic!("{actions:?}");
+    };
+    assert!(text.starts_with(&expected), "{text}");
+}
+
+#[test]
 fn the_blocks_of_an_output_are_copied_as_text() {
     let command = "cargo test ".repeat(30) + "--release";
     let result = "word ".repeat(40) + "end-of-it";

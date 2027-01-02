@@ -357,6 +357,15 @@ fn the_last_line_says_what_happens_now() {
     running.since = Some(NOW - 72_500);
     app.output.add(running, 0);
     check(&app, &["Running cargo test, 1m 12s"]);
+    // The command goes on, but it waits.
+    let text = "Waits for its turn to run cargo test";
+    let mut wait = entry(1, What::Note { text: text.into() });
+    wait.since = Some(NOW - 5000);
+    app.output.add(wait.clone(), 0);
+    check(&app, &[&format!("{text}, 5s")]);
+    wait.end(NOW);
+    app.output.add(wait, 0);
+    check(&app, &["Running cargo test, 1m 12s"]);
     app.output.clear();
     check(&app, &["There is no output yet"]);
 
@@ -534,4 +543,57 @@ fn only_visible_changes_are_parsed_and_only_once() {
     sized(&app, 120, 40);
     sized(&app, 118, 40);
     assert_eq!(app.output.parsed(), parsed);
+}
+
+#[test]
+fn a_finished_step_shows_its_time_at_the_right_edge() {
+    let long = "a long text with many words ".repeat(20);
+    let mut search = call("Grep", &long, CallState::Worked);
+    search.summary = Some("Found 3 lines".into());
+    search.output = lines(1, 3);
+    let note = |text: &str| What::Note { text: text.into() };
+    let whats = [
+        What::Call(Box::new(call("Bash", "ls", CallState::Worked))),
+        What::Call(Box::new(call("Bash", &long, CallState::Failed))),
+        What::Call(Box::new(search)),
+        What::Command {
+            command: long.clone(),
+            state: CallState::Worked,
+            output: lines(1, 2),
+        },
+        note(&long),
+        note("Waits for its turn to run bin/check"),
+        What::Message { text: long.clone() },
+    ];
+    let mut app = app_with(whats.clone(), AssignmentState::Done);
+    for (what, number) in whats.into_iter().zip(0..) {
+        let is_message = matches!(what, What::Message { .. });
+        for subagent in [None, Some(Subagent { call: None })] {
+            let mut entry = entry(number, what.clone());
+            entry.subagent = subagent;
+            for width in [WITH_TIMES, 45, 100] {
+                for (took, time) in [(134_000, "2m 14s"), (2000, "2s"), (1999, "")] {
+                    entry.took = Some(took);
+                    app.output.add(entry.clone(), 0);
+                    let block = block(&app, &entry, width);
+                    let Some(rows) = &block.lines else {
+                        assert!(is_message);
+                        continue;
+                    };
+                    let first = rows[0].to_string();
+                    if time.is_empty() {
+                        assert!(!first.ends_with("1s"), "{width}: {first}");
+                    } else {
+                        assert!(first.ends_with(&format!(" {time}")), "{width}: {first}");
+                        assert_eq!(rows[0].width(), width, "{first}");
+                    }
+                    assert!(
+                        rows[1..]
+                            .iter()
+                            .all(|row| !row.to_string().contains("2m 14s"))
+                    );
+                }
+            }
+        }
+    }
 }
