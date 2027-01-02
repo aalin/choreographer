@@ -208,7 +208,7 @@ With Codex, workers have no network access, so they cannot download dependencies
 
 **A permission in `[mcp]` counts only after you have confirmed it** with `E` in the TUI. If you remove its line, its confirmation is deleted, and restoring the line needs a new one. Other changes of the file keep it, except for `approve_work`: if you loosen `[review]`, or remove or change a command in `[checks]`, you have to confirm that one again. While the file has a mistake, no permission counts, and the confirmations are kept.
 
-With these permissions, connected agents can [answer questions and decide about approaches](mcp.md#answering-questions-and-deciding-about-approaches) in your place, [write to workers](mcp.md#messages-to-workers), [give feedback on ideas](mcp.md#feedback-on-ideas) and [retry or cancel work](mcp.md#retrying-and-cancelling-work).
+With these permissions, connected agents can [answer questions and decide about approaches](mcp.md#answering-questions-and-deciding-about-approaches) in your place, [write to workers](mcp.md#messages-to-workers), [give feedback on ideas](mcp.md#feedback-on-ideas), [review finished work](mcp.md#reviewing-finished-work) and [retry or cancel work](mcp.md#retrying-and-cancelling-work).
 
 ## Agent settings of a repository
 

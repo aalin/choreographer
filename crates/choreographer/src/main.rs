@@ -219,7 +219,7 @@ fn run(cli: Cli) -> Result<()> {
                     images: Vec::new(),
                 },
             )?;
-            println!("The planner reads it while the project is open in the TUI.");
+            println!("The planner reads it while the project is open in the TUI or the web app.");
             Ok(())
         }
         Some(Action::Mcp { role }) => mcp::serve(&paths, role),

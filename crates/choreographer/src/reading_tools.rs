@@ -120,7 +120,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "read_decisions",
-            "description": "Read what connected agents have decided about questions and approaches in this project, the newest first, with agent, time, task, question, answer and reason. The name of the agent is what its program calls itself, and is not verified. Reading marks nothing as read: that stays with the user.",
+            "description": "Read what connected agents have decided about questions, approaches and finished work in this project, the newest first, with agent, time, reason and the task or idea. For a question, it has the question and the answer. For finished work, it has the commit, and whether it was approved or which changes were requested. The name of the agent is what its program calls itself, and is not verified. Reading marks nothing as read: that stays with the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

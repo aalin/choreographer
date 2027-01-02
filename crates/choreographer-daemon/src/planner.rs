@@ -678,7 +678,8 @@ impl State {
                 }
                 if self.store.planner(project)?.is_none() {
                     let message = "this project has no planner yet. The user has to write to it \
-                                   once in the TUI, or you can change the plan yourself";
+                                   once in the TUI or the web app, or you can change the plan \
+                                   yourself";
                     return Err(Error(message.into()));
                 }
                 self.say(project, Speaker::Mcp, text)?;
@@ -686,7 +687,8 @@ impl State {
                 let when = if self.view(&project)?.state.may_start_runs() {
                     "The planner answers in the conversation, which can take a minute."
                 } else {
-                    "The planner reads it when the user has opened the project in the TUI."
+                    "The planner reads it when the project is open in the TUI or the web app and \
+                    can start new work."
                 };
                 Ok(format!("Sent. {when}"))
             }

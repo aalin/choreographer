@@ -1004,7 +1004,7 @@ impl State {
                 let project = self.view(&self.store.project(project)?)?;
                 Ok(if project.clients == 0 {
                     "The project is resumed, but nothing starts until the user opens it in the \
-                     TUI, because no client is connected."
+                     TUI or the web app, because no client is connected."
                 } else {
                     "The project is resumed, and new runs may start."
                 }
@@ -1015,7 +1015,8 @@ impl State {
                 self.change_intent(path, Intent::Stop, what)?;
                 Ok(
                     "The project is stopped: its running processes are being ended and their \
-                    work is kept, until a client opens the project or it is resumed."
+                    work is kept. It stays stopped until the user opens it in the TUI, taps \
+                    \"Start\" in the web app, or it is resumed."
                         .into(),
                 )
             }

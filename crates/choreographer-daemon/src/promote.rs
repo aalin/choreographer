@@ -75,8 +75,9 @@ pub fn promote(path: &Path, main: Option<&str>, seen: Option<&str>) -> Result<Pr
     if !worktree::is_ancestor(&project, &from, &to)? {
         return Err(Error(format!(
             "{main} has commits that were not checked together with the merged work. Open the \
-             project in the TUI, which brings them in by itself unless the project is paused. Try \
-             again when \"Bring in new commits from {main}\" is merged."
+             project in the TUI or the web app, which brings them in by itself unless the project \
+             is paused. In the web app, a stopped project also needs \"Start\". Try again when \
+             \"Bring in new commits from {main}\" is merged."
         )));
     }
     let missing = missing(&project, Some(&from), &to, &HashMap::new())?;
