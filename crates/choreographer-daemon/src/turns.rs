@@ -643,6 +643,14 @@ mod tests {
         }
     }
 
+    /// Takes all turns after another benchmark has given up while it was in the queue. That one
+    /// can still get the lock for a moment, until its thread notices that nobody waits.
+    fn alone_soon(turns: &Turns) -> Alone {
+        let start = Instant::now();
+        let alone = turns.take_alone(|_| start.elapsed() < Duration::from_secs(60));
+        alone.expect("the turns are free")
+    }
+
     #[test]
     fn a_benchmark_waits_for_all_turns_while_nobody_gets_a_new_one() {
         let (_temp, turns) = turns(3);
@@ -675,7 +683,7 @@ mod tests {
         assert!(alone_now(&turns).is_none());
         drop(alone.unwrap());
         assert!(now(&turns, false).is_some() && now(&turns, true).is_some());
-        assert!(alone_now(&turns).is_some());
+        alone_soon(&turns);
     }
 
     #[test]
@@ -727,7 +735,7 @@ mod tests {
 
         let (ended, end) = channel();
         drop(ended);
-        let alone = alone_now(&turns).unwrap();
+        let alone = alone_soon(&turns);
         assert!(alone.keep(ALONE, &end, || panic!("it has ended before")));
         assert!(now(&turns, false).is_some());
     }
