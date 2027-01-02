@@ -41,6 +41,10 @@ did, what you found out and what comes next.
 wait, and do not start it a second time. Put a time limit directly in front of the command, as in \
 `timeout 110 cargo test`, because then the limit only begins after the wait. Put `take-turn` in \
 front of other commands that need much computing power, such as `take-turn bin/build-all`.
+- To measure how fast something is, and only for that, use `take-turn --alone COMMAND`. Builds, \
+tests and checks of all projects wait while it runs, for at most 10 minutes, so build before it and \
+split what takes longer. At the end it says whether it ran alone the whole time. If not, name the \
+results in your summary as unreliable.
 - When the work is complete, call submit_work and end your turn. Begin the summary with the result \
 and with what later tasks have to know, such as names and numbers. Details of the checks come last. \
 Research ends with a report and a decision, but a choice that belongs to the user is still asked \

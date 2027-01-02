@@ -72,7 +72,7 @@ fn all_signs_move_together_with_four_frames_in_a_second() {
 #[test]
 fn a_sign_stands_still_if_nothing_works_or_nobody_sees_it() {
     type Change = fn(&mut App);
-    let cases: [(&str, AssignmentState, Change); 8] = [
+    let cases: [(&str, AssignmentState, Change); 9] = [
         ("a review", InReview, |_| {}),
         ("a question", NeedsInput, |_| {}),
         ("a turn", Running, |app| {
@@ -80,6 +80,10 @@ fn a_sign_stands_still_if_nothing_works_or_nobody_sees_it() {
                 app,
                 activity(11, "Waits for its turn to run a heavy command"),
             );
+        }),
+        ("a benchmark of another worker", Running, |app| {
+            let note = "Waits for a benchmark to end before it runs a heavy command";
+            event(app, activity(11, note));
         }),
         ("another window", Running, |app| app.pulse.is_away = true),
         ("no animations", Running, |app| {

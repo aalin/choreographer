@@ -14,7 +14,7 @@ use crate::server::{Server, State};
 use crate::steer::{self, Reading};
 use crate::store::{HandOver, Owner, RunId};
 use crate::tokens::Counted;
-use crate::turns::{self, Access, Lock, Taken, Turns};
+use crate::turns::{self, Access, Doing, Lock, NoTurn, Turns};
 use crate::writing::{Step, Writing};
 use crate::{Error, Result, text};
 use choreographer_client::{Paths, start};
@@ -445,25 +445,24 @@ impl Server {
     /// Waits until a command of ours may run. The turn lasts as long as the result is kept. Without
     /// one, the command runs anyway, unless the run was stopped.
     pub(crate) fn turn(&self, context: &Context, command: &str) -> Option<Lock> {
-        let mut is_shown = false;
+        let mut shown = None;
         let command = text::target(command);
-        let taken = Turns::new(&self.paths).take(true, || {
-            if !is_shown {
-                is_shown = true;
-                let text = format!("Waits for its turn to run {command}");
+        let taken = Turns::new(&self.paths).take(true, |for_benchmark| {
+            if shown.replace(for_benchmark) != Some(for_benchmark) {
+                let text = turns::waits(for_benchmark, &command);
                 self.note(context, What::Note { text });
             }
             self.state().runs[&context.owner].stop.is_none()
         });
-        let problem = match taken {
-            Ok(Taken::Turn(turn)) => return Some(turn),
-            Ok(Taken::Stopped) => return None,
-            Ok(Taken::TooLong) => "it has waited too long".to_owned(),
-            Err(error) => error.to_string(),
+        let (lock, problem) = match taken {
+            Ok(turn) => return Some(turn),
+            Err(NoTurn::Stopped) => return None,
+            Err(NoTurn::TooLong(lock)) => (Some(lock), "it has waited too long".to_owned()),
+            Err(NoTurn::Failed(error)) => (None, error.to_string()),
         };
         let text = format!("Runs {command} without a turn: {problem}");
         self.note(context, What::Note { text });
-        None
+        lock
     }
 
     /// Shows something that we do in a run, and keeps it with the output of the agent.
@@ -611,7 +610,7 @@ impl Server {
         let mut finished: Option<Instant> = None;
         let mut looked: Option<Instant> = None;
         let waiting = directory.join(turns::WAITING_FILE);
-        let (mut waits, mut last_tick) = (false, started);
+        let (mut doing, mut last_tick) = (None, started);
         loop {
             // Pieces of a text that came quickly are shown together, a little later.
             let shown_later = self.state().show_text(context.owner);
@@ -642,16 +641,23 @@ impl Server {
                 looked = Some(Instant::now());
             }
             if last_tick.elapsed() >= TICK {
-                let has_waited = waits;
-                waits = turns::is_waiting(&waiting);
-                if waits {
+                if turns::is_held(&waiting) {
                     // Waiting for a turn does not count.
                     started += last_tick.elapsed();
                     last_output += last_tick.elapsed();
-                    if !has_waited {
-                        let text = "Waits for its turn to run a heavy command".into();
-                        self.note(context, What::Note { text });
-                    }
+                }
+                let before = doing;
+                doing = Doing::of(directory);
+                if let Some(now) = doing.filter(|_| doing != before) {
+                    let text = match now {
+                        Doing::Waits => turns::waits(false, "a heavy command"),
+                        Doing::WaitsForBenchmark => turns::waits(true, "a heavy command"),
+                        Doing::RunsAlone => {
+                            "Runs a benchmark alone. Builds, tests and checks wait meanwhile".into()
+                        }
+                        Doing::RunsNotAlone => "Runs a benchmark, but not alone".into(),
+                    };
+                    self.note(context, What::Note { text });
                 }
                 last_tick = Instant::now();
             }

@@ -59,7 +59,9 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 - **Claude does not stop a command at the limit of its tool.** It moves it to the background, so a command can wait longer than that.
 - **Some commands get no turn**: those that are not in the list, those that a shell function or an absolute path such as `/usr/bin/make` starts, and programs that `npx` or a script finds in directories of their own, unless the whole command is in the list. A script that is not in the list takes a turn for each heavy command in it.
 - **Scripts such as `bin/check` have no entry in `PATH`.** For Claude they are shell functions, so `bash bin/check` is not noticed. For Codex there are none. There the worker is told to use `take-turn bin/check`. `timeout 110 bin/check` works with both.
-- **A limit inside a script counts the wait**, as in `timeout 110 bash -c "cargo test"`.
+- **A limit inside a script counts the wait**, as in `timeout 110 bash -c "cargo test"`. Directly in front of a benchmark it does not: `timeout 600 take-turn --alone x` becomes `take-turn --alone timeout 600 x`.
+- **Ctrl+C reaches `take-turn --alone` and the benchmark**, because the terminal sends it to the whole group. So `take-turn` passes it on only if it did not come from the terminal, or if the benchmark has left the group, as `timeout` does. A second one makes some programs end without cleaning up.
+- **A benchmark must inherit which signals are ignored**, for example by `nohup`. So `take-turn` registers its own handlers only after the start of the benchmark.
 
 ## Git and worktrees
 

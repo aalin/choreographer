@@ -17,7 +17,7 @@ const STEP: Duration = Duration::from_millis(250);
 /// They have one column like the still symbol, and differ in their shape and not in the color.
 const STEPS: [&str; 4] = ["\u{25d0}", "\u{25d3}", "\u{25d1}", "\u{25d2}"];
 /// How the notes of the daemon begin that say what a run waits for.
-const WAITS: &str = "Waits for its turn to run ";
+const WAITS: [&str; 2] = ["Waits for its turn to run ", "Waits for a benchmark "];
 
 #[derive(Debug, Default)]
 pub struct Signs {
@@ -31,7 +31,7 @@ pub fn works(app: &App, work: &Assignment) -> bool {
     app.connection == Connection::Connected
         && work.state != AssignmentState::NeedsInput
         && is_running(work)
-        && latest.is_none_or(|line| !line.starts_with(WAITS))
+        && latest.is_none_or(|line| !WAITS.iter().any(|waits| line.starts_with(waits)))
 }
 
 /// Marks a symbol of one column, so that it moves.

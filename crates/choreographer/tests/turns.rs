@@ -2,7 +2,7 @@
 
 mod support;
 
-use choreographer_client::{Client, start};
+use choreographer_client::Client;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::protocol::{Command, Reply};
 use rustix::process::Signal;
@@ -36,12 +36,17 @@ fn with_one_turn(heavy: &str, project: &str) -> (Setup, Client) {
 
 /// Starts `heavy` like a worker's shell does.
 fn heavy(setup: &Setup, arguments: &[&str]) -> Child {
+    start(setup, "heavy", arguments)
+}
+
+/// The same for any of our programs.
+fn start(setup: &Setup, name: &str, arguments: &[&str]) -> Child {
     let mut path = vec![
         setup.paths.home().join("turns/bin"),
         setup.temp.path().join("bin"),
     ];
     path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
-    let mut command = Process::new(path[0].join("heavy"));
+    let mut command = Process::new(path[0].join(name));
     command
         .args(arguments)
         .env("PATH", std::env::join_paths(path).unwrap())
@@ -51,7 +56,7 @@ fn heavy(setup: &Setup, arguments: &[&str]) -> Child {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    start::spawn(&mut command).unwrap()
+    choreographer_client::start::spawn(&mut command).unwrap()
 }
 
 /// The only file for a turn. A lock on it takes the turn.
@@ -215,4 +220,136 @@ fn waiting_is_shown_and_does_not_count_as_silence() {
     work_happens(&mut client, &path, "the worker is done", |_, work| {
         file("ran").exists() && work.state != AssignmentState::Running
     });
+}
+
+#[test]
+fn a_benchmark_reports_and_ends_like_its_command() {
+    let script = "case $1 in\n\
+                  die) kill -TERM $$ ;;\n\
+                  inner) ps -o nice= -p $$ ;;\n\
+                  hang) trap 'echo caught; exit 3' TERM INT; echo $$ >pid; \
+                  while :; do sleep 0.1; done ;;\n\
+                  stay) echo $$ >pid; exec sleep 60 ;;\n\
+                  *) echo \"$*:$(cat)\"; heavy inner; exit 7 ;;\nesac";
+    let (setup, _client) = with_one_turn(script, "");
+    let benchmark = |arguments: &[&str]| {
+        let arguments = [&["--alone", "heavy"], arguments].concat();
+        start(&setup, "take-turn", &arguments)
+    };
+    let pid = || {
+        let text = fs::read_to_string(setup.temp.path().join("pid")).unwrap_or_default();
+        text.ends_with('\n').then(|| text.trim().parse().unwrap())
+    };
+
+    // The command inside needs no turn, and has the priority that this test has.
+    let mut priority = Process::new("ps");
+    priority.args(["-o", "nice=", "-p", &std::process::id().to_string()]);
+    let priority = choreographer_client::start::output(&mut priority).unwrap();
+    let priority = String::from_utf8(priority.stdout).unwrap();
+    let mut child = benchmark(&["a", "b  c"]);
+    child.stdin.take().unwrap().write_all(b"input").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(text, format!("a b  c:input\n{priority}"));
+    assert_eq!(output.status.code(), Some(7));
+    let errors = String::from_utf8(output.stderr).unwrap();
+    let lines: Vec<_> = errors.lines().collect();
+    assert_eq!(lines.len(), 4, "{errors}");
+    assert!(lines[1].starts_with("choreographer: load before: "));
+    assert!(lines[2].starts_with("choreographer: load after: "));
+    assert!(lines[1].contains("cores: ") && !errors.contains("unknown"));
+    assert!(lines[3].ends_with("ran alone the whole time."), "{errors}");
+
+    let output = benchmark(&["die"]).wait_with_output().unwrap();
+    assert_eq!(output.status.signal(), Some(15), "{output:?}");
+
+    for signal in [Signal::TERM, Signal::INT] {
+        let child = benchmark(&["hang"]);
+        eventually("the benchmark runs", || pid().is_some());
+        slot(&setup).try_lock().unwrap_err();
+        kill(child.id(), signal);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.stdout, b"caught\n");
+        assert_eq!(output.status.code(), Some(3));
+        fs::remove_file(setup.temp.path().join("pid")).unwrap();
+    }
+
+    // Nothing can react to this signal, but the benchmark must not stay behind.
+    let mut child = benchmark(&["stay"]);
+    eventually("the benchmark runs", || pid().is_some());
+    kill(child.id(), Signal::KILL);
+    child.wait().unwrap();
+    let process = rustix::process::Pid::from_raw(pid().unwrap()).unwrap();
+    eventually("the benchmark is gone", || {
+        rustix::process::test_kill_process(process).is_err()
+    });
+    slot(&setup).try_lock().unwrap();
+}
+
+#[test]
+fn a_benchmark_and_what_waits_for_it_are_shown() {
+    let (setup, mut client) = with_one_turn("", "");
+    let file = |name: &str| -> PathBuf { setup.temp.path().join(name) };
+    let (go, began, ran) = (file("go"), file("began"), file("ran"));
+    let benchmark = file("bin/benchmark");
+    let script = format!(
+        "#!/bin/sh\ntouch {began:?}\nwhile [ ! -e {go:?} ]; do sleep 0.1; done\necho result\n"
+    );
+    fs::write(&benchmark, script).unwrap();
+    fs::set_permissions(&benchmark, Permissions::from_mode(0o755)).unwrap();
+    let path = setup.project();
+    let add = |client: &mut Client, script: String| {
+        let task = Command::AddTask {
+            path: path.clone(),
+            title: "Task".into(),
+            description: format!(
+                "export PATH={:?}:\"$PATH\"\n. \"$CLAUDE_ENV_FILE\"\n{script}",
+                file("bin")
+            ),
+        };
+        assert_eq!(client.request(task).unwrap(), Reply::Done);
+    };
+    let any = |client: &mut Client, what: &str, note: &str| {
+        happens_after(
+            client,
+            what,
+            |_| true,
+            |client| {
+                let command = Command::Open { path: path.clone() };
+                let Reply::Opened(opened) = client.request(command).unwrap() else {
+                    panic!("not opened");
+                };
+                let works = opened.assignments.iter();
+                works
+                    .filter(|work| shows(client, work, note))
+                    .any(|work| work.state == AssignmentState::Running)
+            },
+        );
+    };
+    let (out, errors) = (file("out"), file("errors"));
+    add(
+        &mut client,
+        format!("take-turn --alone benchmark >{out:?} 2>{errors:?}\nsubmit no_change done"),
+    );
+    any(
+        &mut client,
+        "the benchmark is shown",
+        "Runs a benchmark alone. Builds, tests and checks wait meanwhile",
+    );
+    eventually("the benchmark has begun", || began.exists());
+    add(
+        &mut client,
+        format!("heavy && touch {ran:?}\nsubmit no_change done"),
+    );
+    any(
+        &mut client,
+        "the other worker waits",
+        "Waits for a benchmark to end before it runs a heavy command",
+    );
+    assert!(!ran.exists());
+    fs::write(&go, "").unwrap();
+    eventually("the other command runs", || ran.exists());
+    assert_eq!(fs::read_to_string(&out).unwrap(), "result\n");
+    let errors = fs::read_to_string(&errors).unwrap();
+    assert!(errors.contains("ran alone the whole time"), "{errors}");
 }

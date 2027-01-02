@@ -692,6 +692,8 @@ Builds and tests take turns, in all projects together, so that they do not use u
 - Checks and setup commands always need a turn. Checks of finished work go before the commands of workers.
 - A command of a worker needs one if it is in `heavy_commands`, or if it is one of the project's `[checks]`. An entry is a program and the arguments that must be there, so `cargo test` also means `cargo +nightly test -p app`. The default has common builds and tests of many languages (`HEAVY` in `crates/choreographer-daemon/src/config.rs`), but no commands that start servers, because a server would keep its turn. `heavy_commands = []` leaves only the project's checks.
 - A command that waits says so: in the output of the work and in its own output. Waiting does not count towards `idle_minutes` and `run_minutes`. After 30 minutes a command runs without a turn, and says that too.
+- Workers measure with `take-turn --alone COMMAND`. Such a benchmark starts when all running builds, tests and checks have ended, in all projects. Until it ends, no others start, but for at most 10 minutes after its start. Then they go on beside it. Nothing interrupts the agents, and the benchmark has the normal priority. Only one runs at a time, and what waited for it goes before the next one.
+- The output of the work says that a benchmark runs, and what waits for it. The benchmark itself prints the load of the computer before and after, and whether it ran alone the whole time. Other programs on your computer can still disturb it.
 
 With Codex, workers have no network access, so they cannot download dependencies. You can allow it with `network_access = true` under `[sandbox_workspace_write]` in your Codex settings. Your MCP servers, plugins and apps for Codex are off in Choreographer.
 
