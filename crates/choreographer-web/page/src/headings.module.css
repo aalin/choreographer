@@ -1,8 +1,12 @@
-/* The three styles for headings inside of sheets and pages. The title of the bar is in
+/* The styles for headings inside of sheets and pages. The title of the bar is in
    `bar.module.css`. */
 
 /* What a sheet or a page is about. As large as the title of the bar. */
 .title {
+  /* The numbers of its tasks, see `number.module.css`. */
+  --number: var(--working-text);
+  --number-line: transparent;
+  --number-ground: var(--working-tint);
   margin-bottom: 0.5rem;
   font-size: var(--size-head);
   text-wrap: balance;
@@ -10,12 +14,23 @@
 
 /* Around a section with its heading. */
 .part {
-  margin-top: 1.5rem;
+  margin-top: 1.25rem;
 }
 
+/* Quiet, because what is below it counts. */
 .section {
   margin-bottom: 0.5rem;
-  font-size: var(--size-title);
+  color: var(--quiet);
+  font-size: var(--size-least);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* The name of one thing in a section, such as a task. */
+.item {
+  margin-bottom: 0.35rem;
+  font-size: var(--size-text);
+  overflow-wrap: anywhere;
 }
 
 /* A small label above a part. */

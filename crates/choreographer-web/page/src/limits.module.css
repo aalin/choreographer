@@ -17,7 +17,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 0.75rem;
   align-items: baseline;
-  margin-bottom: 1rem;
+  margin-bottom: 0.75rem;
 }
 
 .left {
@@ -28,7 +28,7 @@
 .bar {
   grid-column: 1 / -1;
   height: 8px;
-  margin-bottom: 0.3rem;
+  margin-bottom: 0.25rem;
   border: 1px solid var(--rail);
   border-radius: var(--corner-small);
   overflow: clip;
@@ -43,7 +43,7 @@
 .reset {
   grid-column: 1 / -1;
   color: var(--quiet);
-  font-size: var(--size-detail);
+  font: var(--size-least)/1.45 var(--mono);
 }
 
 .report {

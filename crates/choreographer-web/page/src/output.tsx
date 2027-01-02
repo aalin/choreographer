@@ -7,6 +7,7 @@ import { useAnchored } from "./anchored";
 import { useFollowing } from "./following";
 import * as headings from "./headings.module.css";
 import { useKeptState } from "./kept";
+import * as keys from "./keys.module.css";
 import { droppedFrom, rowsOf } from "./log";
 import { Markdown } from "./markdown";
 import { WholeEntry } from "./opened";
@@ -176,7 +177,7 @@ function Gap({ isAhead, canRead, onAsk, read }: GapProps) {
     <li ref={place} class={styles.gap} data-reading={isWanted && isNear && canRead ? "" : undefined}>
       {isAhead || isWanted
         ? <p class={COLORS.quiet}>Reading earlier entries...</p>
-        : <button class={styles.more} type="button" disabled={!canRead} onClick={ask}>Show earlier entries</button>}
+        : <button class={keys.key} type="button" disabled={!canRead} onClick={ask}>Show earlier entries</button>}
     </li>
   );
 }
@@ -229,7 +230,7 @@ function Line({ above, entry: { id, said, version }, isOpen, source, onToggle }:
         <Markdown blocks={isOpen && whole?.type === "text" ? whole.text : said.text} />
         {notice}
         {version !== undefined && (
-          <button class={styles.more} type="button" aria-expanded={isOpen} onClick={onToggle}>
+          <button class={`${keys.key} ${styles.more}`} type="button" aria-expanded={isOpen} onClick={onToggle}>
             {isOpen ? "− Show less" : "+ Show all of it"}
           </button>
         )}

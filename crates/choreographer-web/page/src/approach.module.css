@@ -1,6 +1,6 @@
 .version {
-  margin: -0.25rem 0 0.9rem;
-  font-size: var(--size-detail);
+  margin: -0.25rem 0 0.75rem;
+  font: var(--size-least)/1.45 var(--mono);
 }
 
 .questions {

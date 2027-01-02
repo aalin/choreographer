@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import * as boxes from "./boxes.module.css";
 import { CommentBox, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
@@ -7,6 +8,7 @@ import { Fold } from "./fold";
 import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
+import { Problem } from "./notice";
 import { TaskNumbers } from "./number";
 import * as styles from "./plan.module.css";
 import type { Route } from "./route";
@@ -158,9 +160,7 @@ export function PlanSheet(props: Props) {
       {fits ? (
         <Changes changes={proposal.changes} />
       ) : (
-        <p class={`can-select ${styles.problem} ${COLORS.bad}`}>
-          It does not fit the plan any more: {proposal.problem}
-        </p>
+        <Problem>It does not fit the plan any more: {proposal.problem}</Problem>
       )}
     </Sheet>
   );
@@ -197,10 +197,9 @@ function Changes({ changes }: { changes: Change[] }) {
 function ChangeCard({ change: { kind, task, title, details } }: { change: Change }) {
   const [word, color] = KINDS[kind];
   return (
-    <li class={`${styles.change} ${color}`}>
-      <span class={styles.sign}><Disc icon={kind} /></span>
-      <p class={styles.kind}>{word}</p>
-      <h3 class={headings.section}><TaskNumbers tasks={task === null ? [] : [task]} />{title}</h3>
+    <li class={boxes.box}>
+      <p class={`${styles.kind} ${color}`}><Disc icon={kind} />{word}</p>
+      <h3 class={headings.item}><TaskNumbers tasks={task === null ? [] : [task]} />{title}</h3>
       {details.map((detail, index) => <Detail key={index} kind={kind} detail={detail} />)}
       {kind === "changed" && details.length === 0 && (
         <p class={COLORS.quiet}>Something was taken out of it. Nothing is new.</p>

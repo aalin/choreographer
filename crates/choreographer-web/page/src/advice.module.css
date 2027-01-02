@@ -5,6 +5,10 @@
   border-left: 2px solid currentColor;
   color: var(--agent-text);
   font-size: var(--size-detail);
+}
+
+/* Who does it, and "Why:". */
+.advice > p {
   font-weight: 600;
 }
 

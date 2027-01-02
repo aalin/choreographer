@@ -1,0 +1,43 @@
+/* What lies in a sheet: flat, with a thin line around it. */
+
+/* Something to read, such as a decision or a change of the plan. */
+.box {
+  padding: 0.65rem 0.75rem 0.7rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-large);
+}
+
+.box + .box {
+  margin-top: 0.5rem;
+}
+
+/* A line that can lead somewhere, such as a task. A dot in it is in the middle of the first line. */
+.row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 0.4rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+/* It leads to another sheet. */
+.opens {
+  position: relative;
+  padding-right: 2.25rem;
+}
+
+.opens::after {
+  position: absolute;
+  top: calc(50% - 0.6875rem);
+  right: 0.85rem;
+  color: var(--accent);
+  font-size: 1.375rem;
+  line-height: 1;
+  content: "›";
+}

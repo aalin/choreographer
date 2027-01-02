@@ -1,7 +1,7 @@
 /* A line with a dot for each step, like that of a stop in the plan. */
 .step {
   position: relative;
-  padding: 0 0 0.55rem 1.6rem;
+  padding: 0 0 0.45rem 1.5rem;
 }
 
 .step::before {
@@ -41,8 +41,7 @@
 
 .word {
   color: var(--quiet);
-  font-size: var(--size-detail);
-  font-weight: 400;
+  font: 400 var(--size-least)/1 var(--mono);
 }
 
 .at .word {

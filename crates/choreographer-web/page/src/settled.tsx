@@ -4,6 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ask } from "./api";
+import * as boxes from "./boxes.module.css";
 import { joined, type List, markRead, upTo } from "./decisions";
 import { Fold } from "./fold";
 import * as headings from "./headings.module.css";
@@ -162,7 +163,7 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
       <h1 class={headings.title}>Decisions of connected agents</h1>
       {!list && canRead && !problem && <p class={COLORS.quiet}>Reading the decisions...</p>}
       {list && !first && <p class={COLORS.quiet}>{NOTHING}</p>}
-      <ul class={styles.list}>
+      <ul>
         {entries.map((one) => (
           <Entry
             key={one.id}
@@ -198,7 +199,7 @@ function Entry({ project, decision, place, inPlan, canMark, onRead }: EntryProps
   const isSingle = tasks.length === 1 && task !== undefined && inPlan.has(task);
   const s = has_several ? "s" : "";
   return (
-    <li class={styles.entry}>
+    <li class={boxes.box}>
       <Who words={who} at={at}>{!is_read && <span class={styles.unread}>● New</span>}</Who>
       {isSingle || idea !== null
         ? (
@@ -226,7 +227,7 @@ function Entry({ project, decision, place, inPlan, canMark, onRead }: EntryProps
         ]}
       />
       {!is_read && (
-        <button class={styles.read} type="button" disabled={!canMark} onClick={onRead}>Mark as read</button>
+        <button class={`${keys.key} ${styles.read}`} type="button" disabled={!canMark} onClick={onRead}>Mark as read</button>
       )}
     </li>
   );
@@ -284,7 +285,7 @@ function Older({ project, canRead, before, onRead }: OlderProps) {
   return (
     <div ref={place} class={styles.older}>
       {hasFailed
-        ? <button class={styles.read} type="button" disabled={!canRead} onClick={() => setFailed(false)}>Show older ones</button>
+        ? <button class={keys.key} type="button" disabled={!canRead} onClick={() => setFailed(false)}>Show older ones</button>
         : <p class={COLORS.quiet}>Reading older ones...</p>}
     </div>
   );
@@ -296,22 +297,22 @@ export function DecidedByAgents({ details: { approach, answered, reviewed } }: {
   return (
     <section class={headings.part}>
       <h2 class={headings.section}>Decisions of connected agents</h2>
-      <ul class={styles.list}>
+      <ul>
         {approach && (
-          <li key="approach" class={styles.entry}>
+          <li key="approach" class={boxes.box}>
             <Who words={approach.words} />
             <Texts texts={[["Comment", approach.comment], ["Answers", approach.answers]]} />
             <Fold title={`The approach, version ${approach.version}`} blocks={approach.text} />
           </li>
         )}
         {answered.map(({ words, at, question, answer, reason }, index) => (
-          <li key={index} class={styles.entry}>
+          <li key={index} class={boxes.box}>
             <Who words={words} at={at} />
             <Texts texts={[["Question", question], ["Answer", answer], ["Reason", reason]]} />
           </li>
         ))}
         {reviewed.map(({ words, at, changes, reason }, index) => (
-          <li key={`review ${index}`} class={styles.entry}>
+          <li key={`review ${index}`} class={boxes.box}>
             <Who words={words} at={at} />
             <Texts texts={[["Changes", changes], ["Reason", reason]]} />
           </li>

@@ -30,18 +30,6 @@
   flex: none;
 }
 
-.entry {
-  padding: 1rem 0;
-}
-
-.entry + .entry {
-  border-top: 1px solid var(--rail);
-}
-
-.list > .entry:first-child {
-  padding-top: 0.25rem;
-}
-
 .who {
   color: var(--agent-text);
   font-size: var(--size-detail);
@@ -95,18 +83,8 @@
 }
 
 .read {
-  min-height: 44px;
+  width: fit-content;
   margin-top: 0.65rem;
-  padding: 0 0.9rem;
-  border-radius: var(--corner);
-  background: var(--raised);
-  font-weight: 600;
-  border: 1px solid var(--rail);
-  color: var(--text);
-}
-
-.read:disabled {
-  color: var(--quiet);
 }
 
 .older {

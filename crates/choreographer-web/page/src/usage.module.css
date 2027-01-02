@@ -1,5 +1,5 @@
 .graphs {
-  margin-top: 2rem;
+  margin-top: 1.5rem;
 }
 
 .problem {
@@ -36,13 +36,20 @@
 .sum {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  margin-top: 1.1rem;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
 }
 
-.sum b,
-.sum span {
-  display: block;
+/* The name is above its number on the screen, and after it for screen readers. */
+.sum > li {
+  display: flex;
+  flex: 1 1 4.5rem;
+  flex-direction: column-reverse;
+  justify-content: space-between;
+  padding: 0.45rem 0.5rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
+  background: var(--raised);
 }
 
 .sum b {
@@ -52,7 +59,7 @@
 
 .sum span {
   color: var(--quiet);
-  font-size: var(--size-detail);
+  font-size: var(--size-least);
   line-height: 1.25;
 }
 
@@ -186,7 +193,7 @@
 }
 
 .column > div:last-child {
-  border-radius: 3px 3px 0 0;
+  border-radius: 2px 2px 0 0;
 }
 
 /* Behind the column, over the whole height. */
@@ -255,8 +262,8 @@
 .whole {
   display: flex;
   gap: 2px;
-  height: 18px;
-  border-radius: var(--corner);
+  height: 10px;
+  border-radius: var(--corner-small);
   overflow: clip;
   background: var(--sheet);
 }
@@ -277,8 +284,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1.1rem;
-  margin-top: 0.6rem;
-  font-size: var(--size-detail);
+  margin-top: 0.5rem;
+  color: var(--quiet);
+  font: var(--size-least)/1.45 var(--mono);
+}
+
+.kinds b {
+  color: var(--text);
+  font-weight: 500;
 }
 
 .most {
@@ -326,8 +339,8 @@
 .bar {
   display: flex;
   grid-column: 1 / -1;
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 2px;
   overflow: clip;
 }
 

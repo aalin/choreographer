@@ -10,24 +10,33 @@
   --above: 1rem;
 }
 
-.said:not(:first-child),
-.said + li {
-  margin-top: 0.6rem;
+.output > li + li {
+  margin-top: 0.35rem;
 }
 
-/* What was done gives way to its result. */
+/* The agent speaks. Everything else is in the font for code. */
+.output > .said:not(:first-child),
+.output > .said + li {
+  margin-top: 0.65rem;
+}
+
+/* A compact row. What was done gives way to its result. */
 .call {
+  position: relative;
   display: flex;
   gap: 0.6rem;
   justify-content: space-between;
-  padding: 0.1rem 0 0.1rem 1rem;
-  position: relative;
+  padding: 0.35rem 0.6rem 0.35rem 1.5rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-small);
+  font: var(--size-least)/1.5 var(--mono);
 }
 
 .call::before {
   position: absolute;
-  top: 0.55rem;
-  left: 0;
+  /* In the middle of the first line. */
+  top: calc(0.35rem + 0.5lh - 4px);
+  left: 0.6rem;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -35,19 +44,15 @@
   content: "";
 }
 
-/* It has more to show. All others say everything in their line. As wide as the sheet, because it
-   covers the changed files, which are, too. */
+/* It has more to show. All others say everything in their line. */
 .opens {
   align-items: center;
-  width: calc(100% + 2.5rem);
+  width: 100%;
   min-height: 44px;
-  margin-inline: -1.25rem;
-  padding: 0.3rem 1.25rem 0.3rem 2.25rem;
 }
 
 .opens::before {
   top: calc(50% - 4px);
-  left: 1.25rem;
 }
 
 .opens::after {
@@ -110,7 +115,9 @@
 
 .running {
   --mark: var(--working-text);
+  border-color: color-mix(in srgb, var(--working-text) 45%, transparent);
   color: var(--working-text);
+  background: var(--working-tint);
 }
 
 .worked {
@@ -132,29 +139,20 @@
 
 /* Below the words of its call. */
 .images {
-  padding: 0.25rem 0 0.35rem 1rem;
+  padding: 0.35rem 0;
 }
 
 .notice {
-  padding: 0 0 0.6rem 1rem;
+  padding: 0.35rem 0 0.25rem 1rem;
 }
 
 .said .notice {
   padding-left: 0;
 }
 
-/* Opens and closes a long text, or reads what is missing. */
+/* Opens and closes a long text. */
 .more {
-  min-height: 44px;
-  padding: 0 0.9rem;
-  border-radius: var(--corner);
-  background: var(--raised);
-  font-weight: 600;
-  border: 1px solid var(--rail);
-  color: var(--text);
-}
-
-.said .more {
+  width: fit-content;
   margin-top: 0.6rem;
 }
 

@@ -26,20 +26,16 @@
   border-color: var(--you);
 }
 
-.question + .question {
-  margin-top: 1.25rem;
-}
-
 .answer {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
+  min-height: 44px;
   margin-top: 0.75rem;
   border-radius: var(--corner);
   color: var(--sign);
   background: var(--you);
-  font: 600 var(--size-title)/1.1 var(--sans);
+  font: 600 var(--size-text)/1.1 var(--sans);
 }
 
 .decision {
@@ -61,31 +57,20 @@
 }
 
 .misfit {
-  margin-bottom: 1rem;
-  font-weight: 600;
+  margin-bottom: 0.75rem;
 }
 
 /* The number is beside the whole task, as in the plan of the TUI. */
-.part {
-  position: relative;
-  margin-bottom: 1.25rem;
-}
-
 .task {
-  padding-left: 2rem;
+  position: relative;
+  padding-left: 2.25rem;
 }
 
 .number {
   position: absolute;
-  left: 0;
-  min-width: 1.4rem;
+  left: 0.75rem;
   color: var(--quiet);
   font: 600 var(--size-detail)/1.45 var(--mono);
-}
-
-.part h3 {
-  overflow-wrap: anywhere;
-  font-size: var(--size-title);
 }
 
 .text {
@@ -112,19 +97,6 @@
   margin: -0.35rem -0.35rem;
   color: var(--accent);
   font-weight: 600;
-}
-
-.planned {
-  display: flex;
-  gap: 0.6rem;
-  align-items: center;
-  min-height: 48px;
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 0.9rem;
-  border-radius: var(--corner);
-  background: var(--raised);
-  overflow-wrap: anywhere;
-  border: 1px solid var(--rail);
 }
 
 .planned > b {

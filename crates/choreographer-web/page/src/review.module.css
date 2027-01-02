@@ -1,23 +1,46 @@
 .why {
-  margin: 0 0 0.9rem;
+  margin: 0 0 0.75rem;
   font-weight: 600;
 }
 
 .result {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 0 0.6rem;
+  gap: 0 0.5rem;
   align-items: start;
-  margin-bottom: 0.8rem;
 }
 
 .result p {
   color: var(--quiet);
+  font-size: var(--size-detail);
 }
 
+/* A tinted box in the color of its result, which `currentColor` is. */
 .check {
-  margin-top: 0.65rem;
-  font-weight: 600;
+  margin-top: 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: var(--corner);
+  background: var(--good-tint);
+  font: 500 var(--size-least)/1.5 var(--mono);
+}
+
+p.check {
+  padding: 0.45rem 0.75rem;
+}
+
+.check code {
+  padding: 0;
+  background: none;
+  font-size: 1em;
+  line-height: inherit;
+}
+
+.failed {
+  background: var(--bad-tint);
+}
+
+.failed .output {
+  color: var(--text);
 }
 
 .output {

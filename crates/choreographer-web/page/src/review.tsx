@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import * as boxes from "./boxes.module.css";
 import { Files } from "./changes";
 import { CommentBox, OtherComments, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
@@ -13,6 +14,7 @@ import { CrossIcon, TickIcon } from "./icons";
 import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
+import { Problem } from "./notice";
 import { TaskNumber, WorkTitle, wordsOf } from "./number";
 import { SeenPictures } from "./picture";
 import {
@@ -37,7 +39,7 @@ import type { Route } from "./route";
 import { ALL, Choice, NEW, NewPart } from "./since";
 import { Sheet } from "./sheet";
 import { COLORS, type Kind } from "./status";
-import type { About, AssignmentId, Check, FromPage, OpenReview, ProjectId, Section, TaskId, Weight } from "./types";
+import type { About, AssignmentId, Check, FromPage, OpenReview, ProjectId, Section, TaskId } from "./types";
 
 /** With the name of the work, and the commit that the user saw while writing. Never any code. */
 type Draft = {
@@ -518,13 +520,13 @@ function onHold(tasks: number): string {
     : "Its tasks are put on hold until you release them in the TUI. ";
 }
 
-const WEIGHTS: Record<Weight, Kind> = { note: "quiet", warning: "warning", problem: "bad" };
-
 /** Everything but the checks and the changes. */
 function Summary({ about: { why, decision, summary, suggestions, results, told } }: { about: OpenReview }) {
   return (
     <>
-      {why && <p class={`can-select ${styles.why} ${COLORS[WEIGHTS[why.weight]]}`}>{why.text}</p>}
+      {why && (why.weight === "note"
+        ? <p class={`can-select ${styles.why} ${COLORS.quiet}`}>{why.text}</p>
+        : <div class={styles.why}><Problem isWarning={why.weight === "warning"}>{why.text}</Problem></div>)}
       <Text name="Decision of the worker" blocks={decision} />
       {/* Without its heading, it would look like a part of the decision. */}
       {decision.length > 0 ? <Text name="Summary" blocks={summary} /> : <Markdown blocks={summary} />}
@@ -534,10 +536,10 @@ function Summary({ about: { why, decision, summary, suggestions, results, told }
           <h2 class={headings.section}>Tasks</h2>
           <ul>
             {results.map(({ task, title, icon, words, reason }) => (
-              <li key={task} class={styles.result}>
+              <li key={task} class={`${boxes.box} ${styles.result}`}>
                 <Disc icon={icon} />
                 <div>
-                  <h3 class={headings.section}><TaskNumber task={task} /> {title}</h3>
+                  <h3 class={headings.item}><TaskNumber task={task} /> {title}</h3>
                   <p class="can-select">{reason ? `${words}: ${reason}` : words}</p>
                 </div>
               </li>
@@ -564,11 +566,11 @@ function Checks({ checks }: { checks: Check[] }) {
         const color = passed ? COLORS.good : COLORS.bad;
         const name = <>{passed ? <TickIcon /> : <CrossIcon />} {passed ? "passed" : "failed"}: <code>{command}</code></>;
         if (passed || !output.trim()) {
-          return <p key={index} class={`${styles.check} ${color}`}>{name}</p>;
+          return <p key={index} class={`${styles.check} ${passed ? "" : styles.failed} ${color}`}>{name}</p>;
         }
         return (
-          <details key={index} class={folds.fold}>
-            <summary><span class={`${folds.title} ${color}`}>{name}</span></summary>
+          <details key={index} class={`${folds.fold} ${styles.check} ${styles.failed} ${color}`}>
+            <summary><span>{name}</span></summary>
             <div class={folds.text}><div class={styles.output}>{output}</div></div>
           </details>
         );

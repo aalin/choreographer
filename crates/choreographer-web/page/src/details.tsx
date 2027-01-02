@@ -3,6 +3,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ask } from "./api";
+import * as boxes from "./boxes.module.css";
 import type { Card } from "./decided";
 import * as styles from "./details.module.css";
 import { Disc } from "./disc";
@@ -247,8 +248,8 @@ function Tasks({ name, tasks, items, canShow, onShow }: TasksProps) {
           return (
             <li key={task}>
               {canShow(task)
-                ? <button class={`${styles.task} ${styles.other}`} type="button" onClick={() => onShow(task)}>{content}</button>
-                : <p class={styles.task}>{content}</p>}
+                ? <button class={`${boxes.row} ${boxes.opens} ${styles.task}`} type="button" onClick={() => onShow(task)}>{content}</button>
+                : <p class={`${boxes.row} ${styles.task}`}>{content}</p>}
             </li>
           );
         })}
@@ -275,8 +276,8 @@ export function Suggestions({ of }: { of: Suggested[] }) {
     <section class={headings.part}>
       <h2 class={headings.section}>Suggestions for the documentation</h2>
       {of.map(({ title, details }, index) => (
-        <div key={index} class={styles.suggestion}>
-          <h3 class="can-select">{title}</h3>
+        <div key={index} class={boxes.box}>
+          <h3 class={`can-select ${headings.item}`}>{title}</h3>
           <Markdown blocks={details} />
         </div>
       ))}

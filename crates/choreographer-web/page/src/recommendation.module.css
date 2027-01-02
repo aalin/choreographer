@@ -2,5 +2,9 @@
   margin-top: 0.35rem;
   color: var(--good-text);
   font-size: var(--size-detail);
+}
+
+/* Who does it. The reason is below. */
+.recommendation > p {
   font-weight: 600;
 }

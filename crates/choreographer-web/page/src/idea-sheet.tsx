@@ -3,6 +3,7 @@
 
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import * as boxes from "./boxes.module.css";
 import { type SheetProps, useDecision } from "./decision";
 import { changeOf, type Drafted, removedFrom, type SeenDraft } from "./drafted";
 import * as headings from "./headings.module.css";
@@ -11,6 +12,7 @@ import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
 import type { IdeaTalk } from "./live";
 import { Markdown } from "./markdown";
+import { Problem } from "./notice";
 import type { IdeaPart, Route } from "./route";
 import { Sheet } from "./sheet";
 import { COLORS } from "./status";
@@ -207,7 +209,7 @@ function Questions({ place, questions }: { place: Route; questions: OpenQuestion
     <section class={headings.part}>
       <h2 class={headings.section}>Open questions {questions.length}</h2>
       {questions.map(({ id, parts }) => (
-        <div key={id} class={styles.question}>
+        <div key={id} class={boxes.box}>
           {parts.map((part, index) => <Markdown key={index} blocks={part.text} />)}
           <PageLink class={styles.answer} to={{ ...place, question: { work: null, id } }}>Answer</PageLink>
         </div>
@@ -249,19 +251,19 @@ function Draft({ place, drafted: { draft, planned }, seen, start }: DraftProps) 
         <section ref={start} class={headings.part}>
           <h2 class={headings.section}>Draft: {tasksIn(countIn(draft.parts))}</h2>
           {draft.misfit !== null && (
-            <div class={styles.misfit}>
-              <p class={`can-select ${COLORS.bad}`} role="alert">It does not fit the plan any more: {draft.misfit}.</p>
-              <p class={COLORS.warning}>Ask the agent for a new draft.</p>
-            </div>
+            <div class={styles.misfit}><Problem role="alert">
+              <p>It does not fit the plan any more: {draft.misfit}.</p>
+              <p>Ask the agent for a new draft.</p>
+            </Problem></div>
           )}
           <ul>
             {draft.parts.map((part) => (
               <Part key={part.key} place={place} part={part} change={seen && changeOf(part, seen)} />
             ))}
             {removed.map((title, index) => (
-              <li key={`removed ${index}`} class={`${styles.part} ${styles.task} ${styles.gone}`}>
+              <li key={`removed ${index}`} class={`${boxes.box} ${styles.task} ${styles.gone}`}>
                 <span class={`${styles.number} ${COLORS.bad}`}>–</span>
-                <h3>{title} <span class={`${styles.mark} ${COLORS.bad}`}>(removed)</span></h3>
+                <h3 class={headings.item}>{title} <span class={`${styles.mark} ${COLORS.bad}`}>(removed)</span></h3>
               </li>
             ))}
           </ul>
@@ -280,7 +282,7 @@ function Draft({ place, drafted: { draft, planned }, seen, start }: DraftProps) 
 function Planned({ place, task, title }: PlannedTask & { place: Route }) {
   return (
     <li>
-      <PageLink class={styles.planned} to={{ ...place, task }}><b>#{task}</b> <span>{title}</span></PageLink>
+      <PageLink class={`${boxes.row} ${boxes.opens} ${styles.planned}`} to={{ ...place, task }}><b>#{task}</b> <span>{title}</span></PageLink>
     </li>
   );
 }
@@ -290,9 +292,9 @@ type PartProps = { place: Route; part: DraftPart; change: "new" | "changed" | un
 function Part({ place, part, change }: PartProps) {
   const { number, title, milestone, after, text } = part;
   return (
-    <li class={`${styles.part} ${number === null ? "" : styles.task}`}>
+    <li class={`${boxes.box} ${number === null ? "" : styles.task}`}>
       {number !== null && <span class={styles.number}>{number}</span>}
-      <h3>
+      <h3 class={headings.item}>
         {number === null && "Milestone: "}{title}
         {change && (
           <>

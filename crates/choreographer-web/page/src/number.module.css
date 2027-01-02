@@ -2,10 +2,10 @@
   display: inline-block;
   min-width: 1.75em;
   padding: 0.15em 0.35em;
-  border: 1px solid var(--rail);
+  border: 1px solid var(--number-line, var(--rail));
   border-radius: var(--corner-small);
-  color: var(--quiet);
-  background: var(--ground);
+  color: var(--number, var(--quiet));
+  background: var(--number-ground, var(--ground));
   font: 500 var(--size-least)/1.1 var(--mono);
   text-align: center;
   vertical-align: 0.08em;

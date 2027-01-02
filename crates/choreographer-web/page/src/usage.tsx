@@ -10,11 +10,12 @@ import * as headings from "./headings.module.css";
 import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
+import { Problem } from "./notice";
 import { TaskLinks, TaskNumbers } from "./number";
 import { goTo, type Route } from "./route";
 import { GraphsShape } from "./shapes";
 import * as states from "./states.module.css";
-import { COLORS, nameOf, problemIn } from "./status";
+import { nameOf, problemIn } from "./status";
 import type { Measured, Project, ProjectId, Section, Spent, SpentColumn, SpentRow, TaskId, UsageKind } from "./types";
 import * as styles from "./usage.module.css";
 import * as views from "./views.module.css";
@@ -104,10 +105,10 @@ export function Graphs({ project, place, isCurrent, sections }: Props) {
       <h2 class={headings.title}>Used in {nameOf(project)}</h2>
       {problem && isCurrent && (
         <div class={styles.problem}>
-          <p class={COLORS.bad} role="alert">
+          <Problem role="alert">
             {spent ? "The newest numbers could not be read, so these are older." : "The numbers could not be read."}{" "}
             {problem}
-          </p>
+          </Problem>
           <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
         </div>
       )}

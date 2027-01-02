@@ -10,14 +10,13 @@
   overflow: hidden;
   color: var(--quiet);
   font-size: var(--size-detail);
-  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .state {
   margin-top: 0.15rem;
-  font-weight: 600;
+  font: 500 var(--size-detail)/1.45 var(--mono);
 }
 
 .note {
@@ -25,46 +24,9 @@
   font-weight: 600;
 }
 
-.suggestion:not(:last-child) {
-  margin-bottom: 1rem;
-}
-
-.suggestion > h3 {
-  margin-bottom: 0.25rem;
-  font-size: var(--size-text);
-  overflow-wrap: anywhere;
-}
-
 /* The dot is in the middle of the first line. */
-.task {
-  display: flex;
-  gap: 0.6rem;
-  align-items: flex-start;
-  width: 100%;
-  min-height: 48px;
-  margin-bottom: 0.4rem;
-  padding: 0.7rem 2.25rem 0.7rem 0.9rem;
-  border-radius: var(--corner);
-  background: var(--raised);
-  border: 1px solid var(--rail);
-}
-
 .task > :first-child:not(:last-child) {
   margin-top: 0.35rem;
-}
-
-.other {
-  position: relative;
-}
-
-.other::after {
-  position: absolute;
-  top: calc(50% - 0.6875rem);
-  right: 1rem;
-  color: var(--accent);
-  font-size: 1.375rem;
-  line-height: 1;
-  content: "›";
 }
 
 .decide {
