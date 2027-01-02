@@ -162,14 +162,17 @@ What `bin/try-web` found with Chrome 159 on macOS:
 - **Our worker never runs on `localhost`**, see `worker.ts`, so the copy for a computer that cannot be reached is not there.
 - **A command in `sandbox.excludedCommands` of Claude Code stays in the sandbox if it has a heredoc, a redirection to a file, `cd`, or a pipe to a command that is not listed.** So give `bin/try-web` a file with steps, and nothing around it.
 
-## VHS
+## termgrab
 
-What `bin/screenshots` found with VHS 2.0.1:
+What `bin/screenshots` found with termgrab 0.1.0 and Kitty 0.49.1:
 
-- **It shows a missing font as another one**, without an error, so the script looks for the font first.
-- **It leaves a narrow border around the cells**, also with `Set Padding 0`. The script gives it the background of the theme.
-- **It adds a dashed line below links**, because the TUI sends them as hyperlinks of the terminal.
-- **`Set LineHeight 1` is already the full height of the font.** A larger value adds to it.
+- **It only warns about a missing font and takes another one**, so the script looks for the font first. With the name of the family, Kitty takes the normal width, also if "Extended" is installed.
+- **Kitty takes the semi-bold letters of this font for bold ones**, so the script names the bold ones in a configuration of its own. `get_font_files` in `kitty.fonts.common`, called with `kitty +runpy`, tells which files it takes.
+- **Images can arrive later than the text around them**, and termgrab only waits for text. The TUI leaves their place free until the terminal has them. So the script waits for the placeholder U+10EEEE, which is text on the screen.
+- **An image can still be missing in the first screenshot**, without an error: in 2 of 10 tries with the graph. The cause is in termgrab or Kitty and not known. Look at `docs/graph.png` and `docs/review.png` after each run, and run the script again if their images are missing.
+- **The TUI sees a real Kitty without the focus**, which shows desktop notifications. The sample project turns them off.
+- **The strip around the cells has the color of the cells next to it**, so the theme of the terminal is not visible.
+- **Sizes are in points.** On a display that is not Retina, the pictures have half as many pixels in each direction.
 
 ## Tests
 

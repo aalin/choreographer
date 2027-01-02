@@ -7,6 +7,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 name="screenshots"
 font="Iosevka Term Curly Slab"
+kitty_version=0.49
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 usage() {
@@ -21,17 +22,18 @@ Makes the pictures in the README again, from a small sample project (bin/sample/
   bin/screenshots web  only those of the web page on a phone in docs/phone/: project, question,
                        review, planner and graph, each in light and dark
 
-It draws them without a window. If a picture fails, it says which one, keeps the old file, goes on
+You see no window while it draws them. If a picture fails, it says which one, keeps the old file, goes on
 with the others and ends with an error.
 
-The TUI needs VHS 2 with ttyd and ffmpeg, D2, Google Chrome, and the font. The web page needs Node.js
-and Google Chrome. If something is missing, it says how to install it before it builds anything. It
-opens local ports, which a sandbox may forbid.
+The TUI needs macOS with a display, termgrab, Kitty $kitty_version or newer, D2 and the font. The web page needs
+Node.js. Both need Google Chrome, which also draws the images in the sample project. If something is
+missing, it says how to install it before it builds anything. It opens sockets, local ports and a
+hidden window of Kitty, which a sandbox may forbid. Your own Kitty and its settings do not matter.
 
 To add a picture, add a call at the end of the script, with the name of the file, the scene and the
 steps. bin/sample/calm lists the scenes: each is the same project, in which another decision waits.
-  picture  for the TUI, in the language of VHS (vhs --help). Before them, the TUI is open, the planner
-           has answered, and nothing moves.
+  picture  for the TUI, in the language of termgrab, which its README explains. Before them, the
+           TUI is open, the planner has answered, and nothing moves.
   phone    for the web page, in the language of bin/try-web (bin/try-web --help).
 END
 }
@@ -54,18 +56,24 @@ need() {
 	echo "screenshots: $1 is missing. Install it: $2" >&2
 	missing=yes
 }
-# Otherwise VHS would download a browser.
+# The sample project has images of web pages, also for the TUI.
 [ -x "$chrome" ] || need "Google Chrome" "brew install --cask google-chrome"
 if [ -n "$web" ]; then
 	command -v node >/dev/null || need "Node.js" "see https://nodejs.org"
 fi
 if [ -n "$tui" ]; then
-	for tool in vhs ttyd ffmpeg d2; do
-		command -v "$tool" >/dev/null || need "$tool" "brew install $tool"
-	done
+	command -v termgrab >/dev/null ||
+		need "termgrab" "go install github.com/aalin/termgrab@latest, and put the bin folder of Go, usually ~/go/bin, on your PATH"
+	# termgrab looks in the same places.
+	kitty=$(command -v kitty || echo /Applications/kitty.app/Contents/MacOS/kitty)
+	version=$("$kitty" --version 2>/dev/null | awk '{ print $2 }') || version=
+	if [ -z "$version" ] || [ "$(printf '%s\n' "$kitty_version" "$version" | sort -V | head -n 1)" != "$kitty_version" ]; then
+		need "Kitty $kitty_version or newer" "brew install --cask kitty"
+	fi
+	command -v d2 >/dev/null || need "d2" "brew install d2"
 	if ! command -v fc-list >/dev/null; then
 		need "fc-list, which finds fonts," "brew install fontconfig"
-	# Without it, Chrome would silently take another font. 100 is the normal width, not "Extended".
+	# Without it, termgrab would only warn and take another font. 100 is the normal width, not "Extended".
 	elif [ -z "$(fc-list "$font:width=100:style=Regular" file)" ] || [ -z "$(fc-list "$font:width=100:style=Bold" file)" ]; then
 		need "the font $font" "download PkgTTF-IosevkaTermCurlySlab from https://github.com/be5invis/Iosevka/releases and put its files into ~/Library/Fonts"
 	fi
@@ -96,60 +104,57 @@ keep() {
 		mkdir -p "$(dirname "$root/docs/$1")"
 		mv "$2" "$root/docs/$1"
 	else
-		# VHS ends with the last screen, padded with spaces.
-		sed 's/ *$//' "$4" >&2
+		cat "$4" >&2
 		echo "screenshots: docs/$1 failed, so the old file was kept" >&2
 		failed="$failed $1"
 	fi
 }
 
-# The size of the terminal in cells of 16 x 40 pixels.
+# The size of the terminal in cells of 16 x 40 pixels on a Retina display.
 columns=150
 rows=41
 
-# Makes docs/$1.png of the TUI in the scene $2 with the steps from standard input. $3 is the color theme
-# and $4 its background, both for another one than the default.
+# Makes docs/$1.png of the TUI in the scene $2 with the steps from standard input. $3 is the color theme,
+# for another one than the default.
 picture() {
 	[ -n "$tui" ] || return 0
 	enter "$2" "${3-}"
 	local code=0 working='Wait+Screen /4.6 Send it/'
 	# Nobody works before there is a plan.
 	[ "$2" != start ] || working=
-	local new=$temp/new.png tape=$temp/new.tape log=$temp/vhs.log
+	local new=$temp/new.png tape=$temp/new.tape log=$temp/termgrab.log
 	echo "Making docs/$1.png..."
+	# Kitty would take the semi-bold letters for bold ones.
+	cat >"$temp/kitty.conf" <<END
+bold_font family="$font" style=Bold
+bold_italic_font family="$font" style="Bold Italic"
+END
 	{
-		# The letters of this font are half as wide as high.
-		# The background is the one of the theme, for the narrow border that VHS leaves around the cells.
 		cat <<END
-Output "$temp/new.gif"
 Set Shell "bash"
 Set FontFamily "$font"
-Set FontSize 32
-Set LineHeight 1
+Set KittyConfig "$temp/kitty.conf"
+Set FontSize 16
 Set LetterSpacing 0
 Set Columns $columns
 Set Rows $rows
 Set Padding 0
-Set Theme { "name": "Choreographer", "background": "${4-#0e0f18}", "foreground": "#eef0ff" }
 Set WaitTimeout 60s
-Env COLORTERM "truecolor"
 Env NO_COLOR ""
-Hide
 Type "exec '$program'"
 Enter
 Wait+Screen /NEEDS YOU/
 $working
 END
 		cat
+		# termgrab waits until the text is still. The rest of the time is for an image that replaces another.
 		cat <<END
-Show
-Sleep 500ms
+Sleep 1s
 Screenshot "$new"
-Sleep 500ms
 END
 	} >"$tape"
 	# In the background, because the shell only reacts to a signal while it waits.
-	TMPDIR=$temp MAC_CHROMIUM_TMPDIR=$temp vhs "$tape" >"$log" 2>&1 </dev/null &
+	TMPDIR=$temp termgrab "$tape" >"$log" 2>&1 </dev/null &
 	running=$!
 	wait "$running" || code=$?
 	running=
@@ -193,6 +198,9 @@ phone() {
 	done
 }
 
+# What the TUI writes into the cells of an image as soon as the terminal has it. Its marks follow.
+image='\x{10EEEE}'
+
 picture plan start <<'END'
 Type "o"
 Wait+Screen /Reject/
@@ -229,11 +237,12 @@ Right
 Wait+Screen /enter open/
 END
 
-picture review review <<'END'
+picture review review <<END
 Type "/"
 Type "Store orders"
 Enter
 Wait+Screen /Request changes/
+Wait+Screen /$image\pM+ +$image/
 END
 
 picture usage review <<'END'
@@ -242,7 +251,7 @@ Wait+Screen /By kind/
 Wait+Screen /Store orders in the database .* runs/
 END
 
-picture graph review <<'END'
+picture graph review <<END
 Type "/"
 Type "Store orders"
 Enter
@@ -253,6 +262,8 @@ Type "f"
 Wait+Screen /Show panes/
 Type "d"
 Wait+Screen /Hide finished/
+Wait+Screen /$image/
+Sleep 2s
 END
 
 drawing plan-graph review
@@ -280,8 +291,8 @@ END
 # The README shows them small and side by side, so the terminal is small, too.
 columns=80
 rows=30
-for theme in "catppuccin-mocha #11111b" "gruvbox-dark #1d2021" "solarized-light #eee8d5"; do
-	picture "themes/${theme% *}" review "${theme% *}" "${theme#* }" <<'END'
+for theme in catppuccin-mocha gruvbox-dark solarized-light; do
+	picture "themes/$theme" review "$theme" <<'END'
 Type "/"
 Type "Store orders"
 Enter

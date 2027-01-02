@@ -42,6 +42,7 @@ calm_project() {
 max_workers = 4
 min_free_disk_gb = 0
 animations = false
+notifications = false
 theme = "$1"
 provider = "claude"
 [claude]
