@@ -19,6 +19,12 @@
   --header: calc(var(--safe-top) + 3.25rem);
 }
 
+/* An open sheet blocks all of this anyway. But without a rule of their own for that time, Chrome can
+   block the header or a stop again when it moves later, see "Chrome" in `docs/quirks.md`. */
+.places:has(> dialog[open]) > :not(dialog) {
+  interactivity: inert;
+}
+
 .place {
   position: absolute;
   isolation: isolate;
