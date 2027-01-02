@@ -15,7 +15,7 @@
   padding: 0 0.9rem;
   border-radius: var(--corner);
   background: var(--raised);
-  font: 600 var(--size-title)/1.1 var(--sans);
+  font: 600 var(--size-text)/1.1 var(--sans);
   border: 1px solid var(--rail);
   color: var(--text);
 }
@@ -100,8 +100,9 @@
 /* Room for a finger, also between two lines. */
 .reference {
   display: inline-block;
-  padding: 0.6rem 0.35rem;
-  margin: -0.35rem -0.35rem;
+  min-width: 44px;
+  padding: 0.8rem 0.35rem;
+  margin: -0.55rem -0.35rem;
   color: var(--accent);
   font-weight: 600;
 }

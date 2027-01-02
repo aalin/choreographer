@@ -7,7 +7,7 @@
   min-width: 0;
   overflow: clip;
   border: 1px solid var(--rail);
-  border-radius: var(--corner-large);
+  border-radius: var(--corner);
   background: var(--sheet);
   font-size: 1rem;
   font-weight: 400;

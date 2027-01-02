@@ -24,6 +24,11 @@
   padding-top: var(--header);
 }
 
+/* Without a row, the line of the header is the only one. */
+.room:empty {
+  border-bottom: 0;
+}
+
 /* The header of all stops lies in this, above them. Only what somebody can use catches a finger. All
    else passes through to the stop, which scrolls. */
 .layer {
@@ -99,7 +104,14 @@
   max-width: 100%;
   min-width: 44px;
   min-height: max(44px, 3.25rem - 1px);
-  padding-left: 0.25rem;
+  padding-inline: 0.25rem 0.35rem;
+}
+
+/* They reach to the edge of the screen, which would cut off the outline. */
+.back:focus-visible,
+.switching .names:focus-visible {
+  border-radius: var(--corner);
+  outline-offset: -3px;
 }
 
 /* The color of the state. */
@@ -259,5 +271,10 @@
 
   .rowGround {
     background: var(--clear-sheet);
+  }
+
+  /* Here, the header leaves it to the stop. */
+  .room:empty {
+    border-bottom: 1px solid var(--rail);
   }
 }

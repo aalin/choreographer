@@ -64,6 +64,12 @@
   content: "";
 }
 
+@media (forced-colors: active) {
+  .marker::before {
+    background: Highlight;
+  }
+}
+
 .panels {
   position: relative;
   flex: 1;

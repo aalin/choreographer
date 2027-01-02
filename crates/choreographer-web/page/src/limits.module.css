@@ -48,6 +48,13 @@
   background: currentColor;
 }
 
+/* Otherwise the system removes the area. */
+@media (forced-colors: active) {
+  .bar > div {
+    background: CanvasText;
+  }
+}
+
 .reset {
   grid-column: 1 / -1;
   color: var(--quiet);

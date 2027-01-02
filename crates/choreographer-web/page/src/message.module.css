@@ -126,13 +126,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
+  min-height: 44px;
   margin-top: 0.75rem;
-  padding: 0 1.1rem;
+  padding: 0 0.9rem;
   border-radius: var(--corner);
   color: var(--sign);
   background: var(--you);
-  font: 600 var(--size-title)/1.1 var(--sans);
+  font: 600 var(--size-text)/1.1 var(--sans);
 }
 
 /* The architect has it, so it does not wait for the user. */

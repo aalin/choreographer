@@ -536,6 +536,10 @@ code {
   background: var(--raised);
   content: "";
 }
+.keys_small:focus-visible {
+  border-radius: var(--corner-large);
+  outline-offset: -2px;
+}
 .keys_main {
   color: var(--on-go);
 }
@@ -594,6 +598,9 @@ code {
 }
 .bar_room {
   padding-top: var(--header);
+}
+.bar_room:empty {
+  border-bottom: 0;
 }
 .bar_layer {
   position: absolute;
@@ -654,7 +661,12 @@ code {
   max-width: 100%;
   min-width: 44px;
   min-height: max(44px, 3.25rem - 1px);
-  padding-left: 0.25rem;
+  padding-inline: 0.25rem 0.35rem;
+}
+.bar_back:focus-visible,
+.bar_switching .bar_names:focus-visible {
+  border-radius: var(--corner);
+  outline-offset: -3px;
 }
 .bar_dot {
   grid-row: 1 / 3;
@@ -782,6 +794,9 @@ code {
   }
   .bar_rowGround {
     background: var(--clear-sheet);
+  }
+  .bar_room:empty {
+    border-bottom: 1px solid var(--rail);
   }
 }
 
@@ -947,6 +962,11 @@ code {
 .limits_bar > div {
   height: 100%;
   background: currentColor;
+}
+@media (forced-colors: active) {
+  .limits_bar > div {
+    background: CanvasText;
+  }
 }
 .limits_reset {
   grid-column: 1 / -1;
@@ -1528,6 +1548,9 @@ ol.markdown_list {
   font-weight: 600;
   --highest: 24dvh;
 }
+.comment_box > * {
+  margin: 0 -0.25rem;
+}
 .comment_unsent {
   flex: 1 0 100%;
   max-height: 24dvh;
@@ -1579,7 +1602,7 @@ ol.markdown_list {
   min-width: 0;
   overflow: clip;
   border: 1px solid var(--rail);
-  border-radius: var(--corner-large);
+  border-radius: var(--corner);
   background: var(--sheet);
   font-size: 1rem;
   font-weight: 400;
@@ -1776,11 +1799,11 @@ ol.markdown_list {
   margin-top: 0.35rem;
 }
 .question_part_own {
-  padding-block: 0.3rem 0.5rem;
+  padding-block: 0.5rem;
   cursor: auto;
 }
 .question_part_own::after {
-  top: 0.9rem;
+  top: calc(2.07rem - 9px);
 }
 .question_part_stop {
   position: absolute;
@@ -2606,6 +2629,12 @@ ol.markdown_list {
 .steps_at::before {
   background: var(--working);
 }
+@media (forced-colors: active) {
+  .steps_step:not(:last-child)::after,
+  .steps_done::before {
+    background: CanvasText;
+  }
+}
 .steps_word {
   color: var(--quiet);
   font: 400 var(--size-least)/1 var(--mono);
@@ -2825,7 +2854,7 @@ ol.markdown_list {
   border-radius: var(--corner);
   color: var(--agent-text);
   background: var(--raised);
-  font: 600 var(--size-title)/1.1 var(--sans);
+  font: 600 var(--size-text)/1.1 var(--sans);
   border: 1px solid var(--rail);
 }
 .settled_all {
@@ -2955,6 +2984,11 @@ ol.markdown_list {
   inset: 0;
   background: var(--accent);
   content: "";
+}
+@media (forced-colors: active) {
+  .tabs_marker::before {
+    background: Highlight;
+  }
 }
 .tabs_panels {
   position: relative;
@@ -4356,13 +4390,13 @@ button.handed_over_handOver:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
+  min-height: 44px;
   margin-top: 0.75rem;
-  padding: 0 1.1rem;
+  padding: 0 0.9rem;
   border-radius: var(--corner);
   color: var(--sign);
   background: var(--you);
-  font: 600 var(--size-title)/1.1 var(--sans);
+  font: 600 var(--size-text)/1.1 var(--sans);
 }
 .message_deciding {
   border: 1px solid var(--rail);
@@ -4408,7 +4442,7 @@ button.handed_over_handOver:disabled {
   padding: 0 0.9rem;
   border-radius: var(--corner);
   background: var(--raised);
-  font: 600 var(--size-title)/1.1 var(--sans);
+  font: 600 var(--size-text)/1.1 var(--sans);
   border: 1px solid var(--rail);
   color: var(--text);
 }
@@ -4476,8 +4510,9 @@ button.handed_over_handOver:disabled {
 }
 .idea_sheet_reference {
   display: inline-block;
-  padding: 0.6rem 0.35rem;
-  margin: -0.35rem -0.35rem;
+  min-width: 44px;
+  padding: 0.8rem 0.35rem;
+  margin: -0.55rem -0.35rem;
   color: var(--accent);
   font-weight: 600;
 }
@@ -4844,7 +4879,7 @@ button.handed_over_handOver:disabled {
 /* src/attach.module.css */
 .attach_add {
   position: absolute;
-  bottom: 1px;
+  bottom: calc(1.43rem - 22px);
   left: 1px;
   display: grid;
   place-items: center;
@@ -4983,13 +5018,13 @@ img.attach_image {
 .write_send {
   position: absolute;
   right: 1px;
-  bottom: 1px;
+  bottom: calc(1.43rem - 22px);
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
   border: 4px solid transparent;
-  border-radius: 10px;
+  border-radius: calc(var(--corner-small) + 4px);
   color: var(--sheet);
   background: var(--accent) padding-box;
   transition:
@@ -5602,6 +5637,9 @@ button.review_reject {
 .usage_output,
 .usage_cost,
 .usage_work,
+.usage_conflicts,
+.usage_checks,
+.usage_changes,
 .usage_planning,
 .usage_architect,
 .usage_review,
@@ -6083,7 +6121,7 @@ button.review_reject {
 /* src/notifications.module.css */
 .notifications_box {
   margin: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
-  padding: 0.35rem 1.1rem 1rem;
+  padding: 0.35rem 0.9rem 0.8rem;
   border-radius: var(--corner-large);
   background: var(--card);
   border: 1px solid var(--rail);
@@ -6125,6 +6163,12 @@ button.review_reject {
 .notifications_switch[aria-checked=true] .notifications_knob {
   background: var(--on-go);
   transform: translateX(20px);
+}
+@media (forced-colors: active) {
+  .notifications_switch .notifications_knob,
+  .notifications_switch[aria-checked=true] .notifications_knob {
+    background: ButtonText;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .notifications_knob {

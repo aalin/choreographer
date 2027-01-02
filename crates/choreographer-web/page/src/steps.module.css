@@ -1,4 +1,4 @@
-/* A line with a dot for each step, like that of a stop in the plan. */
+/* A line with a dot for each step, filled when it is done. */
 .step {
   position: relative;
   padding: 0 0 0.45rem 1.5rem;
@@ -37,6 +37,14 @@
 
 .at::before {
   background: var(--working);
+}
+
+/* Otherwise the system removes the line and the areas. */
+@media (forced-colors: active) {
+  .step:not(:last-child)::after,
+  .done::before {
+    background: CanvasText;
+  }
 }
 
 .word {

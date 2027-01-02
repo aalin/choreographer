@@ -19,8 +19,8 @@ Makes the pictures in the README again, from a small sample project (bin/sample/
                        ideas and graph, in the font $font, a review in three color
                        themes in docs/themes/, and plan-graph.svg, which D2 draws from the output of
                        choreographer graph
-  bin/screenshots web  only those of the web page on a phone in docs/phone/: project, question,
-                       review, planner and graph, each in light and dark
+  bin/screenshots web  only those of the web page on a phone in docs/phone/: inbox, project,
+                       question, review, planner and graph, each in light and dark
 
 You see no window while it draws them. If a picture fails, it says which one, keeps the old file, goes on
 with the others and ends with an error.
@@ -267,6 +267,11 @@ Sleep 2s
 END
 
 drawing plan-graph review
+
+phone inbox review <<'END'
+tap link "Inbox"
+wait "Store orders in the database"
+END
 
 phone project review <<'END'
 END

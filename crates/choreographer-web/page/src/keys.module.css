@@ -69,6 +69,12 @@
   content: "";
 }
 
+/* Around what can be seen. */
+.small:focus-visible {
+  border-radius: var(--corner-large);
+  outline-offset: -2px;
+}
+
 /* The one that goes on. */
 .main {
   color: var(--on-go);

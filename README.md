@@ -203,20 +203,20 @@ It never decides by itself. Approaches, finished work and drafts of ideas are al
 
 ## On your phone
 
-`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It starts with the Inbox, which has everything that waits for you in all your open projects. Tap the name at the top to see your projects with their states, and to open another one. The button beside the name pauses, resumes or starts the project.
+`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). This web app starts with the Inbox, which has everything that waits for you in all your open projects. Tap the name at the top to see your projects with their states, and to open another one. The button beside the name pauses, resumes or starts the project. This header is the same at all five places.
 
 <table align="center">
   <tr>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/project-dark.png">
-        <img src="docs/phone/project-light.png" width="240" alt="An open project: its tasks below their milestone, with the current step of those that run, and one card with finished work below NEEDS YOU">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/inbox-dark.png">
+        <img src="docs/phone/inbox-light.png" width="240" alt="The Inbox: the switch between all projects and the current one, and finished work that waits for a review. Above it is the header with the project, its state and the limits">
       </picture>
     </td>
     <td>
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/question-dark.png">
-        <img src="docs/phone/question-light.png" width="240" alt="A question of a worker about passwords, with its answers to choose from and the recommendations">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/project-dark.png">
+        <img src="docs/phone/project-light.png" width="240" alt="The plan as a list: a card for each milestone with its progress, and in it a row for each task with its state, one of them in orange because it needs a review. Running tasks show their current step">
       </picture>
     </td>
     <td>
@@ -230,12 +230,9 @@ It never decides by itself. Approaches, finished work and drafts of ideas are al
 
 **Inbox**, the first place in the bar at the bottom, shows what waits for your decision and the problems of your projects, in the same words as NEEDS YOU in the TUI. Each item says what it is, its project, its task and how long it has waited. Tap a question, a new plan, the approach of a worker, finished work or failed work to decide about it, and you are back in the Inbox afterwards. Tap an idea to open its conversation with its question at the end, or its draft to read it and put it into the plan. If the item belongs to another project, the page switches to that project. The switch at the top shows all projects or only the current one, and each device remembers your choice. The Inbox only knows the projects that you have opened on the page since you started `choreographer web`, and never opens one by itself, because that can start work. If none is open, it says so.
 
-**Plan**, the second place, shows, also in the words of the TUI:
+**Plan**, the second place, shows the tasks below their milestones with their states, also in the words of the TUI. **NOW** marks those that an agent works on, with its step. Tap "12 finished" to see the finished ones.
 
-- **NOW**: the agents that run, each with its step.
-- **The tasks** below their milestones, with their states. Tap "12 finished" to see the finished ones.
-
-With a Claude subscription, the button at the top right, such as `5h 61% · 7d 63%`, shows what is left of its limits for five hours and seven days, also above the planner. Tap it to see when they reset and how old the last report is. If a limit is reached, the waiting tasks and the planner say until when, in the time of your computer. **Try now** is only in the TUI.
+With a Claude subscription, the button at the top right, such as `5h 61% · 7d 63%`, shows what is left of its limits for five hours and seven days. Without them, it says "Usage". Tap it to see when they reset and how old the last report is. If a limit is reached, the waiting tasks and the planner say until when, in the time of your computer. **Try now** is only in the TUI.
 
 Below the limits are graphs of what this project used today, in the last 7 days or in all time, in the time zone of your phone. The numbers are the same as in the TUI:
 
@@ -273,14 +270,20 @@ For failed work, you see why it failed and the last output of its worker, whose 
   <tr>
     <td>
       <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/question-dark.png">
+        <img src="docs/phone/question-light.png" width="240" alt="A question of a worker about passwords, with its answers to choose from and the recommendations">
+      </picture>
+    </td>
+    <td>
+      <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/phone/planner-dark.png">
-        <img src="docs/phone/planner-light.png" width="240" alt="The conversation with the planner: a message of the user about receipts, the answer with a small table, and the field to write in">
+        <img src="docs/phone/planner-light.png" width="240" alt="The conversation with the planner: reports about merged tasks, a message of the user about receipts, the answer with a small table, and the field to write in">
       </picture>
     </td>
     <td>
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/phone/graph-dark.png">
-        <img src="docs/phone/graph-light.png" width="240" alt="The graph: tasks as boxes in the colors of their states, with arrows to the tasks that wait for them">
+        <img src="docs/phone/graph-light.png" width="240" alt="The graph as rows: one task in each, with an icon and its state, and lines at the left that lead to the tasks that wait for it">
       </picture>
     </td>
   </tr>
@@ -294,7 +297,7 @@ To ask the architect yourself, begin a message with `@architect`, to the planner
 
 The button with the young plant at the top, **Start fresh**, lets the planner go on in a new session, like `N` in the TUI. First you see how large the session is, and whether this is worth it yet. The planner finishes its turn, writes short notes and goes on with them. The button is not there while a fresh start waits or runs, without a session, and in a paused or stopped project.
 
-Write to the planner in the field at the bottom. Enter makes a new line. The round button with the arrow, which appears when you write, sends, and so does Ctrl+Enter, or Cmd+Enter on a Mac. Code in `backticks` and between lines with three backticks gets a background while you write, in all text fields. Below your message you see how far it has come: "Sending", "Sent", and "Read" when the planner has started a turn with it. If it was not sent, or nobody knows whether it has arrived, the page says so and sends nothing again by itself: "Write again" puts the text back into the field. What you have not sent stays when the browser loads the page again. In a paused project, the planner answers when the project goes on.
+Write to the planner in the field at the bottom. Enter makes a new line. The button with the arrow, which appears when you write, sends, and so does Ctrl+Enter, or Cmd+Enter on a Mac. Code in `backticks` and between lines with three backticks gets a background while you write, in all text fields. Below your message you see how far it has come: "Sending", "Sent", and "Read" when the planner has started a turn with it. If it was not sent, or nobody knows whether it has arrived, the page says so and sends nothing again by itself: "Write again" puts the text back into the field. What you have not sent stays when the browser loads the page again. In a paused project, the planner answers when the project goes on.
 
 You can send images with a message, or without a text:
 
@@ -325,7 +328,7 @@ Markdown is formatted, and **Source** above it shows its text. A link to another
 
 It works like an app: swipe sideways to move between the Inbox and the plan, the chat, the ideas and the files of the project that you opened last, or tap one in the bar at the bottom. Each place has an icon there, and a line above it shows where you are. It follows your finger and stretches on its way to the next icon, unless your phone is set to reduce movement. Tap the name of the project at the top to switch to another one: you see its state there, and stay at the same place. An orange number at "Inbox" says how much waits in all open projects, and in the list of projects each one says it too: "2 need you". Both pulse a few times when something new arrives. A number turns gray if it may be old, because the connection is lost or takes longer than about 2 seconds. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first, then leads from the board or the graph to the list, and then to the Inbox. What you opened before is there at once, and you can decide as soon as the page is connected. It turns gray if that takes longer than about 2 seconds, and at once if the connection is lost, until it is up to date again.
 
-The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. A time such as `12m` after a state says since when the task is in it, in the Inbox how long something has been waiting for you, and at a finished task how long it took. Tap a task, also a finished one, to open its details. They say when its work started and ended, and how long it took with and without the time that it waited, as in the TUI. They have tabs, and you change them with a tap or a swipe to the side: Overview has its summary or why it failed, its description and what it waits for, Work has the steps and the newest output of its worker, and Instructions has the complete text. A task that an agent works on opens with Work. If it waits for your decision, the button at the bottom leads there in every tab. The output stays current while you look at it.
+The list of the plan has a card for each milestone. Its head says how many tasks are done, also with a bar, and stays in view while you scroll through them. Each task is a row with its state, and has an orange background if it needs you. "NOW" says which step a worker is at, with a bar that has one part for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one row: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. A time such as `12m` after a state says since when the task is in it, in the Inbox how long something has been waiting for you, and at a finished task how long it took. Tap a task, also a finished one, to open its details. They say when its work started and ended, and how long it took with and without the time that it waited, as in the TUI. They have tabs, and you change them with a tap or a swipe to the side: Overview has its summary or why it failed, its description and what it waits for, Work has the steps and the newest output of its worker, and Instructions has the complete text. A task that an agent works on opens with Work. If it waits for your decision, the button at the bottom leads there in every tab. The output stays current while you look at it.
 
 Work begins with the newest output. Scroll back to read it from the beginning of the last run. A line with a `›` has more to show: tap it to see the whole command with its output, the changed lines of files, all steps or an error, and tap it again to close it. "Show all of it" does the same for a long message. What you opened stays open while new output arrives. If lines are missing in the middle of a long output, the page says how many.
 
@@ -348,17 +351,17 @@ Work begins with the newest output. Scroll back to read it from the beginning of
 - **With a finger**, move the graph. Two fingers zoom, and a double tap zooms in.
 - **With a mouse**, drag it. The wheel zooms at the pointer, and moves it sideways with shift.
 - **With the keyboard**, the arrow keys move it, `+` and `-` zoom, and `0` shows everything. The tab key goes from task to task, `enter` selects one, and `esc` ends the selection and then leads back to the list.
-- The three round buttons zoom in, zoom out and show everything.
+- The three buttons at the right zoom in, zoom out and show everything.
 
 Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Large boxes also have the name of the task's milestone, in small letters at the bottom. In both, tap a task to see what it is connected to. What it needs is violet, and what waits for it yellow, or similar colors in other themes. The lines and outlines of the next level are thinner and fainter: what the needed tasks need themselves, and what waits for the waiting ones. Everything else steps back. At the bottom are then the whole title of the task, its milestone, its state and how many tasks these are, such as "Needs 2 +4 more" and "3 wait for it": tap them for its details. They count what the graph shows, so finished tasks only after "Show 12 finished", and a connection that already follows from others has no line of its own. In the rows of a large plan, a line of the second level can be missing if there is no room, but its tasks still have their color. A tap beside the tasks ends that, and in the rows also a second tap on the task. The selection stays when you switch. The graph follows the plan while you look at it, and the selected task stays in its place.
 
 Tasks that a proposal would add are already in the plan, dashed and with a plus: tap one to decide about the proposal.
 
-The number of a task is a small label before its title. Each stop has an icon, and the words next to it say the same:
+The number of a task is a small label before its title. Each task has an icon, and the words next to it say the same:
 
 - **Wrench**: an agent works on it. **Magnifier**: an agent reviews it. **Two lines that join**: it is being merged.
 - **Question mark**, **signpost** and **eye**: it needs your answer, shows you its approach, or needs your review.
-- **Pause**: it is on hold or paused. The whole stop is quieter, and says why.
+- **Pause**: it is on hold or paused. The whole row is quieter, and says why.
 - **Arrow**: it comes after other tasks, which are named with their numbers. Tap a number with a border to go to that task.
 - **Hourglass**: it waits for its turn. **Lines of text**: it needs instructions.
 - **Tick**, **cross** and **dash**: done, failed and cancelled.

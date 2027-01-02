@@ -1,6 +1,6 @@
 .box {
   margin: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
-  padding: 0.35rem 1.1rem 1rem;
+  padding: 0.35rem 0.9rem 0.8rem;
   border-radius: var(--corner-large);
   background: var(--card);
   border: 1px solid var(--rail);
@@ -49,6 +49,14 @@
 .switch[aria-checked="true"] .knob {
   background: var(--on-go);
   transform: translateX(20px);
+}
+
+/* Otherwise the system removes the area, and the switch looks the same in both states. */
+@media (forced-colors: active) {
+  .switch .knob,
+  .switch[aria-checked="true"] .knob {
+    background: ButtonText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

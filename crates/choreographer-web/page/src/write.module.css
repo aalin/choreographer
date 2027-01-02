@@ -45,14 +45,15 @@
 .send {
   position: absolute;
   right: 1px;
-  bottom: 1px;
+  /* In the middle of a single line, also if that is large. */
+  bottom: calc(1.43rem - 22px);
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
   /* Smaller than what a finger hits. */
   border: 4px solid transparent;
-  border-radius: 10px;
+  border-radius: calc(var(--corner-small) + 4px);
   color: var(--sheet);
   background: var(--accent) padding-box;
   transition: transform 0.08s, opacity 0.08s, scale 0.08s, visibility 0.08s, background-color 0.08s;

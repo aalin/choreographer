@@ -86,12 +86,13 @@
 }
 
 .own {
-  padding-block: 0.3rem 0.5rem;
+  padding-block: 0.5rem;
   cursor: auto;
 }
 
+/* In the middle of the first line of the field. */
 .own::after {
-  top: 0.9rem;
+  top: calc(2.07rem - 9px);
 }
 
 /* Around the sign, large enough for a finger. */

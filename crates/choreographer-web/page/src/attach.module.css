@@ -1,7 +1,8 @@
 /* Inside of the field, like the button that sends. */
 .add {
   position: absolute;
-  bottom: 1px;
+  /* As in `write.module.css`. */
+  bottom: calc(1.43rem - 22px);
   left: 1px;
   display: grid;
   place-items: center;
