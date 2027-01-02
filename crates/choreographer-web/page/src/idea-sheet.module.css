@@ -38,6 +38,13 @@
   font: 600 var(--size-text)/1.1 var(--sans);
 }
 
+/* The architect has it, so it does not wait for the user. */
+.deciding {
+  border: 1px solid var(--rail);
+  color: var(--architect-text);
+  background: var(--raised);
+}
+
 .decision {
   position: relative;
   margin-bottom: 0.75rem;

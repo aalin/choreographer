@@ -110,6 +110,20 @@
   color: var(--good-text);
 }
 
+.deciding {
+  border-left-color: var(--architect-text);
+}
+
+.deciding .kind {
+  color: var(--architect-text);
+}
+
+/* Both lead to something, but do not wait for the user. */
+.decided::after,
+.deciding::after {
+  color: var(--quiet);
+}
+
 .leaving {
   overflow: hidden;
   animation: leave 0.16s ease-in forwards;

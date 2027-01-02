@@ -6,7 +6,7 @@ use crate::daemon;
 use crate::details;
 use crate::graph;
 use crate::ideas::Talks;
-use crate::messages::{Arrangement, Need, Spent, TaskDetails, ToPage, Waiting};
+use crate::messages::{Arrangement, Handed, Need, Spent, TaskDetails, ToPage, Waiting};
 use crate::news::Heard;
 use crate::overview::{Kept, Shown};
 use crate::settled;
@@ -19,6 +19,7 @@ use choreographer_core::idea::IdeaId;
 use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Event, Opened, Reply, ServerMessage};
+use choreographer_core::question::QuestionId;
 use choreographer_core::seen::{SeenImage, SeenIn};
 use choreographer_core::to_architect;
 use choreographer_core::usage::Spending;
@@ -209,6 +210,7 @@ impl OpenProject {
             project,
             name: name_of(now.shown.project()?),
             needs: now.shown.needs()?.to_vec(),
+            with_architect: now.shown.with_architect()?.to_vec(),
         })
     }
 
@@ -234,6 +236,28 @@ impl OpenProject {
     pub fn architect_since(&self, idea: Option<IdeaId>) -> Option<i64> {
         let kept = self.kept.lock().unwrap();
         kept.as_ref()?.architect_since(idea)
+    }
+
+    /// Whether this question of the planner, or of the worker on this work, is open.
+    pub fn has_question(&self, work: Option<AssignmentId>, question: QuestionId) -> bool {
+        let kept = self.kept.lock().unwrap();
+        let kept = kept.as_ref();
+        kept.is_some_and(|kept| kept.question(work, question).is_some())
+    }
+
+    /// Since when the architect decides about this, if it does.
+    pub fn with_architect(&self, what: Handed) -> Option<i64> {
+        if let Handed::IdeaQuestion { idea, id } = what {
+            return self.talks.with_architect(idea, id);
+        }
+        let kept = self.kept.lock().unwrap();
+        match what {
+            Handed::Proposal { id, .. } => kept.as_ref()?.proposal_with_architect(id),
+            Handed::Question { work, id } => {
+                kept.as_ref()?.question(work, id)?.with_architect_since()
+            }
+            Handed::IdeaQuestion { .. } => None,
+        }
     }
 
     /// Nothing if the task is not in the plan, or the project is not open.
@@ -506,6 +530,7 @@ mod tests {
         let shown = |project: Project, needs: &[Need]| {
             let overview = Some(crate::messages::Overview {
                 needs: needs.to_vec(),
+                with_architect: Vec::new(),
                 agents: Vec::new(),
             });
             let project = Box::new(project);
@@ -539,6 +564,7 @@ mod tests {
             project: ProjectId(id),
             name: format!("shop{id}"),
             needs: needs.to_vec(),
+            with_architect: Vec::new(),
         };
         let expected = ToPage::Waiting {
             projects: vec![

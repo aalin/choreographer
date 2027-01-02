@@ -4,8 +4,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Bar, projectTitle } from "./bar";
 import { useCovered } from "./covered";
-import type { Card } from "./decided";
+import { type Card, waitsForUser } from "./decided";
 import { ElapsedTime } from "./elapsed";
+import { decidingWords } from "./handed-over";
 import { inInbox, sheetOf } from "./history";
 import { SIGNS, TickIcon } from "./icons";
 import * as styles from "./inbox.module.css";
@@ -103,7 +104,7 @@ export function Inbox({ isShown, current, cards, viewOf, opening, problem, onLis
       </Bar>
       <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>
-        {shown.length > 0 ? <Cards cards={shown} viewOf={viewOf} /> : <Nothing {...nothing()} />}
+        {shown.length > 0 ? <Cards cards={shown} projects={projects} viewOf={viewOf} /> : <Nothing {...nothing()} />}
       </div>
     </main>
   );
@@ -132,7 +133,7 @@ const countOf = ({ length }: Project[]) => `${length} ${length === 1 ? "project"
 type ScopeProps = { name: string; cards: Card[]; isChosen: boolean; onChoose: () => void };
 
 function ScopeButton({ name, cards, isChosen, onChoose }: ScopeProps) {
-  const count = cards.filter(({ result }) => !result).length;
+  const count = cards.filter(waitsForUser).length;
   return (
     <button class={`${views.link} ${styles.scope}`} type="button" aria-pressed={isChosen} onClick={onChoose}>
       <span>{name}</span>{count > 0 && <b>{count}</b>}
@@ -163,25 +164,37 @@ function Nothing({ title, text, isGood, isUnknown, hasButton }: NothingProps) {
   );
 }
 
-function Cards({ cards, viewOf }: Pick<Props, "cards" | "viewOf">) {
-  const routeTo = ({ project, need }: Card): Route | undefined => {
+function Cards({ cards, projects, viewOf }: Pick<Props, "cards" | "viewOf"> & { projects: Project[] | undefined }) {
+  const routeTo = ({ project, need, wasHanded }: Card): Route | undefined => {
+    // There is the decision, with its reason.
+    if (wasHanded) return { project, isPlanner: true, view: viewOf(project) };
     const sheet = sheetOf(project, need);
     return sheet && { ...inInbox(sheet), view: viewOf(project) };
   };
   return (
     <>
       <ul>
-        {cards.map((card) => <NeedCard key={card.key} card={card} to={routeTo(card)} />)}
+        {cards.map((card) => (
+          <NeedCard
+            key={card.key}
+            card={card}
+            to={routeTo(card)}
+            project={projects?.find(({ id }) => id === card.project)}
+          />
+        ))}
       </ul>
       {cards.some((card) => !routeTo(card)) && <p class={styles.hint}>You decide about cards without › in the TUI.</p>}
     </>
   );
 }
 
-function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
-  const { need, name, result, isLeaving } = card;
+function NeedCard({ card, to, project }: { card: Card; to: Route | undefined; project: Project | undefined }) {
+  const { need, name, result, isLeaving, architectSince, wasHanded } = card;
   const item = useRef<HTMLLIElement>(null);
   const isDecided = result !== undefined;
+  const isDeciding = architectSince !== undefined;
+  const since = isDeciding ? architectSince : need.since;
+  const leads = to && (!isDecided || wasHanded);
   useEffect(() => {
     if (isDecided) item.current?.scrollIntoView({ block: "nearest" });
   }, [isDecided]);
@@ -190,17 +203,17 @@ function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
     <>
       <p class={styles.kind}>
         {isDecided ? <TickIcon /> : <KindIcon />}
-        <span class={styles.words}>{isDecided ? result : need.words} · {name}</span>
-        {!isDecided && <ElapsedTime time={need.since === null ? null : { type: "since", at: need.since }} />}
+        <span class={styles.words}>{isDecided ? result : isDeciding ? decidingWords(project) : need.words} · {name}</span>
+        {!isDecided && <ElapsedTime time={since === null ? null : { type: "since", at: since }} />}
       </p>
       {/* A note about the project is often an error. */}
       <h2 class={need.about ? undefined : "can-select"}><TaskNumbers tasks={need.tasks} />{need.title}</h2>
     </>
   );
-  const look = `${styles.card} ${isDecided ? styles.decided : to ? styles.open : ""}`;
+  const look = `${styles.card} ${leads ? styles.open : ""} ${isDecided ? styles.decided : isDeciding ? styles.deciding : ""}`;
   return (
     <li ref={item} class={`${styles.item} ${isLeaving ? styles.leaving : ""}`}>
-      {to && !isDecided
+      {leads
         ? <PageLink class={look} to={to}>{content}</PageLink>
         : <div class={look} role={isDecided ? "status" : undefined}>{content}</div>}
     </li>

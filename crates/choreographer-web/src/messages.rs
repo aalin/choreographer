@@ -241,6 +241,19 @@ pub enum FromPage {
         /// When the question was asked that the user saw. Another one is not stopped.
         since: i64,
     },
+    /// Leave the decision about this to the architect. The user can still decide.
+    HandOver {
+        project: ProjectId,
+        what: Handed,
+    },
+    /// Stop the architect, which decides about this. Everything else that it has in the same
+    /// conversation stops, too.
+    TakeBack {
+        project: ProjectId,
+        what: Handed,
+        /// Since when it had the decision that the user saw. Another one is not stopped.
+        since: i64,
+    },
     /// Write to the planner. The text may be empty if there are images.
     TellPlanner {
         project: ProjectId,
@@ -248,6 +261,27 @@ pub enum FromPage {
         /// The tokens of [`ToPage::Uploaded`].
         #[serde(default)]
         images: Vec<String>,
+    },
+}
+
+/// What the architect can decide for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Handed {
+    Proposal {
+        id: ProposalId,
+        /// That of the plan on which the user saw it.
+        revision: i64,
+    },
+    /// Without work, it is of the planner.
+    Question {
+        work: Option<AssignmentId>,
+        id: QuestionId,
+    },
+    IdeaQuestion {
+        idea: IdeaId,
+        id: QuestionId,
     },
 }
 
@@ -684,7 +718,7 @@ pub struct ListedIdea {
     pub answered_at: i64,
     /// Why the agent failed. It then waits until the user writes again.
     pub problem: Option<String>,
-    /// How many groups of questions wait for the user.
+    /// How many groups of questions wait for the user, without those that the architect decides.
     pub questions: usize,
     pub decisions: usize,
     /// How many tasks of the plan came from it.
@@ -860,6 +894,8 @@ pub struct Waiting {
     pub name: String,
     /// The same as in [`Overview::needs`].
     pub needs: Vec<Need>,
+    /// The same as in [`Overview::with_architect`].
+    pub with_architect: Vec<Need>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -867,6 +903,9 @@ pub struct Waiting {
 pub struct Overview {
     /// The most important first.
     pub needs: Vec<Need>,
+    /// What the architect decides now, and since when. It does not wait for the user. Questions of
+    /// ideas are not there, because the ideas have them.
+    pub with_architect: Vec<Need>,
     /// Those that run now.
     pub agents: Vec<Agent>,
 }
@@ -1055,6 +1094,24 @@ pub struct OpenProposal {
     pub problem: Option<String>,
     /// What is new comes first, and what is removed last.
     pub changes: Vec<Change>,
+    pub architect: Option<WithArchitect>,
+}
+
+/// What came of it that the user left a decision to the architect.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WithArchitect {
+    Deciding {
+        /// Milliseconds since the Unix epoch.
+        since: i64,
+        /// To take it back also stops something else.
+        stops_more: bool,
+    },
+    /// The user decides, with this advice.
+    LeftToUser { advice: Vec<Block> },
+    /// There is no decision, so the user decides.
+    Failed { why: String },
 }
 
 /// A milestone or task that is different afterwards.
@@ -1359,7 +1416,7 @@ pub enum LineKind {
     Note,
 }
 
-/// Never changes into another question, but a recommendation can come later.
+/// Never changes into another question, but a recommendation can come later, or the architect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OpenQuestion {
@@ -1371,6 +1428,7 @@ pub struct OpenQuestion {
     pub tasks: Vec<TaskId>,
     /// All of them are answered together.
     pub parts: Vec<QuestionPart>,
+    pub architect: Option<WithArchitect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,10 +3,9 @@
 import { useMemo } from "preact/hooks";
 import { Bar, projectTitle } from "./bar";
 import type { Conversation } from "./conversation";
+import { AnswerLink } from "./handed-over";
 import { FreshIcon } from "./icons";
 import { LimitsButton } from "./limits";
-import { PageLink } from "./links";
-import * as message from "./message.module.css";
 import { outboxOf } from "./outbox";
 import { goTo } from "./route";
 import { startsRuns, type Status } from "./status";
@@ -69,7 +68,10 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
       missing={isStopped && <p class={styles.hint}>This project is stopped. Start it to talk to the planner.</p>}
       hint="Tell the planner what you want to build or change, and it plans the tasks for it."
       answer={(question) => (
-        <PageLink class={message.answer} to={{ ...place, question: { work: null, id: question } }}>Answer</PageLink>
+        <AnswerLink
+          to={{ ...place, question: { work: null, id: question } }}
+          question={questions?.find(({ work, id }) => work === null && id === question)}
+        />
       )}
       end={session?.type === "waits" && <p class={styles.waits} role="status">○ {session.words}</p>}
       invitation="Write to planner or @architect"

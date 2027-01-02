@@ -3,6 +3,7 @@
 
 use crate::board;
 use crate::graph::mark;
+use crate::handed_over;
 use crate::ideas::Ideas;
 use crate::map;
 use crate::markdown;
@@ -27,6 +28,7 @@ use choreographer_core::limits::{Left, Limits, Window};
 use choreographer_core::needs::{self, Kind, Note};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{Event, Opened, Plan, TaskState};
+use choreographer_core::question::QuestionId;
 use choreographer_core::queue::Queue;
 use choreographer_core::state::{State, of_task, of_work};
 use choreographer_core::times::{self, Time};
@@ -138,6 +140,14 @@ impl Shown {
         }
     }
 
+    /// What the architect decides now. Nothing if the project is not open.
+    pub fn with_architect(&self) -> Option<&[Need]> {
+        match &self.first {
+            ToPage::Project { overview, .. } => Some(&overview.as_ref()?.with_architect),
+            _ => None,
+        }
+    }
+
     /// The project, unless a problem took its place.
     pub fn project(&self) -> Option<&Project> {
         match &self.first {
@@ -240,6 +250,7 @@ impl Kept {
         }
         let overview = Some(Overview {
             needs: self.needs(),
+            with_architect: self.with_architect(),
             agents: self.agents(),
         });
         let questions = self.open_questions();
@@ -298,19 +309,64 @@ impl Kept {
     fn needs(&self) -> Vec<Need> {
         let notes = needs::notes(Some(&self.project)).into_iter().map(note);
         let decisions = needs::decisions(self.known(), &self.questions, self.ideas.all());
-        let decisions = decisions.into_iter().map(|need| {
-            let work = self.work_of(&need, need.kind);
-            Need {
-                icon: need.kind.into(),
-                words: need.kind.words().into(),
-                about: Some(self.about(&need)),
-                tasks: work.map(|work| self.tasks_of(work)).unwrap_or_default(),
-                // That of the need has the numbers of a group.
-                title: work.map_or(need.title, |work| work.title.clone()),
-                since: need.since,
-            }
-        });
+        let decisions = decisions.into_iter().map(|need| self.shown_need(need));
         notes.chain(decisions).collect()
+    }
+
+    fn shown_need(&self, need: needs::Need) -> Need {
+        let work = self.work_of(&need, need.kind);
+        Need {
+            icon: need.kind.into(),
+            words: need.kind.words().into(),
+            about: Some(self.about(&need)),
+            tasks: work.map(|work| self.tasks_of(work)).unwrap_or_default(),
+            // That of the need has the numbers of a group.
+            title: work.map_or(need.title, |work| work.title.clone()),
+            since: need.since,
+        }
+    }
+
+    /// Also of paused work, because the architect decides about it, too.
+    fn with_architect(&self) -> Vec<Need> {
+        let possible = needs::possible_decisions(self.known(), &self.questions, &[]);
+        let deciding = possible.into_iter().filter_map(|need| {
+            let since = match need.about {
+                needs::About::Proposal(id) => self.plan.with_architect(id)?.deciding_since()?,
+                needs::About::Question(id) => self.question(None, id)?.with_architect_since()?,
+                needs::About::Work(_) => self.asked_by_worker(&need)?.1.with_architect_since()?,
+                needs::About::Idea(_) => return None,
+            };
+            let need = self.shown_need(need);
+            Some(Need {
+                since: Some(since),
+                ..need
+            })
+        });
+        deciding.collect()
+    }
+
+    /// An open question of the planner, or of the worker on this work.
+    pub fn question(&self, work: Option<AssignmentId>, id: QuestionId) -> Option<&Question> {
+        let question = match work {
+            None => self.questions.iter().find(|one| one.id == id),
+            Some(work) => {
+                let mut works = self.assignments.iter();
+                let asks =
+                    |one: &&Assignment| one.id == work && one.state == AssignmentState::NeedsInput;
+                works.find(asks)?.question.as_ref()
+            }
+        };
+        question.filter(|one| one.id == id)
+    }
+
+    /// Since when the architect decides about this proposal, if it does.
+    pub fn proposal_with_architect(&self, id: ProposalId) -> Option<i64> {
+        self.plan.with_architect(id)?.deciding_since()
+    }
+
+    /// Whether to take back a proposal, or a question of the planner or a worker, stops more.
+    fn stops_more(&self) -> bool {
+        handed_over::stops_more(self.project.architect_since, self.with_architect().len())
     }
 
     /// What the page needs to find the thing that this is about.
@@ -361,11 +417,13 @@ impl Kept {
     /// Those of the planner and of workers, also of paused ones: an answer to them counts too.
     fn open_questions(&self) -> Vec<OpenQuestion> {
         let planner = self.questions.iter();
-        let planner = planner.map(|one| open_question(None, Vec::new(), one));
+        let stops_more = self.stops_more();
+        let planner = planner.map(|one| open_question(None, Vec::new(), one, stops_more));
         let needs = needs::possible_decisions(self.known(), &[], &[]);
         let workers = needs.iter().filter_map(|need| {
             let (work, question) = self.asked_by_worker(need)?;
-            Some(open_question(Some(work), self.tasks_of(work), question))
+            let tasks = self.tasks_of(work);
+            Some(open_question(Some(work), tasks, question, stops_more))
         });
         planner.chain(workers).collect()
     }
@@ -434,6 +492,7 @@ impl Kept {
             revision: proposal.revision,
             problem,
             changes,
+            architect: handed_over::shown(self.plan.with_architect(proposal.id), self.stops_more()),
         }
     }
 
@@ -653,6 +712,7 @@ fn open_question(
     work: Option<&Assignment>,
     tasks: Vec<TaskId>,
     question: &Question,
+    stops_more: bool,
 ) -> OpenQuestion {
     let asks = match work {
         Some(_) => Adviser::Worker,
@@ -664,17 +724,19 @@ fn open_question(
         from: work.map_or("Planner".into(), |work| work.title.clone()),
         tasks,
         parts: question_parts(asks, question),
+        architect: handed_over::shown(question.handed_over.as_ref(), stops_more),
     }
 }
 
 /// One of the agent of an idea.
-pub fn idea_question(question: &Question) -> OpenQuestion {
+pub fn idea_question(question: &Question, stops_more: bool) -> OpenQuestion {
     OpenQuestion {
         work: None,
         id: question.id,
         from: "Agent".into(),
         tasks: Vec::new(),
         parts: question_parts(Adviser::Agent, question),
+        architect: handed_over::shown(question.handed_over.as_ref(), stops_more),
     }
 }
 

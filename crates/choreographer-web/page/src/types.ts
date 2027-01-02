@@ -286,11 +286,20 @@ draft: string, } | { "type": "close_idea", project: ProjectId, idea: IdeaId, } |
 /**
  * When the question was asked that the user saw. Another one is not stopped.
  */
+since: number, } | { "type": "hand_over", project: ProjectId, what: Handed, } | { "type": "take_back", project: ProjectId, what: Handed,
+/**
+ * Since when it had the decision that the user saw. Another one is not stopped.
+ */
 since: number, } | { "type": "tell_planner", project: ProjectId, text: string,
 /**
  * The tokens of [`ToPage::Uploaded`].
  */
 images: Array<string>, };
+export type Handed = { "type": "proposal", id: ProposalId,
+/**
+ * That of the plan on which the user saw it.
+ */
+revision: number, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea_question", idea: IdeaId, id: QuestionId, };
 export type Held = {
 /**
  * Such as "Claude limit reached, continues at 00:20", in local time, or "Claude is not logged
@@ -424,7 +433,7 @@ answered_at: number,
  */
 problem: string | null,
 /**
- * How many groups of questions wait for the user.
+ * How many groups of questions wait for the user, without those that the architect decides.
  */
 questions: number, decisions: number,
 /**
@@ -598,7 +607,7 @@ problem: string | null,
 /**
  * What is new comes first, and what is removed last.
  */
-changes: Array<Change>, };
+changes: Array<Change>, architect: WithArchitect | null, };
 export type OpenQuestion = {
 /**
  * Nothing if the planner asks.
@@ -611,7 +620,7 @@ from: string, tasks: Array<TaskId>,
 /**
  * All of them are answered together.
  */
-parts: Array<QuestionPart>, };
+parts: Array<QuestionPart>, architect: WithArchitect | null, };
 export type OpenReview = { work: AssignmentId,
 /**
  * The title of the work.
@@ -650,6 +659,11 @@ export type Overview = {
  * The most important first.
  */
 needs: Array<Need>,
+/**
+ * What the architect decides now, and since when. It does not wait for the user. Questions of
+ * ideas are not there, because the ideas have them.
+ */
+with_architect: Array<Need>,
 /**
  * Those that run now.
  */
@@ -1226,7 +1240,11 @@ export type Waiting = { project: ProjectId, name: string,
 /**
  * The same as in [`Overview::needs`].
  */
-needs: Array<Need>, };
+needs: Array<Need>,
+/**
+ * The same as in [`Overview::with_architect`].
+ */
+with_architect: Array<Need>, };
 export type Way = { from: TaskId,
 /**
  * All tasks that this part leads to.
@@ -1276,6 +1294,15 @@ start: string,
  */
 left_out: number, end: string, };
 export type WhyToLook = { text: string, weight: Weight, };
+export type WithArchitect = { "type": "deciding",
+/**
+ * Milliseconds since the Unix epoch.
+ */
+since: number,
+/**
+ * To take it back also stops something else.
+ */
+stops_more: boolean, } | { "type": "left_to_user", advice: Array<Block>, } | { "type": "failed", why: string, };
 export type Words = { "type": "text", text: string, } | { "type": "tasks", tasks: Array<TaskId>, };
 export type WorkAdvice = {
 /**

@@ -37,6 +37,7 @@ const PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
 const NEED = { icon: isIcon, words: "", about: ANY, tasks: [0], title: "", since: ANY };
 const OVERVIEW = {
   needs: [NEED],
+  with_architect: [NEED],
   agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY, time: ANY }],
 };
 const ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY, time: ANY };
@@ -67,7 +68,7 @@ function read(key: string): Record<string, unknown> {
 /** What waited in all open projects. Nothing if nobody has said it yet. */
 export function knownWaiting(): Waiting[] | undefined {
   const { projects } = read(WAITING);
-  return isLike(projects, [{ project: 0, name: "", needs: [NEED] }]) ? (projects as Waiting[]) : undefined;
+  return isLike(projects, [{ project: 0, name: "", needs: [NEED], with_architect: [NEED] }]) ? (projects as Waiting[]) : undefined;
 }
 
 /** What is known of a project, or of the list of all. */

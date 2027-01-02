@@ -5,6 +5,7 @@ import { type SheetProps, useDecision } from "./decision";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { Disc } from "./disc";
 import { Fold } from "./fold";
+import { Outcome, useArchitect, WhereDecided } from "./handed-over";
 import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
@@ -20,6 +21,9 @@ type Props = SheetProps & {
   id: ProposalId;
   /** All that wait now. Nothing until the server has said it. */
   proposals: OpenProposal[] | undefined;
+  hasArchitect: boolean;
+  /** The conversation with the planner. */
+  chat: Route;
 };
 
 const WORDS = {
@@ -40,7 +44,15 @@ export function PlanSheet(props: Props) {
   if (open) last.current = open;
   const proposal = last.current;
   const decision = useDecision(props, !!open, WORDS);
-  const { isSending, isOver, canSend, notice, problem, send } = decision;
+  const { isSending, isStaying, isOver, canSend, notice, problem, send } = decision;
+  const architect = useArchitect({
+    project,
+    state: proposal?.architect,
+    what: { type: "proposal", id, revision: proposal?.revision ?? 0 },
+    about: { type: "proposal", id },
+    isThere: props.hasArchitect,
+    decision,
+  });
 
   // The changes that the user has had the time to read. The number of the plan alone also changes
   // when something else in the plan does.
@@ -95,7 +107,7 @@ export function PlanSheet(props: Props) {
         ? "The plan has changed meanwhile. Above is the new state. Read it before you accept."
         : "");
   // What a second tap would hit is never what decides: it is in the place of the other button.
-  const buttons = isRejecting ? (
+  const buttons = architect.question || (isRejecting ? (
     <>
       <CommentBox
         key="comment"
@@ -114,11 +126,12 @@ export function PlanSheet(props: Props) {
         Back
       </button>
       <button key="no" class={keys.bad} type="button" disabled={!canSend} onClick={reject}>
-        {isSending ? "Sending..." : "Reject"}
+        {isSending && !isStaying ? "Sending..." : "Reject"}
       </button>
     </>
   ) : (
     <>
+      {architect.line}
       {hasChanged && fits ? (
         <button key="again" class={keys.key} type="button" onClick={readAgain}>
           Read it again
@@ -141,15 +154,16 @@ export function PlanSheet(props: Props) {
         disabled={!canSend || !fits || hasChanged}
         onClick={accept}
       >
-        {isSending ? "Sending..." : "Accept"}
+        {isSending && !isStaying ? "Sending..." : "Accept"}
       </button>
     </>
-  );
+  ));
   const actions = (
     <>
       <p key="problem" class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>
       <p key="why" class={hasChanged ? COLORS.warning : COLORS.quiet} role="status">{why}</p>
       {isOver ? <UnsentComment key="unsent" text={comment} /> : buttons}
+      {isOver && <WhereDecided key="decided" state={proposal.architect} chat={props.chat} />}
     </>
   );
   return (
@@ -157,6 +171,7 @@ export function PlanSheet(props: Props) {
       <h1 ref={top} class={headings.title}>{proposal.who} a change</h1>
       <Markdown blocks={proposal.reason} />
       {proposal.causes.map((cause) => <p key={cause} class={`can-select ${styles.cause} ${COLORS.quiet}`}>{cause}</p>)}
+      <Outcome state={proposal.architect} />
       {fits ? (
         <Changes changes={proposal.changes} />
       ) : (

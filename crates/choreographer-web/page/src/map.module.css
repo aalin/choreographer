@@ -25,6 +25,19 @@
   border-top: 1px solid var(--rail);
 }
 
+.handed + .handed {
+  border-top: 1px solid var(--rail);
+}
+
+.handed > a {
+  min-height: 44px;
+  align-items: center;
+}
+
+.architect {
+  color: var(--architect-text);
+}
+
 /* One line is in the middle of the sign. */
 .agent > p {
   align-self: center;

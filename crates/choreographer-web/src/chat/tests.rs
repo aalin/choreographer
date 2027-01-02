@@ -219,3 +219,20 @@ fn a_question_to_the_architect_waits_until_its_answer() {
         markdown::parse("Stations **first**.\n\nThen rails.")
     );
 }
+
+#[test]
+fn what_the_architect_decided_is_sent_with_its_reason_and_other_reports_in_one_line() {
+    let decided = "The architect accepted proposal 3, because the user left the decision to it. \
+                   The graph is now at revision 4.\n\nIts reason: It is **small**";
+    let other = format!("The user accepted proposal 3.\n\n{decided}");
+    let kept = kept(
+        &[message(1, "event", decided), message(2, "event", &other)],
+        "",
+    );
+    let texts = kept.messages.iter().map(|one| one.text.clone());
+    let expected = [
+        markdown::parse(decided),
+        markdown::plain("The user accepted proposal 3.".into()),
+    ];
+    assert_eq!(texts.collect::<Vec<_>>(), expected);
+}

@@ -6,7 +6,7 @@ use crate::files;
 use crate::guard::{Guard, Origin};
 use crate::images::{self, Uploads};
 use crate::messages::{
-    AskNotifications, FromPage, Live, Pair, Paired, ReadFileImage, ReadImage, Theme, ToPage,
+    AskNotifications, FromPage, Handed, Live, Pair, Paired, ReadFileImage, ReadImage, Theme, ToPage,
 };
 use crate::open::{Now, OpenProject, OpenProjects, may_open};
 use crate::output;
@@ -18,6 +18,7 @@ use crate::usage;
 use choreographer_client::images::{Draft, Problem};
 use choreographer_client::{Client, Paths};
 use choreographer_core::activity::Entry;
+use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::files::FileRead;
 use choreographer_core::graph::ProposalId;
@@ -732,6 +733,39 @@ impl Site {
                 daemon::request(&mut client, Command::StopArchitect { path, idea })?;
                 Ok(ToPage::Done {})
             }
+            FromPage::HandOver { project, what } => {
+                self.check_handed(project, what)?;
+                let path = daemon::project(&mut client, project)?.path;
+                let ask = |question| Command::HandOverQuestion { path, question };
+                let command = match what {
+                    Handed::Proposal { id, revision } => Command::HandOver {
+                        proposal: id,
+                        revision,
+                    },
+                    Handed::Question { work: None, id } => ask(AskedId::Planner(id)),
+                    Handed::Question { work: Some(_), id } => ask(AskedId::Worker(id)),
+                    Handed::IdeaQuestion { id, .. } => ask(AskedId::Idea(id)),
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::TakeBack {
+                project,
+                what,
+                since,
+            } => {
+                let open = self.open.get(project);
+                if open.and_then(|open| open.with_architect(what)) != Some(since) {
+                    return Err(architect_has_ended());
+                }
+                let path = daemon::project(&mut client, project)?.path;
+                let idea = match what {
+                    Handed::IdeaQuestion { idea, .. } => Some(idea),
+                    _ => None,
+                };
+                daemon::request(&mut client, Command::StopArchitect { path, idea })?;
+                Ok(ToPage::Done {})
+            }
             FromPage::StartIdea {
                 project,
                 ref text,
@@ -882,9 +916,7 @@ impl Site {
         let open = self.open.get(project);
         match open.and_then(|open| open.architect_since(idea)) {
             Some(now) if now == since => Ok(()),
-            _ => Err(ToPage::Failed {
-                message: "The architect has ended already, so nothing was stopped".into(),
-            }),
+            _ => Err(architect_has_ended()),
         }
     }
 
@@ -897,9 +929,23 @@ impl Site {
         let open = self.check_idea(project, idea)?;
         match open.talks.has_question(idea, question) {
             true => Ok(()),
-            false => Err(ToPage::Failed {
-                message: "This question does not wait for an answer any more.".into(),
-            }),
+            false => Err(question_is_over()),
+        }
+    }
+
+    /// Whether this waits for a decision in this project.
+    fn check_handed(&self, project: ProjectId, what: Handed) -> Result<(), ToPage> {
+        let (work, question) = match what {
+            Handed::Proposal { id, .. } => return self.check_proposal(project, id),
+            Handed::IdeaQuestion { idea, id } => {
+                return self.check_idea_question(project, idea, id);
+            }
+            Handed::Question { work, id } => (work, id),
+        };
+        let open = self.open.get(project);
+        match open.is_some_and(|open| open.has_question(work, question)) {
+            true => Ok(()),
+            false => Err(question_is_over()),
         }
     }
 
@@ -1048,6 +1094,18 @@ impl Site {
     fn theme(&self, now: &Now) -> Option<Theme> {
         let settings = now.theme.as_ref()?;
         Some(self.themes.lock().unwrap().theme(settings))
+    }
+}
+
+fn architect_has_ended() -> ToPage {
+    ToPage::Failed {
+        message: "The architect has ended already, so nothing was stopped".into(),
+    }
+}
+
+fn question_is_over() -> ToPage {
+    ToPage::Failed {
+        message: "This question does not wait for an answer any more.".into(),
     }
 }
 

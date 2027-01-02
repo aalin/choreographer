@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as boxes from "./boxes.module.css";
 import { type SheetProps, useDecision } from "./decision";
 import { changeOf, type Drafted, removedFrom, type SeenDraft } from "./drafted";
+import { decidingSince, decidingWords } from "./handed-over";
 import * as headings from "./headings.module.css";
 import * as styles from "./idea-sheet.module.css";
 import * as keys from "./keys.module.css";
@@ -16,10 +17,13 @@ import { Problem } from "./notice";
 import type { IdeaPart, Route } from "./route";
 import { Sheet } from "./sheet";
 import { COLORS } from "./status";
-import type { After, DraftPart, FromPage, IdeaDecision, IdeaId, ListedIdea, OpenQuestion, PlannedTask } from "./types";
+import type { After, DraftPart, FromPage, IdeaDecision, IdeaId, ListedIdea, OpenQuestion, PlannedTask, Project } from "./types";
 
 const tasksIn = (count: number) => (count === 1 ? "1 task" : `${count} tasks`);
 const countIn = (parts: DraftPart[]) => parts.filter(({ number }) => number !== null).length;
+
+/** Whether it waits for the user, and not for the architect. */
+const needsAnswer = ({ architect }: OpenQuestion) => decidingSince(architect) === undefined;
 
 /** The row below the title. `place` is the idea. */
 export function PartLinks({ place, talk }: { place: Route; talk: IdeaTalk }) {
@@ -31,7 +35,7 @@ export function PartLinks({ place, talk }: { place: Route; talk: IdeaTalk }) {
     <nav class={styles.parts} aria-label="Parts of the idea">
       {first && (
         <PageLink
-          class={`${styles.link} ${styles.asks}`}
+          class={`${styles.link} ${questions.some(needsAnswer) ? styles.asks : ""}`}
           to={questions.length === 1 ? { ...place, question: { work: null, id: first.id } } : all}
         >
           Questions {questions.length}
@@ -190,7 +194,7 @@ export function IdeaSheet(props: Props) {
   return (
     <Sheet frame={frame} icon="idea" name="Decisions and draft" actions={actions} content={content} isPlaceKept>
       <h1 class={headings.title}>{idea?.title ?? "Idea"}</h1>
-      {questions.length > 0 && <Questions place={place} questions={questions} />}
+      {questions.length > 0 && <Questions {...{ project, place, questions }} />}
       {drafted
         ? <Decisions decisions={decisions} />
         : <p class={COLORS.quiet}>{talk.problem ?? "The idea is not here yet."}</p>}
@@ -204,14 +208,19 @@ export function IdeaSheet(props: Props) {
   );
 }
 
-function Questions({ place, questions }: { place: Route; questions: OpenQuestion[] }) {
+function Questions({ project, place, questions }: { project: Project; place: Route; questions: OpenQuestion[] }) {
   return (
     <section class={headings.part}>
       <h2 class={headings.section}>Open questions {questions.length}</h2>
-      {questions.map(({ id, parts }) => (
-        <div key={id} class={boxes.box}>
-          {parts.map((part, index) => <Markdown key={index} blocks={part.text} />)}
-          <PageLink class={styles.answer} to={{ ...place, question: { work: null, id } }}>Answer</PageLink>
+      {questions.map((question) => (
+        <div key={question.id} class={boxes.box}>
+          {question.parts.map((part, index) => <Markdown key={index} blocks={part.text} />)}
+          <PageLink
+            class={`${styles.answer} ${needsAnswer(question) ? "" : styles.deciding}`}
+            to={{ ...place, question: { work: null, id: question.id } }}
+          >
+            {needsAnswer(question) ? "Answer" : decidingWords(project)}
+          </PageLink>
         </div>
       ))}
     </section>

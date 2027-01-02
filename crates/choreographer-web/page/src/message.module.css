@@ -135,6 +135,13 @@
   font: 600 var(--size-title)/1.1 var(--sans);
 }
 
+/* The architect has it, so it does not wait for the user. */
+.deciding {
+  border: 1px solid var(--rail);
+  color: var(--architect-text);
+  background: var(--raised);
+}
+
 /* One quiet line, and no bubble. */
 .report {
   display: flex;

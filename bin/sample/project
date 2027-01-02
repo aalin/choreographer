@@ -733,10 +733,36 @@ as_json >"$temp/work/advice" <<'END'
 
 I have not checked how the payment provider handles refunds.
 END
-cat >"$temp/architect" <<END
-[ "\$turn" = 1 ] || pause 60
-say "\$(cat "$temp/work/advice")"
-END
+# If the user leaves a decision to it: it leaves a proposal to them, and fails with the question of a
+# worker, but both only for the first time. Otherwise it decides, always after some seconds.
+{
+	echo "advice='$temp/work/advice'"
+	cat <<'S'
+what=$(printf %s "$message" | sed -n 's/^The user leaves the decision about \([a-z]*\) \([a-z0-9-]*\) to you.*/\1 \2/p' | head -n 1)
+kind=${what%% *}
+id=${what#* }
+if [ -z "$what" ]; then
+	[ "$turn" = 1 ] || pause 60
+	say "$(cat "$advice")"
+	return
+fi
+echo >>"$session/handed-$id"
+times=$(($(wc -l <"$session/handed-$id")))
+pause 6
+case $kind-$times-$id in
+proposal-1-*) decision='"decision":"leave_to_user","reason":"The change fits the code, but **whether you want coupons** is a question of taste:\u000a\u000a- They lower the total of an order.\u000a- A refund gets harder to explain.\u000a\u000aI would accept it, and start with `src/orders.rs`."' ;;
+proposal-*) decision='"decision":"accept","reason":"The tasks are small, and the one for refunds **knows the coupons** now, so both calculate the same total in `src/orders.rs`."' ;;
+question-1-worker-*) say "I am not sure." && return ;;
+*) decision='"decision":"answer","answers":[{"question":1,"options":[1]}],"reason":"It is the **smallest step**, and nothing in `src/orders.rs` has to change for it."' ;;
+esac
+case $kind in
+proposal)
+	revision=$(printf %s "$message" | sed -n 's/.*which is at revision \([0-9]*\) now.*/\1/p' | head -n 1)
+	call decide_proposal "{\"proposal\":$id,\"revision\":$revision,$decision}" >/dev/null ;;
+question) call decide_question "{\"question\":\"$id\",$decision}" >/dev/null ;;
+esac
+S
+} >"$temp/architect"
 
 # What the agents of ideas do.
 cat >"$temp/work/loyal.questions" <<'Q'

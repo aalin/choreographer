@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { hasNew, seenWith } from "./answers";
 import { Bar, projectTitle } from "./bar";
 import { useCovered } from "./covered";
+import { AnswerLink } from "./handed-over";
 import { PartLinks } from "./idea-sheet";
 import { PlusIcon } from "./icons";
 import * as styles from "./ideas.module.css";
@@ -12,7 +13,6 @@ import * as keys from "./keys.module.css";
 import { useKeptScroll } from "./kept";
 import { keepSeen, knownSeen, type SeenIdeas } from "./known";
 import { LimitsButton } from "./limits";
-import * as message from "./message.module.css";
 import { PageLink } from "./links";
 import type { Heard, IdeaTalk } from "./live";
 import { type Outbox, outboxOf } from "./outbox";
@@ -268,7 +268,10 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
         isReady={isNew ? !!ideas : undefined}
         hint="What do you have in mind? Describe it, and an agent looks at the code and asks what is still open. Nothing changes in the plan."
         answer={(question) => (
-          <PageLink class={message.answer} to={{ ...place, question: { work: null, id: question } }}>Answer</PageLink>
+          <AnswerLink
+            to={{ ...place, question: { work: null, id: question } }}
+            question={questions?.find(({ id }) => id === question)}
+          />
         )}
         onTell={onTell}
         isReadUnknown

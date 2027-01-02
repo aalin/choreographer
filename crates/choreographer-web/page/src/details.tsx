@@ -81,7 +81,10 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
   const show = (other: TaskId) => goOver({ ...place, task: other });
   const canShow = (other: TaskId) => other !== task && items.has(other);
   const list = (name: string, tasks: TaskId[]) => <Tasks {...{ name, tasks, items, canShow }} onShow={show} />;
-  const need = cards.find(({ need, result }) => !result && need.about && need.tasks.includes(task))?.need;
+  const isHere = (need: Need) => !!need.about && need.tasks.includes(task);
+  // The user can also decide while the architect has it, or take it back.
+  const handed = overview?.with_architect.find(isHere);
+  const need = handed ?? cards.find(({ need, result }) => !result && isHere(need))?.need;
   const notice = isGone
     ? `This task is not in the plan any more.${item ? " You see what was known last." : ""}`
     : isStopped
@@ -94,7 +97,7 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
       <p key="problem" class={COLORS.bad} role="alert">{problem && `The details could not be read. ${problem}`}</p>
       <p key="notice" class={COLORS.quiet} role="status">{notice}</p>
       {problem && canRead && <button key="again" class={keys.key} type="button" onClick={readAgain}>Try again</button>}
-      {!isGone && need && <Decide project={project.id} view={view} need={need} />}
+      {!isGone && need && <Decide project={project.id} view={view} need={need} isHanded={!!handed} />}
     </>
   );
   if (!item) {
@@ -211,14 +214,20 @@ const DECIDE: Partial<Record<NonNullable<Need["about"]>["type"], string>> = {
 };
 
 /** Where the user decides about it, one tap away. */
-function Decide({ project, view, need }: { project: ProjectId; view: ViewName | undefined; need: Need }) {
+function Decide({ project, view, need, isHanded }: {
+  project: ProjectId;
+  view: ViewName | undefined;
+  need: Need;
+  /** The architect has it now. */
+  isHanded: boolean;
+}) {
   const to = sheetOf(project, need);
   const name = need.about && DECIDE[need.about.type];
   if (!to || !name) return <p class={COLORS.warning}>You decide about this in the TUI.</p>;
   const [, KindIcon] = SIGNS[need.icon];
   return (
-    <button class={`${keys.key} ${styles.decide}`} type="button" onClick={() => goOver({ ...to, view })}>
-      <KindIcon />{name}
+    <button class={`${keys.key} ${isHanded ? "" : styles.decide}`} type="button" onClick={() => goOver({ ...to, view })}>
+      <KindIcon />{isHanded ? "The architect decides" : name}
     </button>
   );
 }

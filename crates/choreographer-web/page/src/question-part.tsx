@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useId, useRef } from "preact/hooks";
 import { Advices } from "./advice";
 import type { PartDraft } from "./drafts";
@@ -16,11 +17,13 @@ type Props = {
   draft: PartDraft;
   /** Nothing can be changed, but everything can be read. */
   isFixed: boolean;
+  /** Between the question and its answers. */
+  above?: ComponentChildren;
   onChange: (draft: PartDraft) => void;
 };
 
 /** One of the questions that are asked together, with the answer of the user. */
-export function Part({ part, title, draft, isFixed, onChange }: Props) {
+export function Part({ part, title, draft, isFixed, above, onChange }: Props) {
   const id = useId();
   const { options, multiple } = part;
   // One that has lost its option can still be emptied.
@@ -56,6 +59,7 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
       <div id={`${id}-text`}><Markdown blocks={part.text} /></div>
       {part.note && <Recommendation {...part.note} />}
       <Advices all={part.advice} />
+      {above}
       {options.length === 0 ? (
         <div class={styles.only}>{ownText}</div>
       ) : (

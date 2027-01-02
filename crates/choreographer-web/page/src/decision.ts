@@ -28,6 +28,8 @@ type Words = {
 
 export type Decision = {
   isSending: boolean;
+  /** What is sent leaves the sheet open, see `stay`. */
+  isStaying: boolean;
   /** It does not wait for the user any more. */
   isOver: boolean;
   canSend: boolean;
@@ -37,11 +39,14 @@ export type Decision = {
   problem: string;
   /** Calls `onSent` and closes the sheet if it worked. The card then says `result`. */
   send: (about: About | undefined, result: string, request: FromPage, onSent: () => void) => Promise<void>;
+  /** For what decides nothing: the sheet stays open. With `about`, the architect gets it. */
+  stay: (about: About | undefined, request: FromPage) => Promise<void>;
 };
 
 export function useDecision(props: SheetProps, isWaiting: boolean, words: Words): Decision {
   const { frame, project, isCurrent, decide } = props;
-  const [isSending, setSending] = useState(false);
+  const [sending, setSending] = useState<"decision" | "other">();
+  const isSending = sending !== undefined;
   const [problem, setProblem] = useState("");
   const isShown = useRef(true);
   useEffect(() => () => void (isShown.current = false), []);
@@ -52,7 +57,7 @@ export function useDecision(props: SheetProps, isWaiting: boolean, words: Words)
   const send: Decision["send"] = async (about, result, request, onSent) => {
     if (!canSend) return;
     setProblem("");
-    setSending(true);
+    setSending("decision");
     const failed = await decide(about, result, () => carryOut(request, words.noAnswer ?? NO_ANSWER));
     if (failed === undefined) {
       onSent();
@@ -61,8 +66,16 @@ export function useDecision(props: SheetProps, isWaiting: boolean, words: Words)
       return;
     }
     setProblem(failed);
-    setSending(false);
+    setSending(undefined);
+  };
+  const stay: Decision["stay"] = async (about, request) => {
+    if (!canSend) return;
+    setProblem("");
+    setSending("other");
+    const sent = () => carryOut(request, words.noAnswer ?? NO_ANSWER);
+    setProblem((await decide(about, about ? null : "", sent)) ?? "");
+    setSending(undefined);
   };
   const notice = isStopped ? words.stopped : isOver ? words.over : "";
-  return { isSending, isOver, canSend, notice, problem, send };
+  return { isSending, isStaying: sending === "other", isOver, canSend, notice, problem, send, stay };
 }

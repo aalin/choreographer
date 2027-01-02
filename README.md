@@ -197,6 +197,8 @@ If you have an [architect](#settings), you can leave a single decision to it: an
 - `J`, now **Take it back**, stops the architect. What you had chosen or written before is still there. If the architect has something else in the same conversation, this stops as well, so you are asked first. You can also just decide yourself.
 - If it decides, the conversation shows the decision with its reason. If it leaves the decision to you, or if something fails, this is in NEEDS YOU again, with its advice or the reason above the answers, and you can let it decide once more.
 
+On your phone, **Let the architect decide** is above the other buttons of an open proposal or question, and becomes **Take it back** while the architect has it. What it decides is not in the Inbox. You find a proposal at the top of the plan, and a question at its task, in the chat or in its idea. What you hand over in the Inbox stays there until you leave it, so you see what happens, can take it back, or can read the decision.
+
 It never decides by itself. Approaches, finished work and drafts of ideas are always yours, and so is a question that the planner still looks at first.
 
 ## On your phone

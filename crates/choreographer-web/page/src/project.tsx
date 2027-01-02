@@ -95,6 +95,7 @@ export function ProjectPage(props: Props) {
     () => onIdeaCount(ideaCount === undefined ? undefined : { number: ideaCount, isCurrent }),
     [ideaCount, isCurrent],
   );
+  const hasArchitect = !!heard.architect?.is_there;
   /** The one whose images a viewer shows. */
   const imagesOf = isIdeas ? talk.conversation : conversation;
   /** What is below a sheet. */
@@ -242,8 +243,9 @@ export function ProjectPage(props: Props) {
       {project && typeof sheet?.idea === "number" && sheet.question && (
         <QuestionSheet
           key={addressOf(sheet)}
-          {...{ frame, project, decide }}
+          {...{ frame, project, decide, hasArchitect }}
           isCurrent={isCurrent && !!talk.questions}
+          chat={{ project: id, isIdeas: true, idea: sheet.idea, view }}
           place={sheet.question}
           questions={talk.questions}
           idea={sheet.idea}
@@ -253,7 +255,8 @@ export function ProjectPage(props: Props) {
       {project && sheet?.question && sheet.idea === undefined && (
         <QuestionSheet
           key={addressOf(sheet)}
-          {...{ frame, project, isCurrent, decide }}
+          {...{ frame, project, isCurrent, decide, hasArchitect }}
+          chat={{ project: id, isPlanner: true, view }}
           place={sheet.question}
           questions={heard.questions}
         />
@@ -261,7 +264,8 @@ export function ProjectPage(props: Props) {
       {project && sheet?.proposal !== undefined && (
         <PlanSheet
           key={addressOf(sheet)}
-          {...{ frame, project, isCurrent, decide }}
+          {...{ frame, project, isCurrent, decide, hasArchitect }}
+          chat={{ project: id, isPlanner: true, view }}
           id={sheet.proposal}
           proposals={heard.proposals}
         />
@@ -338,6 +342,6 @@ function Content({ project, heard, isCurrent, onShow }: ContentProps) {
       </div>
     );
   }
-  const { agents } = overview ?? {};
-  return <PlanMap project={project.id} {...{ agents, sections, isCurrent, onShow }} />;
+  const { agents, with_architect: handed } = overview ?? {};
+  return <PlanMap of={project} {...{ agents, handed, sections, isCurrent, onShow }} />;
 }

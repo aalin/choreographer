@@ -1,7 +1,7 @@
 use super::*;
-use crate::messages::{Advice, LimitLevel, Words};
+use crate::messages::{Advice, LimitLevel, WithArchitect, Words};
 use choreographer_core::board::Column;
-use choreographer_core::graph::{Author, Graph, Readiness};
+use choreographer_core::graph::{Author, Graph, HandedOver, HandedOverState, Readiness};
 use serde_json::{Value, json};
 
 fn project() -> Value {
@@ -450,6 +450,60 @@ fn a_proposal_is_sent_with_everything_that_it_changes() {
     let outdated = proposal(&kept.shown());
     assert_eq!(outdated.problem.as_deref(), Some("task 5 is gone"));
     assert_eq!(outdated.changes, []);
+}
+
+#[test]
+fn what_the_architect_does_is_sent_and_does_not_need_the_user_meanwhile() {
+    let mut kept = kept();
+    propose(&mut kept, 2);
+    let mut set = |state: HandedOverState| {
+        let one = HandedOver {
+            proposal: ProposalId(8),
+            state: state.clone(),
+        };
+        kept.plan.handed_over = vec![one];
+        let mut work = asking();
+        work["question"]["handed_over"] = serde_json::to_value(state).unwrap();
+        change(&mut kept, work);
+        let shown = kept.shown();
+        let about = |needs: Option<&[Need]>| -> Vec<_> {
+            let needs = needs.unwrap().iter();
+            needs.map(|need| (need.about.clone(), need.since)).collect()
+        };
+        let states = (
+            proposal(&shown).architect,
+            questions(&kept).remove(0).architect,
+        );
+        let needs = about(shown.needs());
+        let needs = needs.iter().filter(|(about, _)| about.is_some()).count();
+        (states, needs, about(shown.with_architect()))
+    };
+
+    let (states, needs, with_architect) = set(HandedOverState::Deciding { since: 5 });
+    // Both are in the same conversation.
+    let deciding = Some(WithArchitect::Deciding {
+        since: 5,
+        stops_more: true,
+    });
+    assert_eq!(states, (deciding.clone(), deciding));
+    assert_eq!(needs, 0);
+    let (work, id) = (Some(AssignmentId(14)), QuestionId(7));
+    let expected = [
+        (Some(About::Proposal { id: ProposalId(8) }), Some(5)),
+        (Some(About::Question { work, id }), Some(5)),
+    ];
+    assert_eq!(with_architect, expected);
+
+    let advice = "Take the **second**".to_owned();
+    let left = Some(WithArchitect::LeftToUser {
+        advice: markdown::parse(&advice),
+    });
+    let now = set(HandedOverState::LeftToUser { advice });
+    assert_eq!(now, ((left.clone(), left), 2, Vec::new()));
+    let why = "It did not decide.".to_owned();
+    let failed = Some(WithArchitect::Failed { why: why.clone() });
+    let now = set(HandedOverState::Failed { why });
+    assert_eq!(now, ((failed.clone(), failed), 2, Vec::new()));
 }
 
 #[test]

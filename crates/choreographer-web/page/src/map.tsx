@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
 import { ElapsedTime } from "./elapsed";
+import { decidingWords } from "./handed-over";
+import { sheetOf } from "./history";
 import { type Sign, SIGNS } from "./icons";
 import { PageLink } from "./links";
 import * as styles from "./map.module.css";
@@ -10,12 +12,14 @@ import { TaskLinks, TaskNumbers } from "./number";
 import { afterOf } from "./shown";
 import { COLORS, colorOf } from "./status";
 import { holdPlace, keyOf, keyOfFinished, uncover, useChanges } from "./stops";
-import type { Agent, Item, ProjectId, ProposalId, Section, Sketch, Steps, TaskId } from "./types";
+import type { Agent, Item, Need, Project, ProjectId, ProposalId, Section, Sketch, Steps, TaskId } from "./types";
 
 type Props = {
-  project: ProjectId;
+  of: Project;
   /** Nothing until it is known. The same for the sections. */
   agents: Agent[] | undefined;
+  /** What the architect decides now. */
+  handed: Need[] | undefined;
   sections: Section[] | undefined;
   /** Otherwise nobody knows whether anything still runs, so nothing moves. */
   isCurrent: boolean;
@@ -25,8 +29,12 @@ type Props = {
 
 const NEW = "New in a plan";
 
-export function PlanMap({ project, agents: known, sections, isCurrent, onShow }: Props) {
+export function PlanMap({ of, agents: known, handed = [], sections, isCurrent, onShow }: Props) {
+  const project = of.id;
   const agents = known ?? [];
+  // The others are at their tasks, or in the conversation with the planner.
+  const proposals = handed.filter(({ about, tasks }) =>
+    about?.type === "proposal" || (about?.type === "question" && about.work !== null && tasks.length === 0));
   const map = useRef<HTMLDivElement>(null);
   useChanges(map, sections, isCurrent);
   const stops = new Set(sections?.flatMap(({ open }) => open.map(({ task }) => task)));
@@ -44,6 +52,24 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
                 <TaskNumbers tasks={agent.tasks} /><b>{agent.name}</b>{" "}
                 <span class={colorOf(agent.icon)}>{agent.does}<ElapsedTime time={agent.time} after={afterOf(agent)} /></span>
               </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {proposals.length > 0 && (
+        <ul class={styles.above}>
+          {proposals.map((need) => (
+            <li key={`${need.about?.type} ${need.about?.id}`} class={styles.handed}>
+              <PageLink class={styles.agent} to={sheetOf(project, need)!}>
+                <Disc icon={need.icon} />
+                <p>
+                  <b>{need.title}</b>{" "}
+                  <span class={styles.architect}>
+                    {decidingWords(of)}
+                    <ElapsedTime time={need.since === null ? null : { type: "since", at: need.since }} after=", " />
+                  </span>
+                </p>
+              </PageLink>
             </li>
           ))}
         </ul>

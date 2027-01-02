@@ -12,7 +12,7 @@ import { Pairing } from "./pairing";
 import { CommentIcon, FolderIcon, InboxIcon, SIGNS } from "./icons";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
-import { useDecided } from "./decided";
+import { useDecided, waitsForUser } from "./decided";
 import { Inbox } from "./inbox";
 import { ProjectsSheet } from "./projects-sheet";
 import { push, watchPermission } from "./push";
@@ -78,7 +78,7 @@ function App() {
   /** The same for the ideas. */
   const [allIdeas] = useKeptState<Record<ProjectId, IdeaPlace | undefined>>("ideas", () => ({}));
   useStore(waiting);
-  const [cards, decideIn] = useDecided(waiting.projects ?? []);
+  const [cards, decideIn] = useDecided(waiting.projects ?? [], !isOpen);
   /** What the user has just opened at the Inbox, which connects to no project itself. */
   const [opening, setOpening] = useState<ProjectId>();
   const [problem, setProblem] = useState("");
@@ -133,7 +133,7 @@ function App() {
   /** The same stop of any project, with what was open there last. */
   const sameStopOf = (id: ProjectId) =>
     PLACES[current]!.routeIn(id, view, { files: allFiles[id] ?? {}, idea: allIdeas[id] });
-  const number = cards.filter(({ result }) => !result).length;
+  const number = cards.filter(waitsForUser).length;
   const stops = project === undefined
     ? []
     : PLACES.map(({ name, Icon, routeIn }, place) => ({

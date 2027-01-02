@@ -274,6 +274,10 @@ impl Kept {
         };
         let is_report = message.speaker == Speaker::Event;
         let text = match message.speaker {
+            // What the architect decided, and why, is nowhere else.
+            Speaker::Event if message.text.starts_with("The architect ") => {
+                markdown::parse(&message.text)
+            }
             Speaker::Event => markdown::plain(report::short(&message.text, cut)),
             _ if message.asks.is_empty() => markdown::parse(&message.text),
             _ => Vec::new(),

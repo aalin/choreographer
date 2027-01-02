@@ -458,6 +458,7 @@ impl Shared {
             let name = request["command"].as_str().unwrap();
             if !matches!(name, "status" | "list_seen" | "list_settled") {
                 let about = match (&request["path"], &request["proposal"]) {
+                    _ if name == "hand_over_question" => request["question"].to_string(),
                     (Value::String(path), _) => path.clone(),
                     (_, Value::Null) => format!("work {}", request["assignment"]),
                     (_, proposal) => format!("proposal {proposal}"),
@@ -560,6 +561,10 @@ impl Shared {
                     },
                     _ => Reply::Done,
                 },
+                "hand_over" if request["revision"] != 2 => Reply::Error {
+                    message: "the graph has changed".into(),
+                },
+                "hand_over" | "hand_over_question" => Reply::Done,
                 "accept" => {
                     assert_eq!(request["revision"], 2);
                     Reply::Done
@@ -1407,4 +1412,108 @@ fn only_the_question_that_the_user_saw_is_stopped() {
         daemon.end(),
         expected.map(|name| format!("{name} /code/shop"))
     );
+}
+
+#[test]
+fn only_what_waits_in_the_project_goes_to_the_architect_and_back() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    server.ask("open_project", 3);
+    let mut project = server.watch();
+    project.wait_for(|message| matches!(message, ToPage::Ideas { .. }));
+    let mut page = server.watch_with(r#"{"project":3,"idea":6}"#);
+    page.wait_for(|message| matches!(message, ToPage::Conversation { .. }));
+    let publish = |event: Value| {
+        let event = serde_json::from_value(event).unwrap();
+        daemon.shared.publish(event).unwrap();
+    };
+    let question = |id: i64, handed_over: Value| json!({ "id": id, "parts": [{ "question": "Who?" }], "handed_over": handed_over });
+    let work = json!({
+        "id": 14, "title": "Pay", "state": "needs_input", "outcome": null, "summary": null,
+        "problem": null, "question": question(5, Value::Null),
+        "usage": { "micro_usd": 0, "is_minimum": false }, "runs": [], "group": [],
+        "progress": { "steps": [], "done": 0, "notes": [] },
+    });
+    publish(json!({ "event": "assignment_changed", "assignment": work }));
+    let of_planner = [question(4, Value::Null)];
+    publish(json!({ "event": "questions_changed", "questions": of_planner }));
+    let deciding = json!({ "deciding": { "since": 70 } });
+    let of_idea = [question(3, deciding.clone())];
+    publish(json!({ "event": "idea_questions_changed", "idea": 6, "questions": of_idea }));
+    page.wait_for(
+        |message| matches!(message, ToPage::IdeaQuestions { questions } if questions.len() == 1),
+    );
+    let plan = json!({
+        "revision": 2, "states": [], "graph": { "milestones": [], "tasks": [] },
+        "proposals": [{
+            "id": 8, "author": "planner", "reason": "Pay", "edits": [], "revision": 2,
+            "result": { "Err": "It is old" },
+        }],
+        "handed_over": [{ "proposal": 8, "state": deciding }],
+    });
+    publish(json!({ "event": "plan_changed", "plan": plan }));
+    project.wait_for(
+        |message| matches!(message, ToPage::Proposals { proposals } if !proposals.is_empty()),
+    );
+
+    let proposal =
+        |id: i64, revision: i64| json!({ "type": "proposal", "id": id, "revision": revision });
+    let asked = |work: Option<i64>, id: i64| json!({ "type": "question", "work": work, "id": id });
+    let of_idea = |idea: i64, id: i64| json!({ "type": "idea_question", "idea": idea, "id": id });
+    let hand_over = |project: i64, what: &Value| {
+        server.ask_with(&json!({ "type": "hand_over", "project": project, "what": what }))
+    };
+    let all = [
+        proposal(8, 2),
+        asked(None, 4),
+        asked(Some(14), 5),
+        of_idea(6, 3),
+    ];
+    for what in &all {
+        assert_eq!(hand_over(3, what), ToPage::Done {});
+        assert!(matches!(hand_over(4, what), ToPage::Failed { .. }));
+    }
+    for what in [
+        proposal(9, 2),
+        asked(None, 5),
+        asked(Some(15), 5),
+        asked(Some(14), 4),
+        of_idea(7, 3),
+        of_idea(6, 4),
+    ] {
+        assert!(matches!(hand_over(3, &what), ToPage::Failed { .. }));
+    }
+    let outdated = ToPage::Failed {
+        message: "the graph has changed".into(),
+    };
+    assert_eq!(hand_over(3, &proposal(8, 1)), outdated);
+
+    let take_back = |project: i64, what: &Value, since: i64| {
+        server.ask_with(
+            &json!({ "type": "take_back", "project": project, "what": what, "since": since }),
+        )
+    };
+    // It was handed over again meanwhile, it is not with the architect, or is in another project.
+    for (project, what, since) in [(3, &all[0], 60), (3, &all[1], 70), (4, &all[0], 70)] {
+        assert!(matches!(
+            take_back(project, what, since),
+            ToPage::Failed { .. }
+        ));
+    }
+    assert_eq!(take_back(3, &all[0], 70), ToPage::Done {});
+    assert_eq!(take_back(3, &all[3], 70), ToPage::Done {});
+
+    let commands = daemon.end();
+    let sent = commands.iter().filter(|name| !name.starts_with("read"));
+    let expected = [
+        "open /code/shop",
+        "hand_over proposal 8",
+        "hand_over_question \"planner-4\"",
+        "hand_over_question \"worker-5\"",
+        "hand_over_question \"idea-3\"",
+        "hand_over proposal 8",
+        "stop_architect /code/shop",
+        "stop_architect /code/shop",
+    ];
+    assert!(sent.eq(&expected), "{commands:?}");
 }

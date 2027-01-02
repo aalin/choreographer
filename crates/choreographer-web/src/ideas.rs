@@ -5,6 +5,7 @@
 use crate::chat::{self, Chat, cut};
 use crate::daemon;
 use crate::drafted;
+use crate::handed_over;
 use crate::markdown;
 use crate::messages::{IdeaDecision, IdeaStatus, ListedIdea, ToPage, WorkingIdea};
 use crate::overview::idea_question;
@@ -137,7 +138,7 @@ impl Ideas {
             IdeaState::Open if one.is_working => IdeaStatus::Works,
             IdeaState::Open if one.architect_since.is_some() => IdeaStatus::AsksArchitect,
             IdeaState::Open if one.problem.is_some() => IdeaStatus::Failed,
-            IdeaState::Open if one.open_questions > 0 => IdeaStatus::Asks,
+            IdeaState::Open if one.needs_answer() => IdeaStatus::Asks,
             IdeaState::Open if one.has_draft => IdeaStatus::Draft,
             IdeaState::Open => IdeaStatus::Open,
         };
@@ -148,11 +149,16 @@ impl Ideas {
             title: one.name(),
             status,
             waits: one.is_open()
-                && (one.problem.is_some() || one.open_questions > 0 || one.draft_waits()),
+                && (one.problem.is_some() || one.needs_answer() || one.draft_waits()),
             changed_at: one.changed_at,
             answered_at: answer.or(first).unwrap_or(0),
             problem: one.problem.clone().filter(|_| one.is_open()),
-            questions: if one.is_open() { one.open_questions } else { 0 },
+            questions: match one.is_open() {
+                true => one
+                    .open_questions
+                    .saturating_sub(one.questions_with_architect),
+                false => 0,
+            },
             decisions: one.decisions,
             planned: drafted::tasks_of(one.id, plan).count(),
         }
@@ -210,6 +216,8 @@ enum Talk {
 struct Reading {
     id: IdeaId,
     is_open: bool,
+    /// When the architect was asked what it has not answered yet.
+    architect_since: Option<i64>,
     kept: chat::Kept,
     questions: Vec<Question>,
     decisions: Vec<Decision>,
@@ -232,6 +240,7 @@ impl Reading {
         let mut reading = Self {
             id: idea.summary.id,
             is_open: idea.summary.is_open(),
+            architect_since: idea.summary.architect_since,
             kept,
             questions: idea.questions,
             decisions: idea.decisions,
@@ -265,7 +274,10 @@ impl Reading {
     }
 
     fn show_questions(&mut self) {
-        let questions = self.open_questions().iter().map(idea_question).collect();
+        let open = self.open_questions().iter();
+        let deciding = open.clone().filter_map(Question::with_architect_since);
+        let stops_more = handed_over::stops_more(self.architect_since, deciding.count());
+        let questions = open.map(|one| idea_question(one, stops_more)).collect();
         self.now.questions = Arc::new(ToPage::IdeaQuestions { questions });
     }
 
@@ -321,11 +333,12 @@ impl Reading {
             Event::IdeaChanged { idea } => {
                 self.kept.works(idea.is_working);
                 self.kept.asks_architect(idea.architect_since);
+                self.architect_since = idea.architect_since;
                 if self.is_open != idea.is_open() {
                     self.is_open = idea.is_open();
-                    self.show_questions();
                     self.show_draft(plan);
                 }
+                self.show_questions();
             }
             Event::IdeaQuestionsChanged { questions, .. } => {
                 self.questions.clone_from(questions);
@@ -502,9 +515,21 @@ impl Talks {
 
     /// Whether this question waits for the user in this idea.
     pub fn has_question(&self, idea: IdeaId, question: QuestionId) -> bool {
+        self.question(idea, question).is_some()
+    }
+
+    /// Since when the architect decides about this question, if it does.
+    pub fn with_architect(&self, idea: IdeaId, question: QuestionId) -> Option<i64> {
+        self.question(idea, question)?.with_architect_since()
+    }
+
+    fn question(&self, idea: IdeaId, question: QuestionId) -> Option<Question> {
         let state = self.state.lock().unwrap();
-        matches!(state.all.get(&idea), Some(Talk::Read(reading))
-            if reading.open_questions().iter().any(|one| one.id == question))
+        let Some(Talk::Read(reading)) = state.all.get(&idea) else {
+            return None;
+        };
+        let mut open = reading.open_questions().iter();
+        open.find(|one| one.id == question).cloned()
     }
 
     /// The draft that the pages have with this mark. Nothing if it is another one now.
@@ -524,5 +549,29 @@ impl Talks {
             Talk::Read(reading) => reading.now.chat.image(image).map(String::from),
             _ => None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_idea_asks_only_as_long_as_the_architect_has_not_all_of_its_questions() {
+        let listed = |with_architect: usize| {
+            let idea = json!({
+                "id": 6, "title": "Discount", "state": "open", "was_planned": false,
+                "created_at": 1, "changed_at": 5, "open_questions": 2,
+                "questions_with_architect": with_architect, "is_working": false,
+            });
+            let ideas = Ideas::new(vec![serde_json::from_value(idea).unwrap()]);
+            match ideas.list(&Plan::default()) {
+                ToPage::Ideas { ideas } => (ideas[0].status, ideas[0].waits, ideas[0].questions),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(listed(1), (IdeaStatus::Asks, true, 1));
+        assert_eq!(listed(2), (IdeaStatus::Open, false, 0));
     }
 }

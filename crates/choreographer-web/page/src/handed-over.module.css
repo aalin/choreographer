@@ -1,0 +1,62 @@
+/* Above the other buttons of a sheet, and quieter than those: it has no ground. */
+button.handOver {
+  flex: 1 0 100%;
+  min-height: 44px;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner);
+  color: var(--architect-text);
+  font-weight: 600;
+  text-align: center;
+}
+
+button.handOver:disabled {
+  color: var(--quiet);
+}
+
+.line {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  padding-left: 0.25rem;
+}
+
+.line > button {
+  flex: none;
+}
+
+.deciding {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  color: var(--architect-text);
+  font-size: var(--size-detail);
+  font-weight: 600;
+}
+
+/* The light goes on after the dots and the gap. */
+.deciding > p > :first-child {
+  background-position-x: calc(var(--shift) - 1.7em - 0.6rem);
+}
+
+/* The line at its side is that of the advice of connected agents, in the color of the architect. */
+.advice {
+  margin: 0.75rem 0;
+  padding-left: 0.65rem;
+  border-left: 2px solid var(--architect-text);
+}
+
+.advice > h2 {
+  color: var(--architect-text);
+}
+
+.failed {
+  margin: 0.75rem 0;
+}
+
+.chat {
+  flex: 1 0 100%;
+}
