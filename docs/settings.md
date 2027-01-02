@@ -210,6 +210,14 @@ With Codex, workers have no network access, so they cannot download dependencies
 
 With these permissions, connected agents can [answer questions and decide about approaches](mcp.md#answering-questions-and-deciding-about-approaches) in your place, [write to workers](mcp.md#messages-to-workers), [give feedback on ideas](mcp.md#feedback-on-ideas) and [retry or cancel work](mcp.md#retrying-and-cancelling-work).
 
+## Agent settings of a repository
+
+A repository's own settings for Claude Code and Codex do not apply, also if you trust it there, because they could run code without asking you. This is about `.claude/settings.json`, `.codex`, and skills with hooks or embedded commands.
+
+- The output of a run says what was left out.
+- If you want such a hook, put it into your own settings in `~/.claude` or `~/.codex`, which always apply, or use a [check](#settings-of-one-project-in-choreographertoml).
+- Instructions such as `CLAUDE.md` and `AGENTS.md` still count. If something was left out, agents read some of them and the skills as ordinary files.
+
 ## Generated files
 
 `[generated]` saves agents and time when finished work and merged work conflict in generated files. If only these have conflicts, no agent is needed. Choreographer then combines everything else, runs the command in the worktree and takes the generated files from the result. The checks run afterwards as always. Work that you approved stays approved, and work that waits for your review keeps waiting. The output of the work says that the files were built again.

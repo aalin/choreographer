@@ -15,6 +15,10 @@
 - A bar at the right edge of a pane shows that it can be scrolled. Drag its handle, or click on the bar beside it to move the handle there.
 - A narrower terminal shows the tasks and one other pane, and `3` or `m` shows the conversation in place of the details. Below 60 columns you see one pane.
 
+### If the project cannot be opened
+
+A project must be a git repository with at least one commit, because each worker starts from a commit. If the directory cannot be opened, the screen says why and shows the commands that help. Run them in another terminal, then press `r` to try again.
+
 ### Resize the panes
 
 - To resize the panes, drag the border between two of them, which has a handle `┃` in its middle. A double click on it brings back the normal width.

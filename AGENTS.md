@@ -107,11 +107,11 @@ cargo fmt --all
 ## Documents (search them)
 
 - `docs/architecture.md`: terms, and why things are as they are.
-- `docs/quirks.md`: surprises with agents, processes, git, terminals, Chrome and tests. Read it before such work.
+- `docs/quirks.md`: surprises with agents, processes, git, terminals, Chrome and tests. Read before such work.
 - `docs/mcp.md`: connected agents.
 - `docs/lessons-risks-questions.md`: risks, open questions.
 - `docs/decisions/`: experiments: stopping agents (0003), worktrees with build output (0004).
-- `README.md`, `docs/{tui,web,settings}.md`: how the program is used. `docs/development.md`: scripts.
+- `README.md`: only overview and first steps. Details go into `docs/{tui,web,settings}.md`. Scripts: `docs/development.md`.
 
 ## Keep this file up to date
 
