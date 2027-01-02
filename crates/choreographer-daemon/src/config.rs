@@ -300,21 +300,12 @@ pub struct ProjectConfig {
 }
 
 /// What the messages of the commits that Choreographer makes look like.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Commits {
     pub message: MessageLength,
     /// Ends messages with a line such as `Choreographer-Task: 84`.
     pub task_line: bool,
-}
-
-impl Default for Commits {
-    fn default() -> Self {
-        Self {
-            message: MessageLength::default(),
-            task_line: true,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]

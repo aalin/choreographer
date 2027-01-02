@@ -267,7 +267,7 @@ fn a_task_becomes_one_commit_on_its_own_branch() {
     assert_eq!(assignment.summary.as_deref(), Some("Added it."));
 
     let branch = "choreographer/work/1";
-    let message = "Add a file\n\nChoreographer-Task: 1";
+    let message = "Add a file";
     assert_eq!(workers.git(&["log", "-1", "--format=%B", branch]), message);
     assert_eq!(workers.git(&["show", &format!("{branch}:new")]), "hello");
     let count = [
@@ -5020,8 +5020,7 @@ fn a_group_becomes_one_commit_with_a_result_for_each_task() {
     let summary = "- #1 Task a: done\n- #2 Task b: done\n- #3 Task c: not done. No access\n\nBoth";
     assert_eq!(finished.summary.as_deref(), Some(summary));
 
-    let message = "Task a, and 1 more\n\n- Task a\n- Task b\n- Task c (not done)\n\n\
-        Choreographer-Task: 1\nChoreographer-Task: 2";
+    let message = "Task a, and 1 more\n\n- Task a\n- Task b\n- Task c (not done)";
     assert_eq!(
         workers.git(&["log", "-1", "--format=%B", &work.commit]),
         message

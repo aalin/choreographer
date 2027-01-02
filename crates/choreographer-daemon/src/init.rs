@@ -46,7 +46,7 @@ max_workers = 3                 # agents that work at the same time
 
 [commits]                       # the messages of the commits that Choreographer makes
 message = "title"               # "title", "short" or "full": how long they are
-#task_line = true               # "Choreographer-Task: 84" at the end
+#task_line = false             # true: "Choreographer-Task: 84" at the end
 
 [limits]                        # when a run is stopped, and then the user can retry it
 #idle_minutes = 60             # minutes without any output from the agent

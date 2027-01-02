@@ -506,7 +506,7 @@ human_paths = ["migrations/"]
 
 [commits]                       # the messages of the commits that Choreographer makes
 message = "title"               # or "short" or "full", see below
-task_line = true                # false leaves out "Choreographer-Task: 84"
+task_line = false               # true adds "Choreographer-Task: 84", see below
 
 [limits]
 idle_minutes = 60
@@ -539,8 +539,6 @@ approve_work = true
 
   ```text
   Keep the order of search results
-
-  Choreographer-Task: 84
   ```
 
 - `"short"` adds one to three sentences that the worker writes for the commit. If it writes none, only the title is used:
@@ -549,8 +547,6 @@ approve_work = true
   Keep the order of search results
 
   Results with the same score changed places at each search. They are now also sorted by name.
-
-  Choreographer-Task: 84
   ```
 
 - `"full"` adds the worker's whole summary, which can be long:
@@ -563,11 +559,9 @@ approve_work = true
   - `search.rs` sorts by score and then by name.
   - A new test searches twice and compares the results.
   - Not checked: projects with more than 10,000 files.
-
-  Choreographer-Task: 84
   ```
 
-The commit of a group names all its tasks, whatever `message` says, and has a line for each that was done or not necessary:
+The commit of a group names all its tasks, whatever `message` says:
 
 ```text
 Keep the order of search results, and 1 more
@@ -575,10 +569,9 @@ Keep the order of search results, and 1 more
 - Keep the order of search results
 - Show how many there are
 - Search in archives (not done)
-
-Choreographer-Task: 84
-Choreographer-Task: 85
 ```
+
+With `task_line = true`, each message ends with a line such as `Choreographer-Task: 84`, and the commit of a group with one for each task that was done or not necessary.
 
 Merges are always called `Merge "Keep the order of search results"`. The review shows the whole summary with every setting. Commits that exist already are not changed.
 
