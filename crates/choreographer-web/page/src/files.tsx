@@ -122,7 +122,7 @@ export function FilesPage(props: Props) {
   };
   const old = isOld ? states.old : "";
   const listProblem = list.problem && isCurrent && (
-    <Problem text={`The files could not be read. ${list.problem}`} onAgain={onListAgain} />
+    <Problem text={`The files could not be loaded. ${list.problem}`} onAgain={onListAgain} />
   );
   const leftOut = !!files && files.leftOut > 0 && (
     <p class={styles.hint}>
@@ -140,7 +140,7 @@ export function FilesPage(props: Props) {
     <FilePart key={opened} name={`file ${id} ${path}`} line={line} {...{ content, isActive, isBeside }} old={isBeside ? "" : old}>
       {!isBeside && listProblem}
       {!list.problem && read.problem && isCurrent && (
-        <Problem text={`This file could not be read. ${read.problem}`} onAgain={readAgain} />
+        <Problem text={`This file could not be loaded. ${read.problem}`} onAgain={readAgain} />
       )}
       {hasNoBranch
         ? <p class={styles.hint}>{texts.files.no_branch.web}</p>

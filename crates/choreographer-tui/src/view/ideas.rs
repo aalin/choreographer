@@ -708,7 +708,7 @@ fn missing(app: &App, idea: Option<&Idea>) -> Option<String> {
     Some(match idea.map(|idea| &idea.reading) {
         None => texts::ideas::EMPTY_NEW.into(),
         Some(Reading::Failed(problem)) => format!(
-            "The conversation cannot be read: {problem}. Choose the idea again to try once more."
+            "The conversation cannot be loaded: {problem}. Choose the idea again to try once more."
         ),
         Some(Reading::Done) => texts::ideas::EMPTY.into(),
         Some(_) => texts::ideas::LOADING.into(),

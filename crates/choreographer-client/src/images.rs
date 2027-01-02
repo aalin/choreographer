@@ -34,7 +34,7 @@ impl Problem {
             Self::NoImage => {
                 format!("{name} is no PNG, JPEG, GIF or WebP. Save it as one of them first")
             }
-            Self::Gone => format!("{name} is not kept any more"),
+            Self::Gone => format!("{name} is no longer available"),
             Self::TooLarge => format!(
                 "{name} is larger than {} MB. Make it smaller first",
                 MAX_BYTES / 1024 / 1024

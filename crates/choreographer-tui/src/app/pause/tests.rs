@@ -49,7 +49,7 @@ fn work_is_paused_and_resumed_by_key_and_by_click() {
         sized(&app, SIZE.0, SIZE.1);
         assert_eq!(press(&mut app, 'H'), []);
         let shown = sized(&app, SIZE.0, SIZE.1);
-        assert!(shown.contains("This may stay empty"), "{shown}");
+        assert!(shown.contains("You can leave it empty"), "{shown}");
         app.update(Message::Paste("too early".into()));
         assert_eq!(enter(&mut app), [pause(11, "too early")]);
         assert_eq!(click(&mut app, " H pause "), []);

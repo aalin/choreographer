@@ -279,7 +279,7 @@ pub mod tests {
             path: path(),
             permissions: both.clone(),
         };
-        assert_eq!(click(&mut app, " E look "), [Action::Send(seen)]);
+        assert_eq!(click(&mut app, " E show "), [Action::Send(seen)]);
         permissions.seen = both;
         changed(&mut app, permissions.clone());
         assert!(!sized(&app, 120, 40).contains("Connected agents ask for"));

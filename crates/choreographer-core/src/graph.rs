@@ -999,7 +999,7 @@ impl Graph {
             let others = self.together(task.id).into_iter();
             let others = others.filter(|other| other.id != task.id);
             let others: Vec<_> = others.map(|t| format!("{} {}", t.id.0, t.title)).collect();
-            let text = format!("One worker, together with: {}", others.join(", "));
+            let text = format!("Done together with: {}", others.join(", "));
             lines.push(Detail::Line(text));
             lines.extend(Detail::text(Some("About the group"), &group.text));
         }
@@ -1009,7 +1009,7 @@ impl Graph {
         if !task.paths.is_empty() {
             let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
             lines.push(Detail::Line(format!(
-                "Likely changes: {}",
+                "Files likely to change: {}",
                 paths.join(", ")
             )));
         }

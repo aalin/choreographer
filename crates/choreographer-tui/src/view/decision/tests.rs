@@ -310,7 +310,7 @@ fn a_confirmation_about_nothing_in_the_pane_is_in_the_middle_of_every_screen() {
     ];
     for size in SIZES {
         for (index, hide) in hide.iter().enumerate() {
-            for (answer, expected) in [("y Yes, stop everything", 1), ("n No", 0)] {
+            for (answer, expected) in [("y Yes, stop and leave", 1), ("n No", 0)] {
                 let mut app = waiting_in(AssignmentState::Failed);
                 hide(&mut app);
                 app.confirming = Some(Confirm::Stop);
@@ -377,7 +377,7 @@ fn changes_that_are_not_read_yet_cannot_be_approved() {
     app.reviews.clear();
     let shown = sized(&app, 120, 40);
     assert!(
-        shown.contains("The changes are still being read."),
+        shown.contains("The changes are still being loaded."),
         "{shown}"
     );
     assert!(!shown.contains("a Approve"), "{shown}");
@@ -441,7 +441,7 @@ fn the_text_box_says_what_it_belongs_to_and_the_text_stays_readable() {
     let changes = passed(waiting_in(AssignmentState::InReview));
     for (app, name, title, readable) in [
         (question, 'a', "Your answer for task 1", "Which one?"),
-        (rejection, 'x', "Why not?", "It is needed"),
+        (rejection, 'x', "Why do you reject this?", "It is needed"),
         (changes, 'r', "What must change in task 1?", "2 files"),
     ] {
         let mut app = app;
@@ -819,11 +819,7 @@ fn a_group_needs_one_decision_and_names_all_its_tasks() {
     let first = TaskId(1);
     app.selection = Some(Selection::Task(first));
     let shown = sized(&app, 120, 60);
-    for text in [
-        "One worker, together with",
-        "The same view",
-        "U dissolve group",
-    ] {
+    for text in ["Done together with", "The same view", "U dissolve group"] {
         assert!(shown.contains(text), "{text} is missing in\n{shown}");
     }
     let actions = key(&mut app, KeyCode::Char('U'));

@@ -291,7 +291,7 @@ export function ReviewSheet(props: Props) {
     if (step === "place" || step === "reject") return ["quiet", ""];
     if (!changes) {
       return reading.state === "failed"
-        ? ["bad", `The changes could not be read. ${reading.problem} ${texts.deciding.changes_not_seen}`]
+        ? ["bad", `The changes could not be loaded. ${reading.problem} ${texts.deciding.changes_not_seen}`]
         : ["quiet", `${texts.deciding.changes_being_read} ${texts.deciding.changes_not_seen}`];
     }
     if (hasComment) {
@@ -316,7 +316,7 @@ export function ReviewSheet(props: Props) {
           <>
             <CommentBox
               key="comment"
-              label={`What has to change? ${placed.length > 0 ? "This may stay empty." : "The worker then goes on with this work."}`}
+              label={`What has to change? ${placed.length > 0 ? "You can leave it empty." : "The worker then goes on with this work."}`}
               value={comment}
               isFixed={isSending}
               onChange={(comment) => write({ comment, commit: changes?.commit })}
@@ -342,7 +342,7 @@ export function ReviewSheet(props: Props) {
           <>
             <CommentBox
               key={`place ${marked}`}
-              label={`Your comment on ${place}${isEarlier ? " in the version before" : ""}`}
+              label={`Your comment on ${place}${isEarlier ? " in the previous version" : ""}`}
               value={written.text}
               isFixed={false}
               onChange={(text) => writePlaced({ ...written, text })}
@@ -364,7 +364,7 @@ export function ReviewSheet(props: Props) {
           <>
             <CommentBox
               key="reason"
-              label={`Why do you reject this work? ${onHold(about.tasks.length)}The reason may stay empty.`}
+              label={`Why do you reject this work? ${onHold(about.tasks.length)}You can leave the reason empty.`}
               value={reason}
               isFixed={isSending}
               onChange={(reason) => write({ reason })}
@@ -461,7 +461,7 @@ export function ReviewSheet(props: Props) {
       <OtherComments
         title={texts.review.comments_on_last_version.web}
         about={texts.review.comments_are_sent.web}
-        where=" in the version before"
+        where=" in the previous version"
         comments={changes ? placed.filter((one) => one.commit !== changes.commit) : NONE}
         marked={marked}
         onOpen={(place) => onComment.current(place)}

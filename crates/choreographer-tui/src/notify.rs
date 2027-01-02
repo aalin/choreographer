@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(tui.settle(), osc9("Problem: disk full more"));
         project.untrusted = vec!["check: make".into()];
         event(&mut tui.app, changed(&project));
-        let consent = "Commands: choreographer.toml needs your consent";
+        let consent = "Allow commands: choreographer.toml wants to run some";
         assert_eq!(tui.settle(), osc9(consent));
     }
 

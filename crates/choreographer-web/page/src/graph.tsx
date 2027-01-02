@@ -242,7 +242,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, is
         )}
         {read.problem && isCurrent && !isStopped && (
           <div class={styles.problem}>
-            <p class={COLORS.bad} role="alert">The graph could not be read. {read.problem}</p>
+            <p class={COLORS.bad} role="alert">The graph could not be loaded. {read.problem}</p>
             <button class={keys.key} type="button" onClick={readAgain}>{texts.buttons.try_again}</button>
           </div>
         )}

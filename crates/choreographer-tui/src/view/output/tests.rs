@@ -279,10 +279,10 @@ fn a_click_and_a_key_open_and_close() {
     let count = |app: &App| sized(app, 120, 120).matches("line 20 ").count();
     press(&mut app, 'e');
     assert_eq!(count(&app), 2);
-    check(&app, &["e close all"]);
+    check(&app, &["e close all output"]);
     press(&mut app, 'e');
     assert_eq!(count(&app), 0);
-    check(&app, &["e open all"]);
+    check(&app, &["e open all output"]);
 }
 
 /// The row of the screen with a text.

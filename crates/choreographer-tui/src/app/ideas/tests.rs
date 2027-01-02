@@ -384,7 +384,7 @@ fn an_idea_is_read_again_after_the_connection_was_lost() {
         screen.contains("The agent failed: no such model."),
         "{screen}"
     );
-    assert!(screen.contains("tries once more"), "{screen}");
+    assert!(screen.contains("Write a message to try again."), "{screen}");
 }
 
 const QUESTION: QuestionId = QuestionId(5);
@@ -591,7 +591,7 @@ fn the_agent_decides_the_rest_only_after_a_confirmation() {
     key(&mut app, KeyCode::Esc);
     assert_eq!(press(&mut app, 'd'), []);
     assert_eq!(press(&mut app, 'n'), []);
-    assert_eq!(click(&mut app, "decide the rest"), []);
+    assert_eq!(click(&mut app, "let the agent decide"), []);
     let screen = shown(&app);
     assert!(screen.contains("This ends the discussion"), "{screen}");
     let actions = press(&mut app, 'y');

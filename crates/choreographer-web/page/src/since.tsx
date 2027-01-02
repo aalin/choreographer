@@ -54,7 +54,7 @@ export function NewPart({ since, onRetry, children }: {
   if (state === "failed") {
     return (
       <div class={styles.failed}>
-        <p class={COLORS.bad} role="status">The new changes could not be read. {problem}</p>
+        <p class={COLORS.bad} role="status">The new changes could not be loaded. {problem}</p>
         <button class={keys.key} type="button" onClick={onRetry}>{texts.buttons.try_again}</button>
       </div>
     );

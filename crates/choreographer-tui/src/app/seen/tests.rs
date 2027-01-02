@@ -93,14 +93,14 @@ fn without_previews_there_is_a_name_or_that_the_image_is_gone() {
     let temp = kept(&app, &["a.png"]);
     let (x, y) = find(&app, "Image 1");
     assert_eq!(y, find(&app, "Read an image").1 + 1);
-    let gone = "Image 2 is not kept any more";
+    let gone = "Image 2 is no longer available";
     assert_eq!(find(&app, gone).1, y);
     assert!(rows(&app).is_empty());
     assert_eq!(click_at(&mut app, x, y), [open(&temp, "a.png", "Image 1")]);
     // It can be removed while the user looks at it.
     fs::remove_file(temp.path().join("a.png")).unwrap();
     assert_eq!(click_at(&mut app, x, y), []);
-    let gone = "Image 1 is not kept any more";
+    let gone = "Image 1 is no longer available";
     assert_eq!(app.notice.as_deref(), Some(gone));
     find(&app, gone);
 }

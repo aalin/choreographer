@@ -31,7 +31,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, of: &Of, context: &Context, area: 
     draw_session(frame, app, context, rows.next(1));
     let Some(session) = &context.session else {
         let text = match &context.problem {
-            Some(problem) => format!("The context cannot be read: {problem}"),
+            Some(problem) => format!("The context cannot be loaded: {problem}"),
             None if context.is_empty => texts::context::EMPTY.into(),
             None => texts::context::READING.into(),
         };
@@ -115,7 +115,7 @@ fn notes(session: &SessionContext) -> Vec<String> {
         0 => {}
         1 => notes.push(texts::context::COMPACTED_ONCE.into()),
         times => notes.push(format!(
-            "Compacted {times} times. This is what is there since the last time"
+            "Compacted {times} times. This shows the context since the last time"
         )),
     }
     if session.is_incomplete {

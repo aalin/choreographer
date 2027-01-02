@@ -68,7 +68,7 @@ fn the_review_shows_what_is_recommended_now_and_why_the_work_came_back() {
         "Why: It is slow.",
         "You decide.",
         "sent this work back before",
-        "The view Output has all of it.",
+        "The Output view shows all of it.",
         "src/a.rs",
     ] {
         assert!(shown.contains(text), "{text} is missing in\n{shown}");

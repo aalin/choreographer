@@ -59,7 +59,7 @@ mod tests {
         let dismiss = [Action::Send(Command::DismissInstructions { path: path() })];
         let mut app = lacking(&[]);
         assert_eq!(click(&mut app, "ask the planner"), ask);
-        assert_eq!(click(&mut app, "never show"), dismiss);
+        assert_eq!(click(&mut app, "do not show again"), dismiss);
         assert_eq!(press(&mut app, 'A'), ask);
         assert_eq!(press(&mut app, 'D'), dismiss);
         press(&mut app, 'b');
@@ -81,7 +81,7 @@ mod tests {
         assert!(app.decisions().is_empty());
         for size in [(120, 40), (80, 24), (60, 24)] {
             button(&app, size, " A ask the planner ");
-            button(&app, size, " D never show ");
+            button(&app, size, " D do not show again ");
         }
 
         let mut small = lacking(&[]);

@@ -76,7 +76,7 @@ fn it_shows_the_parts_and_the_largest_items_of_a_session() {
     let mut app = details();
     assert_eq!(request(&press(&mut app, 'f')), None);
     sent(&mut app, 60);
-    has(&app, SIZES[0], &["Reading what the agent did"]);
+    has(&app, SIZES[0], &["Loading what the agent did"]);
     answer(&mut app, 60, 2);
     for size in SIZES {
         let texts = [
@@ -128,7 +128,7 @@ fn sessions_change_with_keys_and_buttons_and_late_answers_are_ignored() {
         assert_eq!(request(&press(&mut app, '[')), Some(0));
         sent(&mut app, 62);
         answer(&mut app, 61, 1);
-        has(&app, size, &["Reading what the agent did"]);
+        has(&app, size, &["Loading what the agent did"]);
         answer(&mut app, 62, 0);
         has(&app, size, &["1 of 3"]);
         assert_eq!(request(&click(&mut app, " ] Later ")), Some(1));

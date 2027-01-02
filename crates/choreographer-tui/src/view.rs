@@ -704,14 +704,14 @@ fn form_title(app: &App, form: &Form) -> String {
         Purpose::Rejection { .. } => texts::text_boxes::TITLE_REJECTION.into(),
         Purpose::RejectWork { assignment } => {
             let name = app.name(*assignment);
-            format!(" Why reject {name}? This may stay empty ")
+            format!(" Why reject {name}? You can leave it empty ")
         }
         Purpose::Hold { task } => {
-            format!(" Why put task {} on hold? This may stay empty ", task.0)
+            format!(" Why put task {} on hold? You can leave it empty ", task.0)
         }
         Purpose::Pause { assignment } => {
             let name = app.name(*assignment);
-            format!(" Why pause {name}? This may stay empty ")
+            format!(" Why pause {name}? You can leave it empty ")
         }
         Purpose::Worker { assignment } => {
             format!(" Write to the worker of {} ", app.name(*assignment))
@@ -2273,7 +2273,7 @@ pub(crate) mod tests {
         click(&mut app, "esc leave");
         assert_eq!(app.form, None);
         press(&mut app, 'n');
-        click(&mut app, "ctrl+u empty");
+        click(&mut app, "ctrl+u clear");
         assert_eq!(app.form.as_ref().unwrap().text(), "");
         click(&mut app, "esc leave");
         assert!(app.drafts.is_empty());
@@ -2464,7 +2464,7 @@ pub(crate) mod tests {
         let commands: Vec<_> = (1..=40).map(|id| format!("check: n{id}")).collect();
         let commands: Vec<_> = commands.iter().map(String::as_str).collect();
         let mut app = opened(ProjectState::Active, &commands);
-        click(&mut app, " t read on ");
+        click(&mut app, " t read more ");
         assert_eq!(app.confirming, None);
     }
 
@@ -2538,7 +2538,7 @@ pub(crate) mod tests {
         press(&mut app, 'g');
         assert_eq!(app.view(), View::Instructions);
         let shown = sized(&app, 90, 40);
-        for text in ["Waits for", "1 Task 1", "Likely changes", "src/app"] {
+        for text in ["Waits for", "1 Task 1", "Files likely to change", "src/app"] {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
         }
     }

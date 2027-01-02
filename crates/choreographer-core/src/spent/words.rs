@@ -129,7 +129,7 @@ pub fn notes(
         ));
     }
     if is_old {
-        notes.push("The newest numbers cannot be read, so these are older".into());
+        notes.push("The newest numbers cannot be loaded, so these are older".into());
     }
     notes
 }

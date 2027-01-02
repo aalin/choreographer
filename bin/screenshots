@@ -279,7 +279,7 @@ END
 phone review review <<'END'
 tap link "Inbox"
 tap "Store orders in the database"
-wait gone "Reading the changes"
+wait gone "Loading the changes"
 wait image "opened" nth 2
 END
 

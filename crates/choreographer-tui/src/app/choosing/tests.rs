@@ -255,7 +255,7 @@ fn the_button_names_the_place_to_which_enter_leads() {
     paste(&mut later, "Shop");
     key(&mut later, KeyCode::Enter);
     assert_eq!(position(&later), None);
-    click_text(&mut later, LARGE, "enter Go to what is missing");
+    click_text(&mut later, LARGE, "enter Go to the missing answer");
     assert_eq!(position(&later), Some(0));
     // It answers the last open question itself.
     click_text(&mut later, LARGE, "enter Check your answers");
@@ -361,7 +361,7 @@ fn a_choice_that_is_not_open_is_dropped_with_its_question() {
     press(&mut app, '2');
     key(&mut app, KeyCode::Esc);
     change(&mut app, AssignmentState::Running, None);
-    assert!(app.notice.clone().unwrap().contains("was dropped"));
+    assert!(app.notice.clone().unwrap().contains("was discarded"));
     assert!(!app.has_unsent());
 }
 
@@ -537,7 +537,7 @@ fn all_buttons_react_in_a_narrow_pane() {
         app
     };
     let mut app = second();
-    click_text(&mut app, narrow, "On or off");
+    click_text(&mut app, narrow, "Select or unse");
     assert!(app.choosing().unwrap().choice.chosen(1).is_some());
     click_text(&mut app, narrow, "Back");
     assert_eq!(app.choosing().unwrap().choice.position(), Some(0));

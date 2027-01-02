@@ -84,7 +84,7 @@ fn work_that_goes_on_comes_before_merged_work_and_states_limit_the_result() {
     key(&mut app, KeyCode::Esc);
     find(&mut app, "xyz");
     let shown = sized(&app, SIZE.0, SIZE.1);
-    assert!(shown.contains("No task matches."), "{shown}");
+    assert!(shown.contains("No tasks found."), "{shown}");
 }
 
 #[test]

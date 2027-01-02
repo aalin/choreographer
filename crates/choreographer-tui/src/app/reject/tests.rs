@@ -41,7 +41,7 @@ fn a_reason_is_written_beside_the_review_and_kept_until_it_is_sent() {
     assert_eq!(press(&mut app, 'x'), []);
     assert_eq!(app.view(), View::Review);
     let shown = sized(&app, SIZE.0, SIZE.1);
-    assert!(shown.contains("This may stay empty"), "{shown}");
+    assert!(shown.contains("You can leave it empty"), "{shown}");
     app.update(Message::Paste("Too complicated".into()));
     key(&mut app, KeyCode::Esc);
     let shown = sized(&app, 200, 60);

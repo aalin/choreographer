@@ -90,7 +90,7 @@ fn views() -> Vec<(Scrolled, App, &'static str, &'static str)> {
     while app.view() != View::Instructions {
         press(&mut app, 'v');
     }
-    views.push((Scrolled::Details, app, "Line 1.", "The planner writes it"));
+    views.push((Scrolled::Details, app, "Line 1.", "The planner writes them"));
 
     let mut app = working(vec![crate::app::tests::assignment(
         1,
@@ -316,7 +316,7 @@ fn a_text_that_was_dragged_over_quickly_is_not_read() {
     let area = bar(&app, Scrolled::Notices).area;
     act(&mut app, DOWN, (area.x, area.y));
     let shown = act(&mut app, DRAG, (area.x, SIZE.1));
-    assert!(shown.contains("Line 40.") && shown.contains(" t read on "));
+    assert!(shown.contains("Line 40.") && shown.contains(" t read more "));
     act(&mut app, UP, (area.x, SIZE.1));
     let text = app.notice_text();
     assert!(!app.notices.is_complete(&text));

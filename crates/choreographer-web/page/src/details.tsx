@@ -95,7 +95,7 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
         : "";
   const actions = (
     <>
-      <p key="problem" class={COLORS.bad} role="alert">{problem && `The details could not be read. ${problem}`}</p>
+      <p key="problem" class={COLORS.bad} role="alert">{problem && `The details could not be loaded. ${problem}`}</p>
       <p key="notice" class={COLORS.quiet} role="status">{notice}</p>
       {problem && canRead && <button key="again" class={keys.key} type="button" onClick={readAgain}>{texts.buttons.try_again}</button>}
       {!isGone && need && <Decide project={project.id} view={view} need={need} isHanded={!!handed} />}
@@ -342,7 +342,7 @@ function useIsCut(text: string | undefined): [RefObject<HTMLHeadingElement | nul
 
 type Read = {
   details?: TaskDetails;
-  /** Why they could not be read. The last ones stay. */
+  /** Why they could not be loaded. The last ones stay. */
   problem?: string;
   /** Its texts are different from those that the user saw first. */
   isNewer?: boolean;

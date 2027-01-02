@@ -97,7 +97,7 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
     const read = (before: number | null, known: List | undefined) => {
       stop = ask({ type: "read_settled", project, before }, (answer) => {
         if (answer?.type !== "settled") {
-          return setProblem(`The decisions could not be read. ${(answer && problemIn(answer)?.[1]) ?? NO_ANSWER}`);
+          return setProblem(`The decisions could not be loaded. ${(answer && problemIn(answer)?.[1]) ?? NO_ANSWER}`);
         }
         const now = joined(known, answer);
         const end = now.entries.at(-1)?.id;

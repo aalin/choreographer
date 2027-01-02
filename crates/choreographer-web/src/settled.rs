@@ -265,7 +265,7 @@ fn entry(one: &Settled) -> Decision {
         } => {
             let what = match is_approved {
                 true => "Approved the approach",
-                false => "Asked for changes of the approach",
+                false => "Requested changes to the approach",
             };
             (Some(format!("{what}, version {version}")), &**comment, "")
         }

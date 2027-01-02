@@ -59,7 +59,7 @@ fn notes_say_what_the_numbers_leave_out() {
         [
             "\u{2265} at least: 2 runs have no known cost, 1 run goes on",
             "1,200 older runs are not included, because there are too many",
-            "The newest numbers cannot be read, so these are older",
+            "The newest numbers cannot be loaded, so these are older",
         ]
     );
     assert_eq!(

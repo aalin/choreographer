@@ -492,7 +492,7 @@ impl App {
             } else {
                 if !kept.is_sent && kept.over.is_none() {
                     if kept.choice.is_touched() {
-                        self.notice = Some(format!("{over}. Your choice was dropped"));
+                        self.notice = Some(format!("{over}. Your choice was discarded"));
                     } else if is_open {
                         self.notice = Some(over.into());
                     }

@@ -87,7 +87,7 @@ pub fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
     draw_title(frame, app, rows.next(1));
     let Some(numbers) = &app.spent.numbers else {
         let text = match &app.spent.problem {
-            Some(problem) => format!("The numbers cannot be read: {problem}"),
+            Some(problem) => format!("The numbers cannot be loaded: {problem}"),
             None => texts::usage::LOADING.into(),
         };
         rows.next(1);
