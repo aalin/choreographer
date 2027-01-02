@@ -1,6 +1,7 @@
 // The notifications of this device: what the user wants, what the browser allows, and what the
 // server knows. `notifications.tsx` shows it, and `worker/worker.ts` shows the notifications.
 
+import texts from "../../../choreographer-texts/texts.json" with { type: "json" };
 import { isPaired, request } from "./api";
 import { hold } from "./latest";
 import { problemIn } from "./status";
@@ -19,28 +20,28 @@ const STARTING = 10_000;
 /** The server sends a later test after 10 seconds, and then waits for the answer. */
 const LOOK_AGAIN = 3_000;
 
-const NO_ANSWER = "The server did not answer. Try again.";
+const NO_ANSWER = texts.connection.no_answer_try_again.web;
 const NOT_REACHED =
-  'Your browser could not reach its push service. In Brave, turn on "Use Google services for push messaging" under Settings, Privacy and security. Then close Brave completely and open it again.';
-const NO_WORKER = "The page is not ready for this yet. Close it, open it again, and try once more.";
+  texts.notification_settings.no_push_service.web;
+const NO_WORKER = texts.notification_settings.not_ready.web;
 const DENIED =
-  "Notifications are blocked for this page. Allow them in the site settings of your browser, then turn this on again.";
-const NOT_ALLOWED = "Your browser did not get the permission. Turn it on again and choose Allow.";
+  texts.notification_settings.blocked.web;
+const NOT_ALLOWED = texts.notification_settings.not_allowed.web;
 
 /** Something that the user can read. */
 class Problem extends Error {}
 
 /** Why this browser or this address can have none, whatever the user does here. */
 function impossible(): string | undefined {
-  if (isLocal) return "Not available at localhost. Open the page through Tailscale.";
+  if (isLocal) return texts.notification_settings.at_localhost.web;
   if ("serviceWorker" in navigator && "PushManager" in window && "Notification" in window) return;
   // An iPad says that it is a Mac.
   const isApple = /iPhone|iPad/.test(navigator.userAgent)
     || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const isInstalled = matchMedia("(display-mode: standalone)").matches;
   return isApple && !isInstalled
-    ? "Add this page to your home screen first, and open it from there."
-    : "This browser cannot receive notifications.";
+    ? texts.notification_settings.not_installed.web
+    : texts.notification_settings.unsupported.web;
 }
 
 async function ask(asked: AskNotifications): Promise<Notifications> {

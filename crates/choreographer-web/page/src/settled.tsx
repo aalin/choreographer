@@ -22,9 +22,7 @@ import { COLORS, problemIn } from "./status";
 import type { Block, Decision, FromPage, ProjectId, Section, SentBack, TaskDetails, TaskId } from "./types";
 import { dayName, timeOf } from "./when";
 
-const NO_ANSWER = "The server did not answer.";
-const NOTHING = "Connected agents have decided nothing yet. If you allow them to answer questions, to approve " +
-  "approaches or to review finished work, you see here what they decided and why.";
+const NO_ANSWER = texts.connection.no_answer.web;
 
 /** In all views of the plan, while there is something new. */
 export function NewDecisions({ place, unread }: { place: Route; unread: number }) {
@@ -39,7 +37,7 @@ export function NewDecisions({ place, unread }: { place: Route; unread: number }
 export function AllDecisions({ place }: { place: Route }) {
   return (
     <PageLink class={styles.all} to={{ ...place, decisions: true }}>
-      <AgentIcon />Decisions of connected agents
+      <AgentIcon />{texts.decisions.window.web}
     </PageLink>
   );
 }
@@ -135,13 +133,13 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
     content.current?.focus({ preventScroll: true });
   };
   const inPlan = new Set(sections?.flatMap(({ open, finished }) => [...open, ...finished].map(({ task }) => task)));
-  const notice = isStopped ? "The project is stopped. Start it to see the decisions." : "";
+  const notice = isStopped ? texts.decisions.stopped.web : "";
   const actions = (
     <>
       <p key="problem" class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>
       <p key="notice" class={COLORS.quiet} role="status">{notice}</p>
       {problem && canRead && (
-        <button key="again" class={keys.key} type="button" onClick={() => setAttempt((last) => last + 1)}>Try again</button>
+        <button key="again" class={keys.key} type="button" onClick={() => setAttempt((last) => last + 1)}>{texts.buttons.try_again}</button>
       )}
       {waiting > 0 && (
         <button key="newer" class={keys.key} type="button" onClick={showNewer}>Show {waiting} newer</button>
@@ -160,10 +158,10 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
     </>
   );
   return (
-    <Sheet frame={frame} icon="decisions" name="Decisions" actions={actions} content={content} isPlaceKept>
-      <h1 class={headings.title}>Decisions of connected agents</h1>
-      {!list && canRead && !problem && <p class={COLORS.quiet}>Reading the decisions...</p>}
-      {list && !first && <p class={COLORS.quiet}>{NOTHING}</p>}
+    <Sheet frame={frame} icon="decisions" name={texts.decisions.tab} actions={actions} content={content} isPlaceKept>
+      <h1 class={headings.title}>{texts.decisions.window.web}</h1>
+      {!list && canRead && !problem && <p class={COLORS.quiet}>{texts.decisions.reading}</p>}
+      {list && !first && <p class={COLORS.quiet}>{texts.decisions.empty}</p>}
       <ul>
         {entries.map((one) => (
           <Entry
@@ -198,10 +196,9 @@ function Entry({ project, decision, place, inPlan, canMark, onRead }: EntryProps
   const { who, at, tasks, idea, about, decided, comment, changes, question, answer, has_several, reason, is_read } = decision;
   const [task] = tasks;
   const isSingle = tasks.length === 1 && task !== undefined && inPlan.has(task);
-  const s = has_several ? "s" : "";
   return (
     <li class={boxes.box}>
-      <Who words={who} at={at}>{!is_read && <span class={styles.unread}>● New</span>}</Who>
+      <Who words={who} at={at}>{!is_read && <span class={styles.unread}>{texts.decisions.new.web}</span>}</Who>
       {isSingle || idea !== null
         ? (
           <PageLink
@@ -219,16 +216,16 @@ function Entry({ project, decision, place, inPlan, canMark, onRead }: EntryProps
         )}
       {decided && <p class={`can-select ${styles.decided}`}>{decided}</p>}
       <Texts
-        texts={[
-          ["Comment", comment],
-          ["Changes", changes],
-          [`Question${s}`, question],
-          [`Answer${s}`, answer],
-          ["Reason", reason],
+        named={[
+          [texts.decisions.comment, comment],
+          [texts.decisions.changes, changes],
+          [has_several ? texts.decisions.questions : texts.decisions.question, question],
+          [has_several ? texts.decisions.answers : texts.decisions.answer, answer],
+          [texts.decisions.reason, reason],
         ]}
       />
       {!is_read && (
-        <button class={`${keys.key} ${styles.read}`} type="button" disabled={!canMark} onClick={onRead}>Mark as read</button>
+        <button class={`${keys.key} ${styles.read}`} type="button" disabled={!canMark} onClick={onRead}>{texts.decisions.mark_as_read}</button>
       )}
     </li>
   );
@@ -244,8 +241,8 @@ function Who({ words, at, children }: { words: string; at?: number; children?: C
 }
 
 /** Those that are not empty, each below its name. */
-function Texts({ texts }: { texts: [string, Block[]][] }) {
-  return texts.map(([name, blocks]) =>
+function Texts({ named }: { named: [string, Block[]][] }) {
+  return named.map(([name, blocks]) =>
     blocks.length > 0 && (
       <div key={name} class={styles.text}>
         <h2 class={headings.label}>{name}</h2>
@@ -286,8 +283,8 @@ function Older({ project, canRead, before, onRead }: OlderProps) {
   return (
     <div ref={place} class={styles.older}>
       {hasFailed
-        ? <button class={keys.key} type="button" disabled={!canRead} onClick={() => setFailed(false)}>Show older ones</button>
-        : <p class={COLORS.quiet}>Reading older ones...</p>}
+        ? <button class={keys.key} type="button" disabled={!canRead} onClick={() => setFailed(false)}>{texts.decisions.show_older_button.web}</button>
+        : <p class={COLORS.quiet}>{texts.decisions.loading_older}</p>}
     </div>
   );
 }
@@ -297,25 +294,25 @@ export function DecidedByAgents({ details: { approach, answered, reviewed } }: {
   if (!approach && answered.length === 0 && reviewed.length === 0) return null;
   return (
     <section class={headings.part}>
-      <h2 class={headings.section}>Decisions of connected agents</h2>
+      <h2 class={headings.section}>{texts.decisions.window.web}</h2>
       <ul>
         {approach && (
           <li key="approach" class={boxes.box}>
             <Who words={approach.words} />
-            <Texts texts={[["Comment", approach.comment], ["Answers", approach.answers]]} />
+            <Texts named={[[texts.decisions.comment, approach.comment], [texts.decisions.answers, approach.answers]]} />
             <Fold title={`The approach, version ${approach.version}`} blocks={approach.text} />
           </li>
         )}
         {answered.map(({ words, at, question, answer, reason }, index) => (
           <li key={index} class={boxes.box}>
             <Who words={words} at={at} />
-            <Texts texts={[["Question", question], ["Answer", answer], ["Reason", reason]]} />
+            <Texts named={[[texts.decisions.question, question], [texts.decisions.answer, answer], [texts.decisions.reason, reason]]} />
           </li>
         ))}
         {reviewed.map(({ words, at, changes, reason }, index) => (
           <li key={`review ${index}`} class={boxes.box}>
             <Who words={words} at={at} />
-            <Texts texts={[["Changes", changes], ["Reason", reason]]} />
+            <Texts named={[[texts.decisions.changes, changes], [texts.decisions.reason, reason]]} />
           </li>
         ))}
       </ul>

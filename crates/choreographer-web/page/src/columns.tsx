@@ -3,6 +3,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./columns.module.css";
 import { FileRow, ShortName, useNearRows } from "./file-tree";
 import { BackIcon } from "./icons";
@@ -235,7 +236,7 @@ function ColumnPart(props: PartProps) {
         ref={all}
         class={styles.rows}
         role="tree"
-        aria-label={name || "Files"}
+        aria-label={name || texts.places.files.web}
         style={{ height: `${rows.length * height}px` }}
         onKeyDown={onKeyDown}
         onFocusIn={({ target }) => {

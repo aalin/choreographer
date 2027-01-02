@@ -2,6 +2,7 @@
 // reads what the server says about them, and opens none by itself, because that can start work.
 
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { BarRow } from "./bar";
 import { useCovered } from "./covered";
 import { type Card, waitsForUser } from "./decided";
@@ -89,17 +90,17 @@ export function Inbox({ isShown, current, cards, viewOf, opening, problem, onLis
   const before = useMemo(() => (isListed || current === undefined ? undefined : known(current).project), [isListed, current, isShown]);
   useTop("inbox", {
     ...(current === undefined
-      ? { title: "Projects", state: projects ? countOf(projects) : now[1], status: now }
+      ? { title: texts.projects.title.web, state: projects ? countOf(projects) : now[1], status: now }
       : topOf(project ?? before, now)),
     limits,
     areLimitsOld,
   });
   return (
-    <main ref={page} class={styles.page} aria-label="Inbox">
+    <main ref={page} class={styles.page} aria-label={texts.places.inbox.web}>
       <BarRow bar={title}>
         {project && (
-          <div class={views.switch} role="group" aria-label="What the Inbox shows">
-            <ScopeButton name="All projects" cards={all} isChosen={scope === "all"} onChoose={() => choose("all")} />
+          <div class={views.switch} role="group" aria-label={texts.inbox.what_it_shows.web}>
+            <ScopeButton name={texts.inbox.all_projects_button.web} cards={all} isChosen={scope === "all"} onChoose={() => choose("all")} />
             <ScopeButton name={nameOf(project)} cards={own} isChosen={scope === "current"} onChoose={() => choose("current")} />
           </div>
         )}
@@ -112,19 +113,19 @@ export function Inbox({ isShown, current, cards, viewOf, opening, problem, onLis
   );
 
   function nothing(): NothingProps {
-    if (projects?.length === 0) return { title: "No projects yet.", text: "Open one with Choreographer on your computer." };
+    if (projects?.length === 0) return { title: texts.projects.empty.web, text: texts.projects.how_to_open.web };
     if (!open) return isLost ? {} : { isUnknown: true };
     if (opening !== undefined && opening === current) return { title: `Opening ${project ? nameOf(project) : "the project"}...` };
     if (current !== undefined && open.length > 0) {
-      return { title: "Nothing needs you.", text: scope === "all" ? "Nothing waits in your open projects." : `Nothing waits in ${nameOf(project!)}.`, isGood: true };
+      return { title: texts.inbox.empty.web, text: scope === "all" ? texts.inbox.empty_in_all.web : `Nothing waits in ${nameOf(project!)}.`, isGood: true };
     }
     // It is not known what waits, so this must not say that nothing does.
     const isOnlyOther = scope === "current" && waiting.projects?.length !== 0;
     return {
-      title: isOnlyOther ? `${nameOf(project!)} is not open.` : open.length > 0 ? "No project is open on this device." : "No project is open.",
+      title: isOnlyOther ? `${nameOf(project!)} is not open.` : open.length > 0 ? texts.inbox.not_open_here.web : texts.inbox.none_open.web,
       text: project?.state === "stopped"
         ? `${nameOf(project)} is stopped. Start it, or choose another project, to see what needs you.`
-        : "Choose one to see what needs you.",
+        : texts.inbox.choose_project.web,
       hasButton: true,
     };
   }
@@ -161,7 +162,7 @@ function Nothing({ title, text, isGood, isUnknown, hasButton }: NothingProps) {
     <div class={styles.nothing}>
       <h2 class={isGood ? COLORS.good : undefined}>{isGood && <TickIcon />}{title}</h2>
       {text && <p class={COLORS.quiet}>{text}</p>}
-      {hasButton && <PageLink class={keys.key} to={PROJECTS}>Show the projects</PageLink>}
+      {hasButton && <PageLink class={keys.key} to={PROJECTS}>{texts.inbox.show_projects_button.web}</PageLink>}
     </div>
   );
 }
@@ -185,7 +186,7 @@ function Cards({ cards, projects, viewOf }: Pick<Props, "cards" | "viewOf"> & { 
           />
         ))}
       </ul>
-      {cards.some((card) => !routeTo(card)) && <p class={styles.hint}>You decide about cards without › in the TUI.</p>}
+      {cards.some((card) => !routeTo(card)) && <p class={styles.hint}>{texts.inbox.decide_in_tui.web}</p>}
     </>
   );
 }

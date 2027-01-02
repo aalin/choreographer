@@ -3,6 +3,7 @@
 
 import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { follow } from "./finger";
 import { useIsKeyboardOpen } from "./keyboard";
 import { isCalm, Movement, type Part } from "./motion";
@@ -203,7 +204,7 @@ export function Places({ stops, current, project, own, onArrive, children }: Pro
     <div class={styles.page}>
       <div ref={all} class={`${styles.places} ${isKeyboardOpen ? styles.withoutBar : ""}`}>{children}</div>
       {stops.length > 1 && (
-        <nav class={styles.bar} aria-label="Places" hidden={isKeyboardOpen}>
+        <nav class={styles.bar} aria-label={texts.places.label.web} hidden={isKeyboardOpen}>
           <ul class={styles.stops}>
             {stops.map((stop, index) => (
               <li key={stop.name} class={styles.stop}>

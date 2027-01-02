@@ -4,6 +4,7 @@
 
 import type { JSX } from "preact";
 import { useLayoutEffect, useReducer, useRef } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { Bar } from "./bar";
 import * as styles from "./bar.module.css";
 import { useKeyboard } from "./keyboard";
@@ -61,7 +62,7 @@ export function useTop(source: HeaderSource, top: Top) {
 export function topOf(project: Project | undefined, status: Status): Top {
   return {
     project,
-    title: project ? nameOf(project) : "Project",
+    title: project ? nameOf(project) : texts.projects.unknown.web,
     state: project ? stateOf(project) : status[1],
     stateColor: COLORS[project ? STATES[project.state][0] : "quiet"],
     status,

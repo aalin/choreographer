@@ -853,8 +853,8 @@ fn add_architect(
     let since = app.architect_asked()?;
     let thinks = app.architect_thinks();
     let text = match thinks {
-        true => "The architect is thinking",
-        false => "Waiting for the architect",
+        true => texts::architect::THINKING,
+        false => texts::architect::WAITING,
     };
     let mut line = status_line(app, text, Some(since), theme::ARCHITECT, width);
     if !thinks {
@@ -901,7 +901,7 @@ fn doing_now(app: &App, width: usize) -> Vec<Line<'static>> {
     };
     let text = match &now.running {
         Some(line) => doing(line, &project.path),
-        None => "Thinking".into(),
+        None => texts::conversation::THINKING.into(),
     };
     let color = theme::PLANNER;
     let mut line = status_line(app, &text, Some(now.since), color, width);

@@ -6,6 +6,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { ask } from "./api";
 import * as bars from "./bar.module.css";
 import { Camera } from "./camera";
@@ -70,7 +71,7 @@ export function GraphPage({ isOpen, hasKeys, isReplaced, project, ...props }: Pr
   return (
     <ViewPart
       {...{ isOpen, hasKeys, isReplaced, project }}
-      name="Graph"
+      name={texts.views.graph.web}
       // The boxes move in all directions.
       canSwipe={mode === "rows"}
       onKey={(event) => onKey.current?.(event)}
@@ -111,7 +112,7 @@ function useArrangement(project: ProjectId, mark: number | undefined, finished: 
       setRead((last) =>
         answer?.type === "graph"
           ? { graph: answer.graph, hasFinished: finished }
-          : { ...last, problem: (answer && problemIn(answer)?.[1]) ?? "The server did not answer." }));
+          : { ...last, problem: (answer && problemIn(answer)?.[1]) ?? texts.connection.no_answer.web }));
   }, [project, mark, finished, canRead, attempt]);
   return [read, () => setAttempt((last) => last + 1)] as const;
 }
@@ -200,12 +201,12 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, is
   const count = heard.sections?.reduce((sum, one) => sum + one.finished.filter(({ task }) => task !== null).length, 0);
   const isReading = finished !== read.hasFinished;
   const text = isStopped
-    ? "The project is stopped. Start it to see its tasks."
+    ? texts.plan.stopped.web
     : graph
-      ? graph.boxes.length === 0 && (read.hasFinished || !count ? "There are no tasks yet." : "All tasks are finished.")
+      ? graph.boxes.length === 0 && (read.hasFinished || !count ? texts.plan.empty.web : texts.graph.all_finished.web)
       : !isCurrent
-        ? "The graph is here as soon as the page is connected."
-        : !read.problem && "Reading the graph...";
+        ? texts.graph.not_connected.web
+        : !read.problem && texts.graph.reading.web;
   const chosenOne = selected === undefined ? undefined : shown.get(keyOf(selected, null));
   const around = { behind, top, low };
   const modeProps: ModeProps = {
@@ -232,7 +233,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, is
               </button>
             )}
             <Round
-              name={other === "rows" ? "Show one task per row" : "Show from left to right"}
+              name={other === "rows" ? texts.graph.as_rows_button.web : texts.graph.as_boxes_button.web}
               onClick={() => onMode(other)}
             >
               {other === "rows" ? <RowsIcon /> : <GraphIcon />}
@@ -242,7 +243,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, is
         {read.problem && isCurrent && !isStopped && (
           <div class={styles.problem}>
             <p class={COLORS.bad} role="alert">The graph could not be read. {read.problem}</p>
-            <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
+            <button class={keys.key} type="button" onClick={readAgain}>{texts.buttons.try_again}</button>
           </div>
         )}
       </div>
@@ -250,9 +251,9 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, is
       <div ref={low} class={styles.low}>
         {mode === "boxes" && graph && graph.boxes.length > 0 && (
           <div ref={buttons} class={styles.zoom}>
-            <Round name="Zoom in" onClick={() => handle.current?.zoomBy?.(STEP)}><PlusIcon /></Round>
-            <Round name="Zoom out" onClick={() => handle.current?.zoomBy?.(1 / STEP)}><MinusIcon /></Round>
-            <Round name="Show all" onClick={() => handle.current?.showAll?.()}><AllIcon /></Round>
+            <Round name={texts.graph.zoom_in_button} onClick={() => handle.current?.zoomBy?.(STEP)}><PlusIcon /></Round>
+            <Round name={texts.graph.zoom_out_button} onClick={() => handle.current?.zoomBy?.(1 / STEP)}><MinusIcon /></Round>
+            <Round name={texts.graph.show_all_button} onClick={() => handle.current?.showAll?.()}><AllIcon /></Round>
           </div>
         )}
         <div ref={bottom} class={styles.bottom} aria-live="polite">
@@ -582,7 +583,7 @@ function Chosen({ project, task, item, section, icon, state, related }: ChosenPr
         {milestone && <span class={COLORS.quiet}>{milestone}</span>}
         <span class={`${styles.does} ${colorOf(icon)}`}>{state}</span>
         <Legend related={related} />
-        <span class={styles.more}>Details ›</span>
+        <span class={styles.more}>{texts.graph.details_button.web}</span>
       </span>
     </PageLink>
   );

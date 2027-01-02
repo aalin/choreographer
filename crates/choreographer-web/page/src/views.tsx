@@ -4,6 +4,7 @@
 
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { BoardIcon, GraphIcon, ListIcon } from "./icons";
 import { PageLink } from "./links";
 import { Movement } from "./motion";
@@ -12,9 +13,9 @@ import type { ProjectId } from "./types";
 import * as styles from "./views.module.css";
 
 const VIEWS: [ViewName | undefined, string, () => JSX.Element][] = [
-  [undefined, "List", ListIcon],
-  ["board", "Board", BoardIcon],
-  ["graph", "Graph", GraphIcon],
+  [undefined, texts.views.list.web, ListIcon],
+  ["board", texts.buttons.board, BoardIcon],
+  ["graph", texts.views.graph.web, GraphIcon],
 ];
 
 export function ViewSwitch({ project, view }: { project: ProjectId; view: ViewName | undefined }) {
@@ -25,7 +26,7 @@ export function ViewSwitch({ project, view }: { project: ProjectId; view: ViewNa
     nav.current!.querySelector<HTMLElement>("[aria-current]")!.focus({ preventScroll: true });
   }, [view]);
   return (
-    <nav ref={nav} class={styles.switch} aria-label="Views">
+    <nav ref={nav} class={styles.switch} aria-label={texts.views.label.web}>
       {VIEWS.map(([one, name, ViewIcon]) => (
         <PageLink key={name} class={styles.link} to={{ project, view: one }} isBeside isCurrent={one === view}>
           <ViewIcon />{name}

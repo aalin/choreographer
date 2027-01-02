@@ -2,6 +2,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import type { Told } from "./arrived";
 import { blocksOf } from "./code";
 import * as headings from "./headings.module.css";
@@ -15,9 +16,14 @@ import { questionIn, saidIn } from "./to-architect";
 import type { Block, Icon, Message } from "./types";
 import { timeOf } from "./when";
 
-const NAMES = { user: "You", planner: "Planner", agent: "Connected agent", architect: "Architect" };
+const NAMES = {
+  user: texts.conversation.you,
+  planner: texts.conversation.planner,
+  agent: texts.conversation.connected_agent,
+  architect: texts.conversation.architect,
+};
 
-const TO_ARCHITECT = "You ask the architect";
+const TO_ARCHITECT = texts.conversation.to_architect;
 
 /** The others have the color of the agent that the conversation is with. */
 const LOOKS: Partial<Record<keyof typeof NAMES, string>> = {
@@ -100,19 +106,19 @@ export function Said({ place, agent, message, isFirst, answer, state }: SaidProp
             {part.options.map((option, index) => (
               <li key={index}>
                 <Markdown blocks={option.title} />
-                {option.is_recommended && <span class={styles.star}>★ Recommended</span>}
+                {option.is_recommended && <span class={styles.star}>{texts.conversation.recommended.web}</span>}
               </li>
             ))}
           </ol>
         </div>
       ))}
-      {message.is_unfinished && <p class={styles.unfinished}>○ Not finished</p>}
+      {message.is_unfinished && <p class={styles.unfinished}>{texts.conversation.unfinished.web}</p>}
       {answer}
     </Bubble>
   );
 }
 
-const UNKNOWN = "Nobody knows whether it has arrived. If it has, it shows up here as sent.";
+const UNKNOWN = texts.conversation.maybe_arrived.web;
 
 /** A message on its way, or one that was not sent. */
 export function OnItsWay({ told, isFirst, unknown = UNKNOWN, onTakeBack }: {
@@ -125,7 +131,7 @@ export function OnItsWay({ told, isFirst, unknown = UNKNOWN, onTakeBack }: {
   const { phase, text, images, at, problem } = told;
   // Like the server, or it would jump when it arrives.
   const blocks = useMemo(() => blocksOf(saidIn(text)), [text]);
-  const again = <button class={styles.again} type="button" onClick={onTakeBack}>Write again</button>;
+  const again = <button class={styles.again} type="button" onClick={onTakeBack}>{texts.conversation.write_again_button}</button>;
   const foot = {
     waiting: "○ Sending",
     sending: "○ Sending",

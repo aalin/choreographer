@@ -3,6 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { Component } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as code from "./changes.module.css";
 import { drawCode, indentOf, PART, useParts, usePresses } from "./changes";
 import * as styles from "./file-content.module.css";
@@ -68,9 +69,9 @@ export function FileContent({ project, path, view, line, lastLine, isFromReview,
     );
     return (
       <>
-        <div class={`${views.switch} ${styles.choice}`} role="group" aria-label="How to show this file">
-          {isMarkdown ? button("Formatted", false) : button("Picture", false)}
-          {button("Source", true)}
+        <div class={`${views.switch} ${styles.choice}`} role="group" aria-label={texts.files.how_to_show.web}>
+          {isMarkdown ? button(texts.files.formatted_button.web, false) : button(texts.files.picture_button.web, false)}
+          {button(texts.files.source_button.web, true)}
         </div>
         {isSource
           ? source
@@ -86,7 +87,7 @@ export function FileContent({ project, path, view, line, lastLine, isFromReview,
       <p>{sentenceOf(content)}</p>
       {size !== null && content.type !== "text" && <p class={COLORS.quiet}>{sizeOf(size)}</p>}
       {content.type === "missing" && (
-        <button class={keys.key} type="button" onClick={onBack}>Show all files</button>
+        <button class={keys.key} type="button" onClick={onBack}>{texts.files.show_all_button.web}</button>
       )}
     </div>
   );
@@ -104,17 +105,17 @@ function WholePicture({ here, size }: { here: FilePlace; size: number | null }) 
 function sentenceOf(content: Exclude<Content, { type: "image" }>): ComponentChildren {
   switch (content.type) {
     case "text":
-      return "This file is empty.";
+      return texts.files.empty_file.web;
     case "too_large":
-      return "This file is too large to show.";
+      return texts.files.too_large.web;
     case "binary":
-      return "This file is neither text nor an image.";
+      return texts.files.binary.web;
     case "link":
       return <>This is a symbolic link to <code>{content.target}</code>.</>;
     case "submodule":
       return <>This is a submodule at the commit <code>{content.commit}</code>.</>;
     case "missing":
-      return "This file is not on the branch choreographer/integration, or not any more.";
+      return texts.files.missing.web;
   }
 }
 
@@ -196,7 +197,7 @@ function CodeLines({ lines, first = NaN, last = NaN, onAsk }: LinesProps) {
             marked={marked !== undefined && marked > start && marked <= start + PART ? marked : undefined}
           />
         ))}
-        {!isComplete && <div ref={end} class={code.end}>More lines follow...</div>}
+        {!isComplete && <div ref={end} class={code.end}>{texts.files.more_lines.web}</div>}
       </div>
       {marked !== undefined && (
         <button

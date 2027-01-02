@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { pair } from "./api";
 import * as centred from "./centred.module.css";
 import * as keys from "./keys.module.css";
@@ -13,9 +14,9 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
     setProblem("");
     try {
       if (await pair(code)) return onPaired();
-      setProblem("This code is wrong or not valid any more. Press enter in the terminal for a new one.");
+      setProblem(texts.pairing.wrong_code.web);
     } catch {
-      setProblem("The server cannot be reached.");
+      setProblem(texts.pairing.not_reached.web);
     }
   };
   return (
@@ -36,7 +37,7 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
           spellcheck={false}
           required
         />
-        <button class={keys.go} type="submit">Connect this device</button>
+        <button class={keys.go} type="submit">{texts.pairing.connect_button.web}</button>
         <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       </form>
     </main>

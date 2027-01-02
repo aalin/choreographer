@@ -1,4 +1,5 @@
 import type { RefObject } from "preact";
+import texts from "../../../choreographer-texts/texts.json";
 import { AttachButton, Previews, useGiven } from "./attach";
 import { SendIcon } from "./icons";
 import type { Outbox } from "./outbox";
@@ -30,22 +31,22 @@ type Props = {
   onSend: () => void;
 };
 
-const TO_ARCHITECT = "Ask the architect";
+const TO_ARCHITECT = texts.text_boxes.title_for_architect;
 
 /** The field for a message. Enter makes a new line, because phones have no other key for it. Ctrl+Enter sends. */
 export function Write({ place, outbox, field, page, isCurrent, label, architect, isAsked, why, onSend }: Props) {
   const { text, images, isReady } = outbox;
   const isEmpty = !text.trim() && images.length === 0;
   const isLong = outbox.isTooLong;
-  const problem = isLong ? "This is too long to send at once. Send it in parts." : outbox.problem;
+  const problem = isLong ? texts.text_boxes.too_long.web : outbox.problem;
   const isForArchitect = questionIn(text) !== undefined;
   const refusal = isCurrent ? refusalOf(text, architect, isAsked) : undefined;
   const canSend = isCurrent && !isEmpty && !isLong && isReady && !refusal;
   const add = (files: File[]) => outbox.add(files);
   useGiven(page, add);
   const notice = !isReady
-    ? "Preparing the images."
-    : isEmpty || isCurrent ? refusal ?? why(isForArchitect) : "You can send it when the page is connected.";
+    ? texts.text_boxes.preparing_images.web
+    : isEmpty || isCurrent ? refusal ?? why(isForArchitect) : texts.connection.cannot_send.web;
   return (
     <form
       class={styles.write}
@@ -80,8 +81,8 @@ export function Write({ place, outbox, field, page, isCurrent, label, architect,
           button={
             <button
               class={`${styles.send} ${isEmpty ? styles.gone : ""} ${isForArchitect ? styles.toArchitect : ""}`}
-              aria-label="Send"
-              title="Send (Ctrl+Enter)"
+              aria-label={texts.buttons.send.web}
+              title={texts.text_boxes.send_button.web}
               aria-keyshortcuts="Control+Enter Meta+Enter"
               disabled={!canSend}
               // The field keeps the focus, and so the keyboard stays.

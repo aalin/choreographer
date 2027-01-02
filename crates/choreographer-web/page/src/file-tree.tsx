@@ -3,6 +3,7 @@
 
 import type { JSX, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./file-tree.module.css";
 import { FileIcon, FolderIcon, LinkIcon, SubmoduleIcon } from "./icons";
 import { useKeptState } from "./kept";
@@ -180,7 +181,7 @@ export function FileTree({ project, root, scroller, folder, file, isInstead, isA
       ref={all}
       class={styles.tree}
       role="tree"
-      aria-label="Files"
+      aria-label={texts.places.files.web}
       style={{ height: `${rows.length * height}px` }}
       onKeyDown={onKeyDown}
       onFocusIn={({ target }) => {

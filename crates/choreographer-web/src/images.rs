@@ -9,6 +9,7 @@ use choreographer_client::Paths;
 use choreographer_client::images::{self, Content, Draft, Drafts, Problem};
 use choreographer_core::image::{MAX_BYTES, clean_name};
 use choreographer_core::project::ProjectId;
+use choreographer_texts::web as texts;
 use std::io::{self, Read};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -83,7 +84,7 @@ impl Uploads {
         };
         let found: Option<Vec<_>> = tokens.iter().map(find).collect();
         found.ok_or_else(|| ToPage::Failed {
-            message: "An image is not on your computer any more. Send the message again.".into(),
+            message: texts::images::NOT_ON_COMPUTER.into(),
         })
     }
 

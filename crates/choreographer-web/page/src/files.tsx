@@ -3,6 +3,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { Bar, BarRow } from "./bar";
 import * as bars from "./bar.module.css";
 import { Columns } from "./columns";
@@ -131,10 +132,10 @@ export function FilesPage(props: Props) {
   /** Until the server has said how the name is shown, without what is hidden. */
   const fileName = path === undefined ? "" : read.file?.name ?? path.replace(/\p{C}/gu, "\ufffd");
   const [name, above] = [nameIn(fileName), parentOf(fileName)];
-  const back = { label: from ? `Back to the ${from}` : "Back to all files", onBack: () => goUpTo(itsFolder) };
+  const back = { label: from ? `Back to the ${from}` : texts.files.back_button.web, onBack: () => goUpTo(itsFolder) };
   /** Nothing if there is no such file. */
   const onAsk = hasNoBranch || read.file?.content.type === "missing" ? undefined : () => askAbout();
-  const note = isFromReview && <p class={COLORS.quiet}>Only merged work, without the changes under review.</p>;
+  const note = isFromReview && <p class={COLORS.quiet}>{texts.files.only_merged.web}</p>;
   const filePart = hasFile && (
     <FilePart key={opened} name={`file ${id} ${path}`} line={line} {...{ content, isActive, isBeside }} old={isBeside ? "" : old}>
       {!isBeside && listProblem}
@@ -142,7 +143,7 @@ export function FilesPage(props: Props) {
         <Problem text={`This file could not be read. ${read.problem}`} onAgain={readAgain} />
       )}
       {hasNoBranch
-        ? <p class={styles.hint}>The files appear here after the first merged work.</p>
+        ? <p class={styles.hint}>{texts.files.no_branch.web}</p>
         : read.file
           ? (
             <FileContent
@@ -186,7 +187,7 @@ export function FilesPage(props: Props) {
           state={above ? <ShortName name={above} /> : project ? nameOf(project) : status[1]}
           status={status}
           back={back}
-          own={onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : undefined}
+          own={onAsk ? { label: texts.files.ask_planner_button.web, Icon: CommentIcon, onPress: onAsk } : undefined}
           runs={project?.state === "paused" ? project : undefined}
           limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isOld={areLimitsOld} />}
         >
@@ -236,9 +237,9 @@ export function FilesPage(props: Props) {
           </div>
         ) : (
           <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile || isSearching}>
-            {isStopped && <p class={styles.hint}>This project is stopped. Start it to see its files.</p>}
+            {isStopped && <p class={styles.hint}>{texts.files.stopped.web}</p>}
             {!isStopped && listProblem}
-            {!isStopped && hasNoBranch && <p class={styles.hint}>The files appear here after the first merged work.</p>}
+            {!isStopped && hasNoBranch && <p class={styles.hint}>{texts.files.no_branch.web}</p>}
             {!isStopped && files && (
               <>
                 <FileTree
@@ -265,12 +266,15 @@ export function FilesPage(props: Props) {
   );
 }
 
-const VIEWS = [["tree", "Tree", TreeIcon], ["columns", "Columns", ColumnsIcon]] as const;
+const VIEWS = [
+  ["tree", texts.files.tree_button.web, TreeIcon],
+  ["columns", texts.files.columns_button.web, ColumnsIcon],
+] as const;
 
 /** It looks like the switch of the plan. */
 function FilesSwitch({ view, onChoose }: { view: FilesView; onChoose: (view: FilesView) => void }) {
   return (
-    <div class={views.switch} role="group" aria-label="Views">
+    <div class={views.switch} role="group" aria-label={texts.views.label.web}>
       {VIEWS.map(([one, name, ViewIcon]) => (
         <button key={one} class={views.link} type="button" aria-pressed={one === view} aria-label={name} title={name} onClick={() => onChoose(one)}>
           <ViewIcon /><span class={styles.word}>{name}</span>
@@ -300,7 +304,7 @@ function FileTitle({ name, above, label, onBack, onAsk, children }: TitleProps) 
         {above && <p class={COLORS.quiet}><ShortName name={above} /></p>}
         {children}
       </div>
-      {onAsk && <button class={`${keys.small} ${styles.ask}`} type="button" onClick={onAsk}>Ask the planner</button>}
+      {onAsk && <button class={`${keys.small} ${styles.ask}`} type="button" onClick={onAsk}>{texts.files.ask_planner_button.web}</button>}
     </div>
   );
 }
@@ -309,7 +313,7 @@ function Problem({ text, onAgain }: { text: string; onAgain: () => void }) {
   return (
     <div class={styles.problem}>
       <p class={`can-select ${COLORS.bad}`} role="alert">{text}</p>
-      <button class={keys.key} type="button" onClick={onAgain}>Try again</button>
+      <button class={keys.key} type="button" onClick={onAgain}>{texts.buttons.try_again}</button>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 // What the user writes to the planner or about an idea, and what is on its way there. Both survive a
 // reload, because phones drop pages in the background. A message is never sent twice by itself.
 
+import texts from "../../../choreographer-texts/texts.json" with { type: "json" };
 import { send, sendImage } from "./api";
 import { foundIdeas, sortOut, type Told } from "./arrived";
 import { withCode } from "./code";
@@ -61,7 +62,7 @@ export class Outbox extends Store {
     this.told = draft.told.map(({ images = [], ...one }): Told => {
       if (one.phase === "sending") return { ...one, images, phase: "unknown" };
       if (one.phase !== "waiting") return { ...one, images };
-      return { ...one, images, phase: "failed", problem: "The page was closed before that." };
+      return { ...one, images, phase: "failed", problem: texts.conversation.closed_before_sending.web };
     });
     void this.restore();
   }
@@ -240,7 +241,7 @@ export class Outbox extends Store {
       if (!blob) return failed(`${image.name} is not there any more.`);
       try {
         const answer = await sendImage(this.project, image.name, blob);
-        if (answer.type !== "uploaded") return failed(problemIn(answer)?.[1] ?? "The server gave an unexpected answer.");
+        if (answer.type !== "uploaded") return failed(problemIn(answer)?.[1] ?? texts.connection.unexpected_answer.web);
         tokens.push(answer.token);
         // The conversation will have this name, and `sortOut` compares it.
         named.push({ ...image, name: answer.name });

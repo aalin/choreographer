@@ -33,6 +33,7 @@ use choreographer_core::queue::Queue;
 use choreographer_core::state::{State, of_task, of_work};
 use choreographer_core::times::{self, Time};
 use choreographer_core::topic::{self, Adviser};
+use choreographer_texts::web as texts;
 
 /// What this keeps of an open project: first from [`Opened`], and then from the events.
 pub struct Kept {
@@ -520,7 +521,7 @@ impl Kept {
         let works = || ((&State::Working).into(), State::Working.words());
         if self.project.planning {
             let (icon, does) = works();
-            agents.push(of_planner("Planner", icon, does));
+            agents.push(of_planner(texts::conversation::PLANNER, icon, does));
         }
         if self.project.architect_since.is_some() {
             // Otherwise nobody knows whether it has started.
@@ -529,7 +530,7 @@ impl Kept {
                 true => works(),
                 false => (Icon::WaitsForTurn, "has not answered yet".into()),
             };
-            agents.push(of_planner("Architect", icon, does));
+            agents.push(of_planner(texts::conversation::ARCHITECT, icon, does));
         }
         agents
     }
@@ -579,8 +580,8 @@ impl Kept {
             })
             .collect();
         let rest = match milestones.is_empty() {
-            true => "Tasks",
-            false => "Without a milestone",
+            true => texts::plan::TASKS,
+            false => texts::plan::WITHOUT_MILESTONE,
         };
         let other = known.other_work().map(|work| {
             let time = time(work);
@@ -589,7 +590,7 @@ impl Kept {
         });
         let others = [
             section(map::key_of(None), rest, tasks_of(None)),
-            section("other".into(), "Other work", other),
+            section("other".into(), texts::plan::OTHER_WORK, other),
         ];
         let others = others.into_iter();
         sections.extend(others.filter(|one| !one.open.is_empty() || !one.finished.is_empty()));
@@ -625,12 +626,9 @@ fn replace<T, Id: PartialEq>(all: &mut Vec<T>, new: T, id: impl Fn(&T) -> Id) {
 /// The TUI has more about these below its row, but the page has only this.
 fn note(note: Note<'_>) -> Need {
     let (words, title) = match note {
-        Note::Commands => (
-            "Allow commands",
-            "This project has commands that you have not allowed. You can allow them in the TUI.",
-        ),
-        Note::Mistake(text) => ("Mistake in the settings", text),
-        Note::Problem(text) => ("Problem", text),
+        Note::Commands => (texts::status::ALLOW_COMMANDS, texts::status::ALLOW_IN_TUI),
+        Note::Mistake(text) => (texts::status::MISTAKE_IN_SETTINGS, text),
+        Note::Problem(text) => (texts::status::PROBLEM, text),
     };
     Need {
         icon: Icon::Warning,
@@ -721,7 +719,9 @@ fn open_question(
     OpenQuestion {
         work: work.map(|work| work.id),
         id: question.id,
-        from: work.map_or("Planner".into(), |work| work.title.clone()),
+        from: work.map_or(texts::conversation::PLANNER.into(), |work| {
+            work.title.clone()
+        }),
         tasks,
         parts: question_parts(asks, question),
         architect: handed_over::shown(question.handed_over.as_ref(), stops_more),
@@ -733,7 +733,7 @@ pub fn idea_question(question: &Question, stops_more: bool) -> OpenQuestion {
     OpenQuestion {
         work: None,
         id: question.id,
-        from: "Agent".into(),
+        from: texts::conversation::AGENT_OF_IDEA.into(),
         tasks: Vec::new(),
         parts: question_parts(Adviser::Agent, question),
         architect: handed_over::shown(question.handed_over.as_ref(), stops_more),

@@ -3,6 +3,7 @@
 
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as boxes from "./boxes.module.css";
 import { type SheetProps, useDecision } from "./decision";
 import { changeOf, type Drafted, removedFrom, type SeenDraft } from "./drafted";
@@ -32,7 +33,7 @@ export function PartLinks({ place, talk }: { place: Route; talk: IdeaTalk }) {
   const { draft, planned = [] } = drafted ?? {};
   const all = { ...place, part: "all" } as const;
   return (
-    <nav class={styles.parts} aria-label="Parts of the idea">
+    <nav class={styles.parts} aria-label={texts.ideas.parts.web}>
       {first && (
         <PageLink
           class={`${styles.link} ${questions.some(needsAnswer) ? styles.asks : ""}`}
@@ -76,13 +77,13 @@ export function IdeaSheet(props: Props) {
   const isCurrent = props.isCurrent && !!drafted;
   const isOpen = !!idea && idea.status !== "closed" && idea.status !== "planned";
   const { isSending, isOver, canSend, notice, problem, send } = useDecision({ ...props, isCurrent }, isOpen, {
-    stopped: "The project is stopped. Start it to decide about its ideas.",
+    stopped: texts.ideas.stopped_deciding.web,
     over: !idea
-      ? "This idea is not in the project."
+      ? texts.ideas.not_in_project.web
       : idea.status === "planned"
-        ? "Its tasks are in the plan."
-        : "This idea is closed.",
-    noAnswer: "The server did not answer. Look at the idea, and try again.",
+        ? texts.ideas.is_planned
+        : texts.ideas.is_closed,
+    noAnswer: texts.ideas.no_answer.web,
   });
 
   const draft = drafted?.draft;
@@ -129,21 +130,21 @@ export function IdeaSheet(props: Props) {
 
   const questionsOf: Record<Asking, [text: string, no: string, yes: string]> = {
     rest: [
-      "Let the agent decide the rest? This ends the discussion: the agent withdraws its questions, decides what is open and drafts the tasks. Nothing is in the plan yet.",
-      "No, go on",
-      "Yes, decide the rest",
+      texts.questions.decide_rest,
+      texts.questions.no_go_on,
+      texts.questions.yes_decide_rest,
     ],
     plan: [
       `Put this draft into the plan? This ends the discussion: it adds ${tasksIn(countIn(draft?.parts ?? []))} to the plan and closes questions that are still open. Then the planner prepares the tasks.`,
-      "No, go on",
-      "Yes, put it into the plan",
+      texts.questions.no_go_on,
+      texts.questions.yes_plan_idea,
     ],
-    close: ["Close this idea without tasks? You can open it again.", "No, keep it open", "Yes, close it"],
+    close: [texts.questions.close_idea, texts.questions.no_keep_open, texts.questions.yes_close_idea],
   };
   const [text, no, yes] = asking ? questionsOf[asking] : [];
   const why = !isCurrent
-    ? "You can decide when the page is connected."
-    : notice || (hasChanged ? "The draft has changed. Read it again before you put it into the plan." : "");
+    ? texts.deciding.not_connected.web
+    : notice || (hasChanged ? texts.notices.draft_changed.web : "");
   const buttons = asked && asking ? (
     <>
       <p key="ask" role="alert">{text}</p>
@@ -170,16 +171,16 @@ export function IdeaSheet(props: Props) {
             start.current?.scrollIntoView();
           }}
         >
-          Read it again
+          {texts.buttons.read_again.web}
         </button>
       ) : (
         <button key="rest" class={keys.key} type="button" disabled={!canSend} onClick={() => ask("rest")}>
-          {isSending ? "Sending..." : "Decide the rest"}
+          {isSending ? texts.buttons.sending.web : texts.ideas.decide_rest_button.web}
         </button>
       )}
       {fits && (
         <button key="plan" class={keys.go} type="button" disabled={!canSend || !canPlan} onClick={() => ask("plan")}>
-          Put into the plan
+          {texts.ideas.accept_button}
         </button>
       )}
     </>
@@ -192,16 +193,16 @@ export function IdeaSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={frame} icon="idea" name="Decisions and draft" actions={actions} content={content} isPlaceKept>
-      <h1 class={headings.title}>{idea?.title ?? "Idea"}</h1>
+    <Sheet frame={frame} icon="idea" name={texts.ideas.sheet_title.web} actions={actions} content={content} isPlaceKept>
+      <h1 class={headings.title}>{idea?.title ?? texts.ideas.unnamed.web}</h1>
       {questions.length > 0 && <Questions {...{ project, place, questions }} />}
       {drafted
         ? <Decisions decisions={decisions} />
-        : <p class={COLORS.quiet}>{talk.problem ?? "The idea is not here yet."}</p>}
+        : <p class={COLORS.quiet}>{talk.problem ?? texts.ideas.not_here.web}</p>}
       {drafted && <Draft place={place} drafted={drafted} seen={seen} start={start} />}
       {isOpen && (
         <button class={`${keys.key} ${styles.close}`} type="button" disabled={!canSend} onClick={() => ask("close")}>
-          Close this idea
+          {texts.ideas.close_button.web}
         </button>
       )}
     </Sheet>
@@ -219,7 +220,7 @@ function Questions({ project, place, questions }: { project: Project; place: Rou
             class={`${styles.answer} ${needsAnswer(question) ? "" : styles.deciding}`}
             to={{ ...place, question: { work: null, id: question.id } }}
           >
-            {needsAnswer(question) ? "Answer" : decidingWords(project)}
+            {needsAnswer(question) ? texts.ideas.answer_button : decidingWords(project)}
           </PageLink>
         </div>
       ))}
@@ -231,7 +232,7 @@ function Decisions({ decisions }: { decisions: IdeaDecision[] }) {
   return (
     <section class={headings.part}>
       <h2 class={headings.section}>Decisions {decisions.length > 0 && decisions.length}</h2>
-      {decisions.length === 0 && <p class={COLORS.quiet}>Nothing is decided yet.</p>}
+      {decisions.length === 0 && <p class={COLORS.quiet}>{texts.ideas.no_decisions.web}</p>}
       <ul>
         {decisions.map(({ text, who }, index) => (
           <li key={index} class={styles.decision}>
@@ -262,7 +263,7 @@ function Draft({ place, drafted: { draft, planned }, seen, start }: DraftProps) 
           {draft.misfit !== null && (
             <div class={styles.misfit}><Problem role="alert">
               <p>It does not fit the plan any more: {draft.misfit}.</p>
-              <p>Ask the agent for a new draft.</p>
+              <p>{texts.ideas.ask_for_new_draft}</p>
             </Problem></div>
           )}
           <ul>

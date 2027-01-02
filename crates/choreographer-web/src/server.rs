@@ -29,6 +29,7 @@ use choreographer_core::protocol::{Command, Reply};
 use choreographer_core::question::QuestionId;
 use choreographer_core::seen::{SeenImage, SeenIn};
 use choreographer_core::settled::{SettledId, SettledRead};
+use choreographer_texts::web as texts;
 use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -538,7 +539,7 @@ impl Site {
                 let open = self.open.get(project);
                 let details = open.and_then(|open| open.task(task));
                 let details = details.ok_or_else(|| ToPage::Failed {
-                    message: "This task is not in the plan of the open project any more.".into(),
+                    message: texts::details::TASK_GONE.into(),
                 })?;
                 let details = Box::new(details);
                 Ok(ToPage::Task { details })
@@ -547,7 +548,7 @@ impl Site {
                 let open = self.open.get(project);
                 let graph = open.and_then(|open| open.graph(finished));
                 let graph = graph.ok_or_else(|| ToPage::Failed {
-                    message: "This project is not open any more.".into(),
+                    message: texts::projects::NOT_OPEN.into(),
                 })?;
                 Ok(ToPage::Graph { graph })
             }
@@ -563,7 +564,7 @@ impl Site {
                 let open = self.open.get(project);
                 let spent = open.and_then(|open| open.spent(*spending, &now));
                 let spent = spent.ok_or_else(|| ToPage::Failed {
-                    message: "This project is not open any more.".into(),
+                    message: texts::projects::NOT_OPEN.into(),
                 })?;
                 let spent = Box::new(spent);
                 Ok(ToPage::Usage { spent })
@@ -851,9 +852,7 @@ impl Site {
                 let open = self.check_idea(project, idea)?;
                 // Only what the user has seen.
                 let draft = open.talks.draft(idea, mark).ok_or_else(|| ToPage::Failed {
-                    message:
-                        "The draft has changed. Read it again before you put it into the plan."
-                            .into(),
+                    message: texts::notices::DRAFT_CHANGED.into(),
                 })?;
                 let path = daemon::project(&mut client, project)?.path;
                 daemon::request(&mut client, Command::PlanIdea { path, idea, draft })?;
@@ -898,7 +897,7 @@ impl Site {
         let open = self.open.get(project);
         open.filter(|open| open.has_idea(idea))
             .ok_or_else(|| ToPage::Failed {
-                message: "This idea is not in the open project.".into(),
+                message: texts::ideas::NOT_IN_PROJECT.into(),
             })
     }
 
@@ -954,7 +953,7 @@ impl Site {
         let open = self.open.get(project);
         if !open.is_some_and(|open| open.is_open()) {
             return Err(ToPage::Failed {
-                message: "This project is not open any more.".into(),
+                message: texts::projects::NOT_OPEN.into(),
             });
         }
         Ok(daemon::project(client, project)?.path)
@@ -982,7 +981,7 @@ impl Site {
             return Ok(());
         }
         Err(ToPage::Failed {
-            message: "This work is not in the open project any more.".into(),
+            message: texts::deciding::WORK_GONE.into(),
         })
     }
 
@@ -995,7 +994,7 @@ impl Site {
             return Ok(());
         }
         Err(ToPage::Failed {
-            message: "This work is not failed any more.".into(),
+            message: texts::failed::NOT_FAILED.into(),
         })
     }
 
@@ -1006,7 +1005,7 @@ impl Site {
             return Ok(());
         }
         Err(ToPage::Failed {
-            message: "This proposal does not wait for you any more.".into(),
+            message: texts::notices::PROPOSAL_DECIDED.into(),
         })
     }
 
@@ -1099,13 +1098,13 @@ impl Site {
 
 fn architect_has_ended() -> ToPage {
     ToPage::Failed {
-        message: "The architect has ended already, so nothing was stopped".into(),
+        message: texts::notices::ARCHITECT_ENDED.into(),
     }
 }
 
 fn question_is_over() -> ToPage {
     ToPage::Failed {
-        message: "This question does not wait for an answer any more.".into(),
+        message: texts::notices::QUESTION_OVER.into(),
     }
 }
 
@@ -1115,7 +1114,7 @@ fn with_files(client: &mut Client, id: ProjectId) -> Result<PathBuf, ToPage> {
     match may_open(project.state) {
         true => Ok(project.path),
         false => Err(ToPage::Failed {
-            message: "This project is stopped. Start it to see its files.".into(),
+            message: texts::files::STOPPED.into(),
         }),
     }
 }

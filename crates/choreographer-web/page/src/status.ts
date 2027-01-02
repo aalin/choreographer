@@ -1,5 +1,6 @@
 // Words and colors for states.
 
+import texts from "../../../choreographer-texts/texts.json" with { type: "json" };
 import { type Look, type Sign, SIGNS } from "./icons";
 import type { Connection, Heard } from "./live";
 import * as states from "./states.module.css";
@@ -63,10 +64,10 @@ export function status(connection: Connection, { last, project, projects }: Hear
   if (connection === "lost") return ["bad", `Not connected.${isOld} Trying again...`];
   if (connection !== "connected" || !last || isOpening(last)) {
     // Short, because it is next to a title.
-    return ["quiet", isKnown ? "Connecting... This may be old." : "Connecting..."];
+    return ["quiet", isKnown ? texts.connection.connecting_old.web : texts.connection.connecting.web];
   }
   const problem = problemIn(last);
-  return problem ? [problem[0], `${problem[1]}${isOld}`] : ["good", "Connected"];
+  return problem ? [problem[0], `${problem[1]}${isOld}`] : ["good", texts.connection.connected.web];
 }
 
 /** Whether nothing is known yet, but the server will still say it. */
@@ -85,8 +86,8 @@ export function problemIn(message: ToPage): Status | undefined {
       return ["bad", message.message];
     case "no_daemon":
       return message.reason === "incompatible"
-        ? ["bad", "The daemon has another version. End `choreographer web` and start it again."]
-        : ["warning", "The daemon is not running. It starts when you open Choreographer on your computer."];
+        ? ["bad", texts.connection.other_version.web]
+        : ["warning", texts.connection.no_daemon.web];
     default:
       return undefined;
   }

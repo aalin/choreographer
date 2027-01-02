@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./code-block.module.css";
 import { CopyIcon, TickIcon } from "./icons";
 
@@ -36,8 +37,8 @@ export function CodeBlock({ text }: { text: string }) {
         <button
           class={`${styles.copy} ${state === "copied" ? styles.copied : ""}`}
           type="button"
-          aria-label="Copy code"
-          title="Copy code"
+          aria-label={texts.code_blocks.copy_button.web}
+          title={texts.code_blocks.copy_button.web}
           onClick={(event) => {
             // The option of a question is a label around the text: a tap here must not choose it.
             event.preventDefault();
@@ -49,7 +50,7 @@ export function CodeBlock({ text }: { text: string }) {
       </div>
       {/* The screen reader hears the result. The text of a failure is also shown. */}
       <p role="status" class={state === "copied" ? styles.hidden : styles.problem}>
-        {state === "copied" ? "Copied" : state === "failed" ? "Could not copy. Select the text instead." : ""}
+        {state === "copied" ? texts.code_blocks.copied.web : state === "failed" ? texts.code_blocks.not_copied.web : ""}
       </p>
     </div>
   );

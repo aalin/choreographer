@@ -262,7 +262,7 @@ fn status(app: &App, width: usize) -> Line<'static> {
         {
             "Finishing".into()
         }
-        None => "Thinking".into(),
+        None => texts::conversation::THINKING.into(),
     };
     let since = running.map_or(app.output.since, |entry| entry.since);
     status_line(app, &text, since, theme::WORKING, width)

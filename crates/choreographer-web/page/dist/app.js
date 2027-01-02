@@ -449,6 +449,1505 @@ function D2(n2, t3) {
   return "function" == typeof t3 ? t3(n2) : t3;
 }
 
+// ../../choreographer-texts/texts.json
+var texts_default = {
+  windows: {
+    unsent_text: { tui: "unsent text" }
+  },
+  status: {
+    needs_you: { tui: "NEEDS YOU" },
+    now: "NOW",
+    read_before_allowing: { tui: "You can allow the commands when you have read them all." },
+    connecting: { tui: "connecting to the daemon..." },
+    daemon_stopped: { tui: "the daemon was stopped" },
+    allow_commands: { tui: "! Allow commands, see below", web: "Allow commands" },
+    mistake_in_settings: { tui: "! Mistake in the settings, see below", web: "Mistake in the settings" },
+    problem: { tui: "! Problem, see below", web: "Problem" },
+    nothing_needed: { tui: "Nothing right now." },
+    no_daemon: { tui: "Unknown without the daemon." },
+    allow_button: { tui: "allow these commands" },
+    read_on_button: { tui: "read on" },
+    find_button: { tui: "find" },
+    try_now_button: { tui: "try now" },
+    allow_in_tui: { web: "This project has commands that you have not allowed. You can allow them in the TUI." }
+  },
+  paused: {
+    stopping: { tui: "Everything is being stopped, and the work is kept." },
+    stopped: { tui: "Everything was stopped, and the work is kept." },
+    stopped_short: { tui: "The work is kept." },
+    planner_finishes: { tui: "Nothing new starts, and the planner answers no new messages." },
+    planner_and_architect_wait: { tui: "Nothing new starts, and the planner and the architect do not answer." },
+    planner_waits: { tui: "Nothing new starts, and the planner does not answer." },
+    planner_waits_short: { tui: "Nothing starts, the planner does not answer." },
+    nothing_starts: { tui: "Nothing new starts." },
+    resume_button: { tui: "resume" },
+    answered_later: { tui: "Answered later." }
+  },
+  idle: {
+    nothing_runs: "Nothing runs.",
+    needs_you: { tui: "Nothing runs: everything waits for you." },
+    other_projects: { tui: "Nothing runs: other projects use all workers." },
+    limit: { tui: "Nothing runs: a usage limit is reached. Press R to try now." },
+    starts_soon: { tui: "Nothing runs yet. The next work waits for a free worker." },
+    merges_next: { tui: "Nothing runs yet. Approved work is merged next." },
+    needs_decision: { tui: "Nothing runs: everything waits for you. Press o." },
+    no_instructions: { tui: "Nothing runs: no task has instructions yet. Press m and ask the planner." },
+    on_hold: { tui: "Nothing runs: all open tasks are on hold. Select one and press H to release it." },
+    paused: { tui: "Nothing runs: all open work is paused. Select one and press H to resume it." },
+    paused_or_on_hold: { tui: "Nothing runs: all open work is paused or on hold. Select one and press H." },
+    ask_planner: { tui: "Nothing runs. Press m and ask the planner how to go on." },
+    no_work: { tui: "Nothing runs: there is no work yet. Press m and say what you want." },
+    all_done: { tui: "Nothing runs: all tasks are done. Press m to plan more." }
+  },
+  instructions: {
+    missing: { tui: "No AGENTS.md: agents have to explore the code for each task." },
+    missing_short: { tui: "No AGENTS.md: agents explore the code each time." },
+    missing_shortest: { tui: "No AGENTS.md" },
+    ask_button: { tui: "ask the planner" },
+    hide_button: { tui: "never show" }
+  },
+  opening: {
+    title: { tui: "This directory cannot be opened" },
+    run_commands: { tui: "Run the commands in another terminal, in this directory. Then try again here." },
+    try_again: { tui: "try again" },
+    trying: { tui: "Trying again..." }
+  },
+  plan: {
+    empty: { tui: "There are no tasks yet. Press m and tell the planner what you want.", web: "There are no tasks yet." },
+    empty_with_proposal: { tui: "The planner proposes tasks. Press o to read the proposal and to decide." },
+    without_milestone: "Without a milestone",
+    tasks: "Tasks",
+    other_work: "Other work",
+    stopped: { web: "The project is stopped. Start it to see its tasks." },
+    proposed: { web: "New in a plan" }
+  },
+  task: {
+    no_reason: { tui: "Nobody gave a reason." },
+    how_to_release: { tui: "It starts only after it is released with H." },
+    on_hold: { tui: "On hold" },
+    how_to_resume: { tui: "The worker goes on only after you resume it with H." },
+    paused: { tui: "Paused" },
+    starts: { tui: "Starts" },
+    description: "Description",
+    images_reach_worker: { tui: "A change here reaches the worker with its next turn." },
+    images: "Images",
+    likely_changes: { tui: "Likely changes" },
+    instructions: "Instructions",
+    no_instructions: { tui: "The planner writes it shortly before the task starts." },
+    agent_review: { tui: "An agent reviews the work." },
+    same_code: { tui: "Both change the same code." },
+    image: { web: "Image" }
+  },
+  models: {
+    default: { tui: "default" },
+    about_default: { tui: "The setting for workers" },
+    title: { tui: "Which model works on this task?" }
+  },
+  proposal: {
+    only_removed: "Nothing new. Something was removed or moved.",
+    stopped: { web: "The project is stopped. Start it to decide about its plan." },
+    title: { web: "New plan" },
+    not_here: { web: "The plan is not here yet." },
+    plan_changed: { web: "The plan has changed meanwhile. Above is the new state. Read it before you accept." },
+    added: { web: "Added" },
+    changed: { web: "Changed" },
+    removed: { web: "Removed" },
+    no_changes: { web: "No changes to show" }
+  },
+  graph: {
+    drag_hint: { tui: " drag to move " },
+    only_task_finished: { tui: "The only task is finished. Press d to show it." },
+    hide_finished_button: { tui: "Hide finished" },
+    as_text_button: { tui: "Show as text" },
+    as_picture_button: { tui: "Show as picture" },
+    show_panes_button: { tui: "Show panes" },
+    fill_window_button: { tui: "Fill window" },
+    zoom_in_button: "Zoom in",
+    zoom_out_button: "Zoom out",
+    show_all_button: "Show all",
+    all_finished: { web: "All tasks are finished." },
+    not_connected: { web: "The graph is here as soon as the page is connected." },
+    reading: { web: "Reading the graph..." },
+    as_rows_button: { web: "Show one task per row" },
+    as_boxes_button: { web: "Show from left to right" },
+    details_button: { web: "Details ›" }
+  },
+  board: {
+    closed_column: { tui: "Click to open" },
+    not_in_plan: "Not in the plan",
+    close_hint: { tui: "close board" },
+    change_order_hint: { tui: "change order" },
+    reading: { web: "Reading the board..." },
+    not_connected: { web: "The board is here as soon as the page is connected." },
+    columns: { web: "Columns" }
+  },
+  details: {
+    select_task: { tui: "Select a task in the list to see its details." },
+    reading_changes: { tui: "Reading the changes... If this takes long, press enter to try again.", web: "Reading the changes..." },
+    activity: { tui: "Activity of the project" },
+    decision_of_worker: "Decision of the worker",
+    suggestions: "Suggestions for the documentation",
+    stopped: { web: "The project is stopped. Start it to see how this task goes." },
+    task_changed: { web: "This task was changed while you were reading. You see its newest text." },
+    title: { web: "Task" },
+    not_here: { web: "The task is not here yet." },
+    overview_tab: { web: "Overview" },
+    why_it_failed: { web: "Why it failed" },
+    summary: { web: "Summary" },
+    task_title: { web: "Title" },
+    work_tab: { web: "Work" },
+    reading: { web: "Reading the details..." },
+    label: { web: "Details of the task" },
+    look_at_approach_button: { web: "Look at the approach" },
+    review_button: { web: "Review" },
+    try_again_or_cancel_button: { web: "Try again or cancel" },
+    decide_in_tui: { web: "You decide about this in the TUI." },
+    model: { web: "Model" },
+    task_gone: { web: "This task is not in the plan of the open project any more." }
+  },
+  output: {
+    see_instructions: { tui: "Press v until you see the instructions." },
+    empty_queued: { tui: "There is no output yet, because no worker has started." },
+    empty_finished: "There is no output.",
+    empty: "There is no output yet. It appears here as soon as the agent does something.",
+    show_button: { tui: "show" },
+    show_less_button: { tui: "show less" },
+    finding: { tui: "Finding" },
+    progress: { tui: "Progress" },
+    steps: "Steps",
+    maybe_others: "Another command may have changed these files",
+    unfinished_call: { tui: "Not finished, because the run ended first" },
+    images: "Images",
+    not_allowed: { web: "Not allowed" },
+    used_on: { web: "Used on" },
+    text: { web: "Output" },
+    end_of_text: { web: "End of the output" },
+    newest: { web: "Newest output" },
+    last: { web: "Last output" },
+    to_newest_button: { web: "↓ Newest" },
+    reading: { web: "Reading the output..." },
+    not_connected: { web: "The output cannot be read now." },
+    trying_again: { web: "The output could not be read. Trying again..." },
+    reading_earlier: { web: "Reading earlier entries..." },
+    show_earlier_button: { web: "Show earlier entries" },
+    entry_gone: { web: "This entry is not kept any more." },
+    reading_entry: { web: "Reading..." },
+    entry_not_connected: { web: "This cannot be read now." },
+    fold_button: { web: "− Show less" },
+    unfold_button: { web: "+ Show all of it" },
+    new_file: { web: "New file" },
+    deleted_file: { web: "Deleted" },
+    changed_file: { web: "Changed" }
+  },
+  progress: {
+    notes: { tui: "Notes, newest first" }
+  },
+  so_far: {
+    new: { tui: "new since you last looked" },
+    paused: { tui: "The work is paused. It goes on only after you press H." },
+    prepares_approach: { tui: "The worker prepares its approach and changes nothing yet." },
+    works: { tui: "The worker is still working on it." },
+    approach_waits: { tui: "The worker waits for your decision about its approach." },
+    question_waits: { tui: "The worker waits for an answer." },
+    in_review: { tui: "The worker is done, and an agent reviews it." },
+    failed: { tui: "The work has failed and does not go on by itself." },
+    waits_for_turn: { tui: "The worker goes on when it is its turn." },
+    reading: { tui: "Reading the changes..." },
+    empty: { tui: "No changes yet." }
+  },
+  approach: {
+    comment_of_agent: { tui: "Its comment" },
+    answers_of_agent: { tui: "Its answers" },
+    your_comment: { tui: "Your comment" },
+    your_answers: { tui: "Your answers" },
+    comment: { tui: "Comment" },
+    answers: { tui: "Answers" },
+    approved: { tui: "This approach was approved." },
+    question: { tui: "Its question" },
+    questions: { tui: "Its questions" },
+    stopped: { web: "The project is stopped. Start it to decide about this approach." },
+    title: { web: "Approach" },
+    not_here: { web: "The approach is not here yet." },
+    answers_are_sent: { web: "The answers that you have chosen are sent, too." },
+    what_has_to_differ: { web: "What has to be different? The worker then hands in a new version." }
+  },
+  question_pane: {
+    planner_first: { tui: "The planner looks at this first, but you can answer too." },
+    left_to_you: "The architect leaves this to you",
+    stopped: { web: "The project is stopped. Start it to answer its questions." },
+    title: { web: "Question" },
+    not_here: { web: "The question is not here yet." }
+  },
+  recommendations: {
+    why: "Why",
+    you_decide: "Nothing is decided yet. You decide."
+  },
+  answering: {
+    unfinished_comment: { tui: "You have not finished your comment." },
+    unfinished_answer: { tui: "You have not finished your answer." },
+    check_title: { tui: "Your answers" },
+    check_and_approve: { tui: "Check them, then approve with them." },
+    check_and_send: { tui: "Check them, then send them together." },
+    check_tab: { tui: "Check" },
+    can_choose_several: "You can choose several.",
+    own_answer: "Write my own answer",
+    not_answered: { tui: "Not answered yet" },
+    close_button: { tui: "Close" },
+    check_button: { tui: "Check your answers" },
+    approve_with_answers_button: { tui: "Approve with these answers" },
+    send_all_button: { tui: "Send all answers" },
+    go_to_missing_button: { tui: "Go to what is missing" },
+    write_button: { tui: "Write" },
+    approve_with_answer_button: { tui: "Approve with this answer" },
+    send_button: "Send",
+    next_button: { tui: "Next" },
+    switch_button: { tui: "On or off" },
+    comment_button: { tui: "Comment" },
+    edit_comment_button: { tui: "Edit comment" },
+    back_button: { tui: "Back" },
+    leave_button: { tui: "Leave" },
+    own_answer_label: { web: "My own answer" },
+    optional_comment: { web: "Comment (optional)" },
+    write_answer: { web: "Write an answer." }
+  },
+  review: {
+    top: { tui: "Summary and checks" },
+    files_button: { tui: "files" },
+    more_in_output: { tui: "The view Output has all of it." },
+    title: { web: "Review" },
+    not_here: { web: "The review is not here yet." },
+    add_comment_button: { web: "Add" },
+    change_comment_button: { web: "Change" },
+    read_new_version_button: { web: "Read the new version" },
+    comments_on_last_version: { web: "Comments on the version before" },
+    comments_are_sent: { web: "They are sent with the others." },
+    comments_not_shown: { web: "Their lines are not shown here. They are sent with the others." },
+    changes: { web: "Changes" },
+    tasks: { web: "Tasks" },
+    messages_to_worker: { web: "Messages that the worker has read" },
+    checks: { web: "Checks" },
+    fewer_images_button: { web: "Show fewer" },
+    all_changes: { web: "All changes" },
+    new_changes: { web: "New since your review" },
+    which_changes: { web: "Which changes to show" },
+    reading_new_changes: { web: "Reading the new changes..." },
+    no_new_changes: { web: "Nothing has changed since your review." },
+    your_comment: { web: "Your comment:" },
+    older_comment: { web: "You wrote this for an earlier version. Read it again." },
+    approve_all: { web: "Approve means all changes, also those that are not shown here." },
+    unsent_comment: { web: "You have an unsent comment. Send it, or remove it to approve." },
+    work_changed: { web: "The work has changed since you read it. Nothing was sent." },
+    line_gone: { web: "A comment is on a line that does not exist. Nothing was sent." }
+  },
+  files: {
+    title: { tui: "Files" },
+    more_lines: { web: "More lines follow..." },
+    how_to_show: { web: "How to show this file" },
+    formatted_button: { web: "Formatted" },
+    picture_button: { web: "Picture" },
+    source_button: { web: "Source" },
+    show_all_button: { web: "Show all files" },
+    empty_file: { web: "This file is empty." },
+    too_large: { web: "This file is too large to show." },
+    binary: { web: "This file is neither text nor an image." },
+    missing: { web: "This file is not on the branch choreographer/integration, or not any more." },
+    back_button: { web: "Back to all files" },
+    only_merged: { web: "Only merged work, without the changes under review." },
+    no_branch: { web: "The files appear here after the first merged work." },
+    ask_planner_button: { web: "Ask the planner" },
+    stopped: { web: "This project is stopped. Start it to see its files." },
+    tree_button: { web: "Tree" },
+    columns_button: { web: "Columns" },
+    find_button: { web: "Find files" },
+    clear_button: { web: "Clear" },
+    found: { web: "Found files" },
+    nothing_found: { web: "No file has this in its path." }
+  },
+  ready: {
+    promote_button: { tui: "Promote" },
+    nothing_left: { tui: "The main branch has all merged work." },
+    no_daemon: { tui: "There is no connection to the daemon, so you cannot promote now." },
+    promoting: { tui: "Promoting..." },
+    title: { tui: "Ready for main" },
+    open_hint: { tui: "open the task" }
+  },
+  find: {
+    title: { tui: "Find" },
+    about_empty: { tui: "Last seen, then running and next. Type a number or words" },
+    about_states: { tui: "States work too: running, next, on hold, paused, review, failed, merged" },
+    empty: { tui: "Nothing runs or comes next. Type to find other tasks and texts" },
+    searching: { tui: "No task matches. Looking in all other texts..." },
+    nothing_found: { tui: "No task matches. No other text does, either. Try fewer letters" }
+  },
+  themes: {
+    few_colors: { tui: "Themes need 24-bit colors. This terminal shows fewer, so all of them look the same here." },
+    unknown_background: { tui: "The terminal does not tell its background, so the dark theme is used." },
+    title: { tui: "Themes" },
+    follow_button: { tui: "Follow light and dark" },
+    use_hint: { tui: "use" },
+    copy_hint: { tui: "copy" }
+  },
+  decisions: {
+    mark_all_as_read: "Mark all as read",
+    mark_all_as_read_hint: { tui: "mark all as read" },
+    tab: "Decisions",
+    window: { tui: "Connected agents", web: "Decisions of connected agents" },
+    reading: "Reading the decisions...",
+    loading_older: "Reading older ones...",
+    empty: "Connected agents have decided nothing yet. If you allow them to answer questions, to approve approaches or to review finished work, you see here what they decided and why.",
+    back_to_list_hint: { tui: "back to the list" },
+    mark_as_read_hint: { tui: "mark as read" },
+    unnamed_agent: { tui: "Connected agent" },
+    of_planner: "Question of the planner",
+    approved_work: "Approved the finished work",
+    asked_for_changes: "Asked for changes of the finished work",
+    go_to_task: { tui: "Go to task" },
+    go_to_idea: { tui: "Go to idea" },
+    go_to_question: { tui: "Go to question" },
+    mark_as_read: "Mark as read",
+    decision: { tui: "Decision" },
+    comment: "Comment",
+    changes: "Changes",
+    question: "Question",
+    answer: "Answer",
+    questions: "Questions",
+    answers: "Answers",
+    reason: "Reason",
+    tab_hint: { tui: "decisions" },
+    stopped: { web: "The project is stopped. Start it to see the decisions." },
+    new: { web: "● New" },
+    show_older_button: { web: "Show older ones" }
+  },
+  permissions: {
+    tab: { tui: "Permissions" },
+    asked_short: { tui: "Agents ask for permissions." },
+    how_to_request: { tui: "To request it, put this under [mcp] in choreographer.toml:" },
+    is_requested: { tui: "It counts only after you confirm it." },
+    is_confirmed: { tui: "It counts until you revoke it, or the file no longer asks." },
+    about: { tui: "What your own Claude Code or Codex sessions may do in this project. A permission counts for every connected agent, because their names cannot be verified." },
+    mistake: { tui: "choreographer.toml has a mistake, so none of them counts now. What you have confirmed counts again as soon as the file is correct." },
+    look_button: { tui: "look" },
+    confirm_button: { tui: "Confirm" },
+    revoke_button: { tui: "Revoke" },
+    answer_worker_questions: { tui: "Answer what a worker asks, once the question was passed on to you. The questions of an approach are not included." },
+    answer_planner_questions: { tui: "Answer what the planner asks you." },
+    answer_idea_questions: { tui: "Answer what comes up while you discuss an idea." },
+    approve_approaches: { tui: "Approve an approach or ask for changes, and answer its questions." },
+    message_workers: { tui: "Write to a worker. Its messages are advice and decide nothing." },
+    message_ideas: { tui: "Write to the agent of an idea, also about its draft. This is advice and decides nothing." },
+    retry_and_cancel_work: { tui: "Let failed work go on, which costs tokens, and give up work, which also removes the specification of its task." },
+    recommend_work_decisions: { tui: "Tell you whether it would approve finished work or ask for changes. You decide." },
+    request_work_changes: { tui: "Ask the worker for changes of finished work, which costs tokens. After a few times in a row, only you can send it back." },
+    approve_work: { tui: "Approve work in your place, which is then merged. All checks must have passed, and work that [review] reserves for you stays with you. If you loosen those rules or change checks, you confirm this again." },
+    confirm_hint: { tui: "confirm" },
+    revoke_hint: { tui: "revoke" },
+    yes_button: { tui: "Yes, confirm" },
+    no_button: { tui: "No" }
+  },
+  usage: {
+    by_kind: "By kind",
+    context_column: { tui: "Largest context" },
+    loading: { tui: "Loading the numbers…" },
+    empty: "No agent has run yet. This shows what tokens were used for after the first run.",
+    empty_period: "No agent ran in this time.",
+    tokens_hint: { tui: "tokens" },
+    dollars_hint: { tui: "dollars" },
+    other_session_hint: { tui: "other session" },
+    context_hint: { tui: "what fills the context" },
+    exact_numbers_hint: { tui: "exact numbers" },
+    milestones_hint: { tui: "milestones" },
+    tasks_hint: { tui: "tasks" },
+    map_hint: { tui: "map" },
+    list_hint: { tui: "list" },
+    title: "Usage",
+    today_tab: "Today",
+    week_tab: "7 days",
+    all_tab: "All",
+    tokens_button: "Tokens",
+    dollars_button: "Dollars",
+    cached_included_button: { tui: "Cached included" },
+    include_cached_button: { tui: "Include cached" },
+    tasks_tab: "Tasks",
+    milestones_tab: "Milestones",
+    list_tab: { tui: "List" },
+    map_tab: { tui: "Map" },
+    over_time_with_cached: { tui: "Over time, with cached" },
+    over_time: "Over time",
+    no_room_for_map: { tui: "Make the terminal larger to see the map." },
+    for_work: { tui: "Work" },
+    for_review: { tui: "Review" },
+    for_check: { tui: "Check" },
+    for_merge: { tui: "Merge" },
+    for_planning: { tui: "Planning" },
+    for_handover: { tui: "Handover" },
+    for_architect: { tui: "Architect" },
+    context_button: { tui: "What fills the context" },
+    empty_runs: { tui: "Nothing in this time." },
+    cost_column: { tui: "Cost" },
+    new_column: { tui: "New" },
+    output_column: { tui: "Output" },
+    cached_column: { tui: "Cached" },
+    purpose_column: { tui: "For" },
+    model_column: { tui: "Model" },
+    started_column: { tui: "Started" },
+    time_column: { tui: "Time" },
+    steps_column: { tui: "Steps" },
+    context_column_short: { tui: "Context" },
+    older_numbers: { web: "The newest numbers could not be read, so these are older." },
+    not_read: { web: "The numbers could not be read." },
+    period: { web: "Period" },
+    unit: { web: "Unit" },
+    about_graphs: { web: "The graphs are about new context and output. Cached tokens are not in them." },
+    most: { web: "What used most" },
+    rows: { web: "Rows" },
+    no_column: { web: "No column is chosen" },
+    choose_column: { web: "Tap a column for its exact numbers." }
+  },
+  context: {
+    about_not_visible: { tui: "Not visible are thoughts, and later messages to the agent" },
+    empty: { tui: "No agent has worked on this yet." },
+    reading: { tui: "Reading what the agent did…" },
+    estimated: { tui: "~ estimated from the length of the text" },
+    later_button: { tui: "Later" },
+    earlier_button: { tui: "Earlier" },
+    size_unknown: { tui: "The agent did not report the size. These are only the parts that are visible." },
+    compacted_once: { tui: "Compacted once. This is what is there since then" },
+    incomplete: { tui: "Some of the output is missing, so parts can be missing or too small" },
+    instructions: { tui: "Instructions" },
+    summary: { tui: "Summary" },
+    files: { tui: "Files read" },
+    commands: { tui: "Output of commands" },
+    tools: { tui: "Other tools" },
+    own_text: { tui: "Agent's own text" },
+    not_visible: { tui: "Not visible" },
+    largest_items: { tui: "Largest items" }
+  },
+  ideas: {
+    empty_new: "What do you have in mind? Describe your idea and we will come up with a proposal.",
+    unsent_answer: { tui: "Your answer is not sent" },
+    answering: { tui: "Your answer" },
+    answer_button: "Answer",
+    dismiss_button: { tui: "Dismiss" },
+    more_in_answer: { tui: "… Answer shows all of it" },
+    decide_rest_hint: { tui: "decide the rest" },
+    next_question_hint: { tui: "next" },
+    next_task_hint: { tui: "next task" },
+    questions_tab: { tui: "Questions" },
+    decisions_tab: { tui: "Decisions" },
+    draft_tab: { tui: "Draft" },
+    in_plan_tab: { tui: "In the plan" },
+    conversation_tab: { tui: "Conversation" },
+    back_button: { tui: "Back" },
+    title: "Ideas",
+    new_button: "New idea",
+    planned_and_closed: "PLANNED AND CLOSED",
+    close_idea_hint: { tui: "close idea" },
+    open_again_hint: { tui: "open again" },
+    new_title: "New idea",
+    list_button: { tui: "Ideas" },
+    write_hint: { tui: "write" },
+    accept_hint: { tui: "put into the plan" },
+    empty: { tui: "There are no messages." },
+    loading: { tui: "Loading the conversation…" },
+    is_planned: "Its tasks are in the plan.",
+    is_closed: "This idea is closed.",
+    open_again_button: "Open again",
+    ask_for_new_draft: "Ask the agent for a new draft.",
+    accept_button: "Put into the plan",
+    parts: { web: "Parts of the idea" },
+    stopped_deciding: { web: "The project is stopped. Start it to decide about its ideas." },
+    not_in_project: { web: "This idea is not in the project." },
+    no_answer: { web: "The server did not answer. Look at the idea, and try again." },
+    decide_rest_button: { web: "Decide the rest" },
+    sheet_title: { web: "Decisions and draft" },
+    unnamed: { web: "Idea" },
+    not_here: { web: "The idea is not here yet." },
+    close_button: { web: "Close this idea" },
+    no_decisions: { web: "Nothing is decided yet." },
+    stopped: { web: "This project is stopped. Start it to see its ideas." },
+    open_ideas: { web: "IDEAS" },
+    no_ideas: { web: "Discuss an idea with an agent before there are any tasks. Nothing changes in the plan." },
+    unsent: { web: "✎ Not sent" },
+    back_to_inbox_button: { web: "Back to the Inbox" },
+    back_to_ideas_button: { web: "Back to all ideas" },
+    maybe_arrived: { web: "Nobody knows whether it has arrived. If it has, the idea is in the list." }
+  },
+  conversation: {
+    to_end_button: { tui: "To the end" },
+    empty: { tui: "There is no conversation yet. Press m and tell the planner what you want to build.", web: "Tell the planner what you want to build or change, and it plans the tasks for it." },
+    today: "Today",
+    yesterday: "Yesterday",
+    you: "You",
+    planner: "Planner",
+    connected_agent: "Connected agent",
+    architect: "Architect",
+    to_architect: "You ask the architect",
+    agent_of_idea: "Agent",
+    write_again_button: "Write again",
+    stop_button: "Stop",
+    after_failure: "Write a message, and it tries once more.",
+    answer_button: "Answer",
+    recommended: { web: "★ Recommended" },
+    unfinished: { web: "○ Not finished" },
+    maybe_arrived: { web: "Nobody knows whether it has arrived. If it has, it shows up here as sent." },
+    closed_before_sending: { web: "The page was closed before that." },
+    stopped: { web: "This project is stopped. Start it to talk to the planner." },
+    to_new_button: { web: "↓ New messages" },
+    thinking: "Thinking",
+    answered_by_agent: { web: "Answered by a connected agent" }
+  },
+  buttons: {
+    board: "Board",
+    usage: "Usage",
+    focus_mode: { tui: "Focus" },
+    go_to_comment: { tui: "go to it" },
+    reject: "Reject",
+    open_to_decide: { tui: "Open it to decide" },
+    answer: "Answer",
+    dismiss: "Dismiss",
+    accept: "Accept",
+    cancel_work: "Cancel this work",
+    comment: "Comment",
+    approve: "Approve",
+    try_again: "Try again",
+    read_changes_again: { tui: "Read them again" },
+    look_at_changes: { tui: "Look at the changes" },
+    request_changes: "Request changes",
+    approve_anyway: "Approve anyway",
+    changes_so_far: { tui: "Changes so far" },
+    hand_over: "Let the architect decide",
+    take_back: "Take it back",
+    back: { web: "Back" },
+    sending: { web: "Sending..." },
+    send: { web: "Send" },
+    remove: { web: "Remove" },
+    read_again: { web: "Read it again" },
+    close: { web: "Close" }
+  },
+  key_hints: {
+    scroll: { tui: "scroll" },
+    continue: { tui: "continue" },
+    own_editor_short: { tui: "edit" },
+    own_editor: { tui: "editor" },
+    help: { tui: "help" },
+    add: { tui: "add" },
+    approve: { tui: "approve" },
+    put_on_hold: { tui: "put on hold" },
+    pause: { tui: "pause" },
+    reject: { tui: "reject" },
+    send: { tui: "send" },
+    leave: { tui: "leave" },
+    new_line: { tui: "new line" },
+    empty: { tui: "empty" },
+    add_image: { tui: "add image" },
+    start_daemon: { tui: "start the daemon" },
+    decide: { tui: "decide" },
+    continue_message: { tui: "continue message" },
+    message: { tui: "write to planner" },
+    board: { tui: "board" },
+    usage: { tui: "usage" },
+    ideas: { tui: "ideas" },
+    ideas_1_waits: { tui: "ideas: 1 waits" },
+    ideas_2_wait: { tui: "ideas: 2 wait" },
+    ideas_3_wait: { tui: "ideas: 3 wait" },
+    ideas_many_wait: { tui: "ideas: many wait" },
+    continue_new_task: { tui: "continue new task" },
+    new_task: { tui: "new task" },
+    resume: { tui: "resume" },
+    stop: { tui: "stop" },
+    permissions: { tui: "permissions" },
+    new_decisions: { tui: "new decisions" },
+    next_pane: { tui: "next pane" },
+    end_focus_mode: { tui: "end focus mode" },
+    focus_mode: { tui: "focus mode" },
+    next_link: { tui: "next link" },
+    leave_links: { tui: "leave the links" },
+    hide_finished: { tui: "hide finished" },
+    show_finished: { tui: "show finished" },
+    details: { tui: "details" },
+    start_fresh: { tui: "start fresh" },
+    more: { tui: "more" },
+    try_now: { tui: "try now" },
+    open_image: { tui: "open image" },
+    move: { tui: "move" },
+    choose: { tui: "choose" },
+    keep: { tui: "keep" },
+    open_task: { tui: "open task" },
+    more_or_fewer: { tui: "more or fewer" },
+    remove_image: { tui: "remove image" },
+    show_as_text: { tui: "show as text" },
+    show_as_picture: { tui: "show as picture" },
+    show_panes: { tui: "show panes" },
+    fill_window: { tui: "fill window" },
+    zoom: { tui: "zoom" },
+    show_all: { tui: "show all" },
+    model: { tui: "model" },
+    no_approach_first: { tui: "no approach first" },
+    approach_first: { tui: "approach first" },
+    close_all: { tui: "close all" },
+    open_all: { tui: "open all" },
+    fewer_images: { tui: "fewer images" },
+    all_images: { tui: "all images" },
+    to_linked_task: { tui: "to linked task" },
+    next_view: { tui: "next view" },
+    message_to_worker: { tui: "write to worker" },
+    release: { tui: "release" },
+    hold: { tui: "hold" },
+    dissolve_group: { tui: "dissolve group" },
+    put_aside: { tui: "put aside" },
+    other_file: { tui: "prev/next file" },
+    comment: { tui: "comment" },
+    back: { tui: "back" },
+    leave_list: { tui: "leave the list" },
+    answer: { tui: "answer" },
+    cancel: { tui: "cancel" },
+    review: { tui: "review" },
+    close: { tui: "close" },
+    close_help: { tui: "close the help" },
+    themes: { tui: "themes" },
+    all_keys: { tui: "All keys" },
+    close_list: { tui: "Close" },
+    copy_code: { tui: "copy code" },
+    open_link: { tui: "open link" },
+    whole_width: { tui: "whole width" },
+    go_to_it: { tui: "go to it" },
+    open: { tui: "open" },
+    show: { tui: "show" },
+    show_fewer: { tui: "show fewer" }
+  },
+  text_boxes: {
+    invite_idea_or_architect: "Describe your idea or ask @architect",
+    invite_idea: "Describe your idea",
+    invite_about_idea_or_architect: "Write about this idea or to @architect",
+    invite_about_idea: "Write about this idea",
+    invite_planner_or_architect: "Write to planner or @architect",
+    invite_planner: "Write to the planner",
+    title_for_architect: "Ask the architect",
+    title_rejection: { tui: "Why not? The planner reads your comment", web: "Why not? The planner reads your comment. It may stay empty." },
+    title_new_task: { tui: "New task: title" },
+    title_unsent: { tui: "Unsent message" },
+    unsent_choice: { tui: "You have chosen something, but not sent it" },
+    worker_paused: { tui: "It reads this when the work is resumed." },
+    worker_failed: { tui: "It reads this when you try the work again." },
+    worker_running: { tui: "It stops what it is doing now, reads this and goes on." },
+    worker_later: { tui: "It reads this when its next turn begins." },
+    too_long: { web: "This is too long to send at once. Send it in parts." },
+    preparing_images: { web: "Preparing the images." },
+    send_button: { web: "Send (Ctrl+Enter)" }
+  },
+  notices: {
+    answer_first: { tui: "Please answer the question first. Any other key or click means no." },
+    release_to_move: { tui: "Release to put it there. esc cancels." },
+    release_for_nothing: { tui: "Released here, nothing changes." },
+    stopping: { tui: "Stopping..." },
+    keys_go_to_search: { tui: "All keys go to the search. Closing it changes nothing." },
+    keys_go_to_list: { tui: "All keys go to the list. Closing it changes nothing." },
+    keys_go_to_themes: { tui: "All keys go to the list. Closing it brings back your colors." },
+    keys_go_to_text_box: { tui: "All keys go to the text box. It keeps your text when you leave it." },
+    keys_go_to_help: { tui: "Close this list first, then use its keys." },
+    work_decided: { tui: "This work does not wait for a review any more" },
+    work_misfit: { tui: "This work does not fit the merged work any more and goes back to its worker" },
+    pane_widest: { tui: "This pane cannot get wider here" },
+    pane_narrowest: { tui: "This pane cannot get narrower here" },
+    terminal_too_small: { tui: "Make the terminal larger to read this first" },
+    project_commands: { tui: "choreographer.toml wants to run these commands:" },
+    no_group: { tui: "Select a task that is in a group and has not started, to dissolve the group" },
+    no_line_to_comment: { tui: "Move to a line of a file to comment on it" },
+    send_or_drop_comments: { tui: "Press r to send your comments, or press esc to drop them" },
+    unsent_about_work: { tui: "You have unsent text about this work. Send it, or empty its box" },
+    newer_work: { tui: "There is a newer version of this work" },
+    task_gone: { tui: "This task is not in the plan any more" },
+    task_started: { tui: "This task has started, so it cannot be put on hold any more" },
+    task_on_hold: { tui: "This task is on hold already" },
+    proposal_decided: { tui: "This proposal does not wait for you any more", web: "This proposal does not wait for you any more." },
+    no_code: { tui: "There is no code in the conversation" },
+    no_tasks: { tui: "There are no tasks yet" },
+    changes_without_text: { tui: "Say what has to change" },
+    changes_being_read: { tui: "The changes are still being read. Try again in a moment" },
+    not_connected: { tui: "Not connected to the daemon" },
+    comments_moved: { tui: "Your comments moved to this new version. Read them again." },
+    no_editor: { tui: "No editor is set. Set EDITOR in your shell, such as export EDITOR=vim, and start choreographer again." },
+    newer_approach: { tui: "There is a newer version of this approach", web: "There is a newer version of this approach." },
+    approach_decided: { tui: "This approach does not wait for a decision any more", web: "This approach does not wait for a decision any more." },
+    approach_unsent_comment: { tui: "You have an unsent comment on this approach. Send it, or empty its box" },
+    approach_without_text: { tui: "Say what has to be different" },
+    no_task_for_approach: { tui: "Select a task that has not started, to choose whether its worker shows its approach first" },
+    architect_ended: "The architect has ended already, so nothing was stopped",
+    question_over: { tui: "This question does not wait for an answer any more", web: "This question does not wait for an answer any more." },
+    question_new: { tui: "This has just appeared. Read it, then press enter again" },
+    nothing_chosen: { tui: "Choose an answer, or write your own", web: "Choose an answer, or write your own." },
+    idea_planned: { tui: "The tasks of this idea are in the plan already" },
+    idea_closed_reopen: { tui: "This idea is closed. Press r to open it again" },
+    idea_without_draft: { tui: "This idea has no draft yet" },
+    draft_changed: { tui: "The draft has changed. Read it again before you put it into the plan", web: "The draft has changed. Read it again before you put it into the plan." },
+    draft_misfit: { tui: "The draft does not fit the plan any more" },
+    idea_not_open: { tui: "This idea is not open any more" },
+    no_task_to_move: { tui: "Select a task that has not started, to move it" },
+    chosen_task_gone: { tui: "The chosen task is not in the plan any more" },
+    focus_mode_colors: { tui: "The focus mode needs a terminal with 24-bit colors" },
+    idea_closed: { tui: "This idea is closed now" },
+    idea_closed_write: { tui: "Press r to open this idea again, then write to it" },
+    idea_without_question: { tui: "This idea has no open question" },
+    idea_closed_text_kept: { tui: "This idea is closed now. Your text is kept" },
+    image_for_done_task: { tui: "This task is done, so nobody would see the image" },
+    no_work_at_limit: { tui: "No work waits for a limit" },
+    link_gone: { tui: "This link is not visible any more" },
+    no_image: { tui: "No image is visible in this pane" },
+    no_link: { tui: "No link is visible in this pane" },
+    no_other_models: { tui: "Your settings offer no other models" },
+    no_task_for_model: { tui: "Select a task that has not started, to choose its model" },
+    model_fixed: { tui: "The model of this task cannot be changed any more" },
+    no_task_to_pause: { tui: "Select a task to put it on hold, or to pause its work" },
+    work_paused: { tui: "This work is paused already" },
+    work_not_pausable: { tui: "This work cannot be paused any more" },
+    search_left_out: { tui: "What came next is not shown here. The search finds it." },
+    nothing_to_promote: { tui: "No merged work waits for the main branch" },
+    work_finished: { tui: "This work is finished. Press x to reject it" },
+    idea_gone: { tui: "This idea does not exist any more" },
+    work_now_in_review: { tui: "The work was finished just now, and this is its review. Press the key again" },
+    task_without_worker: { tui: "This task has not started, so it has no worker yet. Write to the planner instead" },
+    no_worker_selected: { tui: "Select a task that a worker has, to write to its worker" }
+  },
+  help: {
+    step_1: { tui: "Press m and tell the planner what you want to build." },
+    step_2: { tui: "The planner proposes tasks. Press o to read the proposal and to decide." },
+    step_3: { tui: "Workers do the tasks by themselves, each in its own copy of the project." },
+    step_4: { tui: "Press o when something needs you: a question, an approach, a draft, or work to review." },
+    step_5: { tui: "Press P to see what is merged, and to bring it into your main branch." },
+    title: { tui: "Help" },
+    steps_title: { tui: "How it works" },
+    start_title: { tui: "How to start" }
+  },
+  help_top: {
+    title: { tui: "The top of the screen" },
+    label_needs_you: { tui: "NEEDS YOU" },
+    needs_you: { tui: "every decision that waits for you. Click one, or press o for the first" },
+    label_now: { tui: "NOW" },
+    now: { tui: "what every agent does at this moment. Click one to see its task" },
+    label_step: { tui: "3/6 Write tests" },
+    step: { tui: "a worker is at step 3 of 6. It lists the steps itself, and they take different times" },
+    label_free_worker: { tui: "1 worker free" },
+    free_worker: { tui: "why no other work starts, although tasks are left" },
+    label_promote: { tui: "Promote 5 tasks" },
+    promote: { tui: "merged work that your main branch does not have yet. Click it, or press P" },
+    label_no_agents_md: { tui: "No AGENTS.md" },
+    no_agents_md: { tui: "agents have no description of the project. The planner can propose a task that writes one" },
+    label_more: { tui: "+2 more" },
+    more: { tui: "click to see the others. The list of tasks has them, too" }
+  },
+  help_deciding: {
+    title: { tui: "What needs you: the colored place at the top of the details" },
+    label_open_item: { tui: "▸◆ Review: ..." },
+    open_item: { tui: "the open item of NEEDS YOU. The details start with the same title and color. Below it is what to do, and a button for each answer" },
+    label_green: { tui: "green" },
+    green: { tui: "the most likely answer. A dark red one throws something away" },
+    accept: { tui: "accept a proposal, answer a question, approve an approach, or approve and merge" },
+    request_changes: { tui: "request changes with all your comments, comment on an approach, or try failed work again" },
+    reject: { tui: "reject a proposal, or finished work, whose task is then on hold until you release it with H. Or dismiss a question of the planner without an answer" },
+    cancel: { tui: "cancel work that asks, shows its approach or has failed. In a review, c comments on the line" },
+    confirm: { tui: "answer a question that replaces the buttons, or that is in the middle of the screen. esc and all other keys mean no" },
+    next: { tui: "after a decision, go to the next one. The message goes away when you do something else" }
+  },
+  help_answers: {
+    title: { tui: "The list of answers to a question" },
+    move: { tui: "move to an answer, or choose it by its number. A click chooses, too. Nothing is sent before you press enter" },
+    switch: { tui: "switch an answer on or off, if you can choose several" },
+    send: { tui: "send your answer. With several questions, go to the next one, and send all of them at the end" },
+    other_question: { tui: "go back to an earlier question, or on to the next one" },
+    scroll: { tui: "scroll a long question" },
+    recommended: { tui: "what the worker or the planner recommends, and why" },
+    advised: { tui: "what a connected agent recommends, and why. It is no answer: you decide" }
+  },
+  keys_now: {
+    comment_on_answer: { tui: "add a comment to your answer" },
+    leave_answers: { tui: "leave the list. What you have chosen stays" },
+    decide: { tui: "go to what needs a decision" },
+    message: { tui: "write to the planner" },
+    choose_idea: { tui: "choose an idea" },
+    new_idea: { tui: "begin a new idea" },
+    close_board: { tui: "close the board" },
+    files: { tui: "list the changed files, to jump to one" },
+    answer_yourself: { tui: "answer the question yourself" },
+    comment_on_line: { tui: "comment on the line of a file" },
+    cancel: { tui: "cancel the work, after a question" },
+    other_file: { tui: "go to the previous or next file" },
+    review: { tui: "show the changes that wait for your review" },
+    show_task: { tui: "show the selected task" },
+    open_task: { tui: "open the task" },
+    more_or_fewer: { tui: "show more or fewer of these tasks" },
+    open_image: { tui: "open the image" },
+    remove_image: { tui: "remove the image from the task, after a question" },
+    leave_list: { tui: "leave the list of linked tasks and images" },
+    put_aside: { tui: "put it aside. It still waits, and o shows it again" },
+    back: { tui: "go back" },
+    close: { tui: "go back to the activity of the project" },
+    hold: { tui: "put the task on hold, so that it does not start" },
+    release: { tui: "release the task, so that it can start" },
+    pause: { tui: "pause the work on the task" },
+    resume: { tui: "resume the paused work on the task" },
+    message_to_worker: { tui: "write to the worker" },
+    dissolve_group: { tui: "dissolve the group of the task" },
+    model: { tui: "choose the model for the task" },
+    approach_first: { tui: "let the worker show its approach first" },
+    no_approach_first: { tui: "let the worker start without showing its approach" },
+    hide_finished_in_graph: { tui: "hide the finished tasks in the graph" },
+    show_finished_in_graph: { tui: "show the finished tasks in the graph, too" },
+    show_panes_by_graph: { tui: "show the tasks and the conversation beside the graph" },
+    fill_window: { tui: "give the graph the whole window" },
+    zoom: { tui: "zoom in or out" },
+    show_all: { tui: "show the whole graph again" },
+    next_image: { tui: "open the next image that is visible" },
+    all_images: { tui: "show all images" },
+    fewer_images: { tui: "show only the first row of images" },
+    open_all: { tui: "open all long results and diffs" },
+    close_all: { tui: "close all long results and diffs" },
+    to_linked_task: { tui: "go through the linked tasks and images" },
+    next_view: { tui: "show the next view" },
+    show_card: { tui: "show the card in the panes, where you can decide" },
+    move_on_board: { tui: "move between the cards and columns" },
+    move_card: { tui: "change when the card starts, by one place" },
+    open_used: { tui: "show what is behind the selected row" },
+    close_usage: { tui: "close the usage" },
+    exact_numbers: { tui: "choose a column of the chart to see its numbers" },
+    other_session: { tui: "show the session before, or the next one" },
+    by_milestones: { tui: "show milestones instead of tasks" },
+    by_tasks: { tui: "show tasks instead of milestones" },
+    as_map: { tui: "show a map instead of the list" },
+    as_list: { tui: "show the list instead of the map" },
+    in_dollars: { tui: "show dollars instead of tokens" },
+    in_tokens: { tui: "show tokens instead of dollars" },
+    fills_context: { tui: "show what fills the context of the agent" },
+    try_again: { tui: "try again to open the directory" },
+    start_daemon: { tui: "start the daemon again" },
+    themes: { tui: "choose the colors of the screen" },
+    title_directory: { tui: "This directory" },
+    title_answers: { tui: "Answers" },
+    title_board: { tui: "Board" },
+    title_context: { tui: "Context" },
+    title_runs: { tui: "Runs" },
+    title_usage: { tui: "Usage" },
+    title_ideas: { tui: "Ideas" },
+    allow_commands: { tui: "allow the commands of the project, once you have seen them" },
+    title_tasks: { tui: "Tasks" },
+    title_planner: { tui: "Planner" },
+    find: { tui: "find a task or a text" },
+    permissions: { tui: "see what connected agents ask for" },
+    decisions: { tui: "see what connected agents decided" },
+    end_focus_mode: { tui: "end the focus mode" },
+    focus_mode: { tui: "dim the panes without the focus" },
+    leave: { tui: "leave. Running work goes on in the background" },
+    leave_review: { tui: "leave the review" },
+    show_needing_task: { tui: "show the task that needs you" },
+    accept: { tui: "accept the proposal, after a question" },
+    reject: { tui: "reject the proposal. You can say why" },
+    answer: { tui: "answer the question" },
+    dismiss: { tui: "dismiss the question without an answer" },
+    approve_approach: { tui: "approve the approach" },
+    comment_on_approach: { tui: "comment on the approach" },
+    retry: { tui: "try the failed work again" },
+    approve: { tui: "approve and merge the work, after a question" },
+    request_changes: { tui: "request changes, with all your comments" },
+    reject_work: { tui: "reject the work. You can say why" },
+    next_link: { tui: "go to the next link that is visible here" },
+    stop_architect: { tui: "stop the architect, after a question" },
+    hide_finished: { tui: "hide the finished tasks" },
+    show_finished: { tui: "show the finished tasks" },
+    select_task: { tui: "select a task" },
+    go_to_task: { tui: "go to the selected task" },
+    scroll_details: { tui: "scroll the details" },
+    show_graph: { tui: "show the graph of the tasks" },
+    new_task: { tui: "add a task yourself" },
+    next_pane: { tui: "go to the next pane" },
+    board: { tui: "show all tasks as a board" },
+    hide_tasks: { tui: "hide the tasks" },
+    move_in_changes: { tui: "move by line, or by page" },
+    show_panes_by_review: { tui: "show the tasks and the conversation beside the review" },
+    fill_width: { tui: "give the review the whole width" },
+    scroll: { tui: "scroll" },
+    way_back: { tui: "go back to the task from which you came" },
+    close_graph: { tui: "close the graph" },
+    scroll_conversation: { tui: "scroll the conversation" },
+    newest_messages: { tui: "go to the first new message, or to the end" },
+    copy_code: { tui: "copy the newest code of the conversation" },
+    start_fresh: { tui: "let the planner start fresh with short notes" },
+    discuss_idea: { tui: "discuss an idea before it becomes tasks" },
+    hide_conversation: { tui: "hide the conversation" },
+    move_to_answer: { tui: "move to an answer" },
+    choose_answer: { tui: "choose an answer by its number" },
+    switch_answer: { tui: "switch an answer on or off" },
+    back_to_question: { tui: "go back to a question by its number" },
+    approve_with_answer: { tui: "approve the approach with your answer" },
+    send_answer: { tui: "send your answer" },
+    next_question_in_list: { tui: "go on to the next question" },
+    open_question: { tui: "go to the question that has no answer yet" },
+    other_question: { tui: "go to the question before, or to the next" },
+    scroll_question: { tui: "scroll the question" },
+    panes: { tui: "go to the tasks, the details or the planner" },
+    usage: { tui: "show what tokens were used for" },
+    choose_part: { tui: "choose a part of the map" },
+    choose_row: { tui: "choose a row" },
+    days: { tui: "show today, the last 7 days, or everything" },
+    cached: { tui: "show or hide cached tokens in the charts" },
+    open_idea: { tui: "open the conversation of the idea" },
+    message_to_idea: { tui: "write to the agent of the idea" },
+    describe_idea: { tui: "describe a new idea" },
+    answer_in_idea: { tui: "answer the open question" },
+    plan_idea: { tui: "put the draft into the plan, after a question" },
+    decide_rest: { tui: "let the agent decide the rest, after a question" },
+    close_idea: { tui: "close the idea without tasks, after a question" },
+    open_idea_again: { tui: "open the idea again" },
+    switch_in_idea: { tui: "switch between the conversation and the decisions" },
+    next_question: { tui: "go to the next question" },
+    scroll_settled: { tui: "scroll the questions and decisions" },
+    back_to_panes: { tui: "go back to the panes" },
+    back_to_ideas: { tui: "go back to the list of ideas" },
+    take_back: { tui: "take the decision back from the architect" },
+    hand_over: { tui: "let the architect decide" }
+  },
+  help_usage: {
+    title: "Usage",
+    amount: { tui: "what the agents report, not what you pay by subscription" },
+    at_least: { tui: "at least this, because some runs reported nothing" }
+  },
+  help_limits: {
+    title: { tui: "Limits of your subscription" },
+    label_five_hours: { tui: "5h: 61% left" },
+    five_hours: { tui: "what is left of the limit for five hours" },
+    label_seven_days: { tui: "7d: 63% left" },
+    seven_days: { tui: "the same for seven days" },
+    label_reset: { tui: "was reset" },
+    reset: { tui: "the limit is new, and no agent has reported it yet" },
+    label_age: { tui: "2 h ago" },
+    age: { tui: "the last report from Claude. Your other programs use the same limits, so less can be left by now" }
+  },
+  help_states: {
+    needs_answer: { tui: "an agent asked you something" },
+    needs_approval: { tui: "the worker says what it will do, and waits for you" },
+    needs_review: { tui: "finished, and you decide about it" },
+    failed: { tui: "it goes on when you press r, or ends with c" },
+    working: { tui: "a worker is on it" },
+    prepares_approach: { tui: "the worker reads, and then shows you what it will do" },
+    resolves_conflicts: { tui: "other merged work changed the same places, so its worker adapts it" },
+    fixes_checks_after_merge: { tui: "a check fails together with other merged work" },
+    fixes_check: { tui: "a check fails on the finished work itself" },
+    asks_planner: { tui: "the planner looks at a question first, but you can answer too" },
+    architect_decides: { tui: "you left a question to the architect. J takes it back, and you can answer, too" },
+    agent_reviews: { tui: "another agent reads the changes" },
+    merging: { tui: "it becomes part of choreographer/integration" },
+    on_hold: { tui: "it starts only after somebody releases it with H" },
+    work_paused: { tui: "the worker goes on only after you press H" },
+    work_pausing: { tui: "the worker stops in a moment" },
+    behind_hold: { tui: "it cannot start before that one is released and done" },
+    blocked: { tui: "it needs their results" },
+    held_back: { tui: "both would change the same files" },
+    needs_instructions: { tui: "the planner writes them shortly before the task starts" },
+    planner_prepares: { tui: "the planner writes the instructions now" },
+    waits_for_worker: { tui: "it starts when a worker is free" },
+    waits_for_reviewer: { tui: "an agent reviews it when one is free" },
+    waits_for_merge: { tui: "approved. Work is merged one after the other" },
+    paused: { tui: "nothing new starts until you press p" },
+    cannot_start: { tui: "a problem or commands of the project need you first" },
+    limit_reached: { tui: "it goes on by itself then. R tries it now" },
+    done: { tui: "merged, or finished without changes" },
+    cancelled: { tui: "you or the planner stopped it" },
+    title: { tui: "States of a task" },
+    symbols: { tui: "? ◆ ✗ need you, ● goes on by itself, ○ waits, ■ is on hold or paused" }
+  },
+  help_everywhere: {
+    title: { tui: "Everywhere" },
+    help: { tui: "show the keys that work where you are now. ? again shows this help, and esc closes either one" },
+    board: { tui: "show all tasks as a board, or go back to the panes" },
+    usage: { tui: "show what tokens were used for, or go back to the panes" },
+    ideas: { tui: "discuss ideas, or go back to the panes" },
+    find: { tui: "find a task by its number, words of its title or description, or a state such as running, next, on hold, paused, review, failed or merged. Below the tasks are all other texts with these words: the conversation, instructions, questions, reviews, summaries and the log. ↑ ↓ and the wheel move, enter or a click goes there, and esc closes it" },
+    promote: { tui: "list the merged work that is not in your main branch yet. P again promotes it, after a question. Nothing is pushed. `choreographer promote` does the same in a shell" },
+    agents_md: { tui: "while the top says that there is no AGENTS.md: A asks the planner to propose a task that writes one, and D never shows this again for the project" },
+    links: { tui: "go to the next link that is visible in the pane with the focus: an address, a task such as #85, an image, or a button that copies code. enter opens it, and esc leaves" },
+    images: { tui: "open the next image that is visible in the pane with the focus, in your default program. Agents open some while they work: the output, the conversation and the review show them, and a click opens one, too" },
+    new_task: { tui: "add a task yourself, without the planner" },
+    hold: { tui: "put the selected task on hold, or release it. If its work has begun, pause it, or let it go on. It asks for a reason, which may stay empty. A pause of more than about an hour costs more tokens" },
+    message_to_worker: { tui: "write to the worker of the selected task. A running worker stops what it is doing, reads the message and goes on. If its work waits, is paused or has failed, it reads the message when it goes on. The output and the review show all messages" },
+    model: { tui: "choose the model for a task that has not started, if your settings offer several" },
+    approach_first: { tui: "choose whether the worker of a task that has not started shows its approach first. The instructions of the task say what applies and why" },
+    dissolve_group: { tui: "dissolve the group of the selected task. One worker does all tasks of a group together; without it, each starts on its own" },
+    themes: { tui: "choose the colors of the screen. It shows each theme while you move through the list. enter or a click uses one until you quit, and esc goes back. With a, one light and one dark theme follow the background of the terminal. y copies the line that keeps the choice, for config.toml or choreographer.toml. Your own themes are in themes.toml, next to config.toml" },
+    permissions: { tui: "see what connected agents, your own Claude Code or Codex sessions, may do in this project. choreographer.toml can only ask for a permission. It counts after you confirm it with enter and y, and until you revoke it with enter. It counts for every connected agent of the project. tab switches to what these agents have decided and why, where r marks one as read and a all of them" },
+    pause: { tui: "pause or resume the project. While it is paused, running work is finished, nothing new starts, and the planner and the agents of ideas answer no new messages. A line at the top says so, and its button resumes, too" },
+    leave: { tui: "leave: running work finishes in the background. It asks first if text is unsent" },
+    try_now: { tui: "while a usage limit is reached and work waits for it: try now, because the limit can be lifted earlier. If it is still reached, the work waits again" },
+    stop: { tui: "stop all work at once and leave. The work is kept, and goes on when you open the project again" },
+    try_again: { tui: "while the screen says that the directory cannot be opened: try again, after you did in another terminal what it says. If the daemon was stopped, start it again" },
+    allow_commands: { tui: "allow the commands of the project, after you have seen all of them. The button does the same, but asks once more" }
+  },
+  help_text_boxes: {
+    title: { tui: "Text boxes" },
+    send: { tui: "send" },
+    new_line: { tui: "new line. shift+enter and alt+enter do the same, if the terminal reports them" },
+    own_editor: { tui: "write the text in your own editor, from VISUAL or EDITOR in your shell. Save and close it, and the text is in the box. Only enter sends it" },
+    leave: { tui: "leave the box and keep the text. A click on something else does the same" },
+    label_unsent: { tui: "✎ unsent" },
+    unsent: { tui: "the key that opened the box, or a click, continues the text" },
+    empty: { tui: "empty the box, which also discards the draft" },
+    undo: { tui: "undo and redo. ctrl+shift+z is redo, too" },
+    move: { tui: "move. With alt or ctrl by word, and with shift they select" },
+    line_ends: { tui: "start and end of the line. With ctrl, of the text" },
+    remove_word: { tui: "remove a word" },
+    label_drag_file: { tui: "drag a file" },
+    drag_file: { tui: "add an image to a message, as PNG, JPEG, GIF or WebP, up to 10 MB each and 10 for a message" },
+    paste_image: { tui: "add the image from the clipboard. Text is pasted with the key of the terminal" },
+    label_image: { tui: "[image 1: … ✗]" },
+    image: { tui: "an image of the message. A click removes it, and so does backspace at the start of the text, the last one first" },
+    scroll: { tui: "scroll the text beside the box" },
+    label_mouse: { tui: "mouse" },
+    mouse: { tui: "click to set the cursor, drag to select" }
+  },
+  help_ideas: {
+    title: { tui: "Ideas: discuss something before it becomes tasks" },
+    plan_command: { tui: "at the start of a message to the planner, begins an idea with the rest of the text. It has an agent and a conversation of its own, and changes nothing in the plan" },
+    write: { tui: "write to it. In a small window, enter first opens its conversation" },
+    close: { tui: "close the idea without tasks, after a question, and open it again" },
+    answer: { tui: "answer its open question with the same list as for the planner, go to the next question, or dismiss one without an answer" },
+    hand_over: { tui: "let the architect decide the open question, or take it back. It works as for a proposal" },
+    decide_rest: { tui: "let the agent decide the rest, after a question: it decides what is open and drafts the tasks. Nothing is in the plan yet" },
+    label_decision: { tui: "✓ ... (you)" },
+    decision: { tui: "a decision, and who made it: you or the agent. [ and ] scroll the questions, the decisions and the draft" },
+    plan: { tui: "put the draft of the idea into the plan, after a question. In a draft, 1 is one of its own tasks and #12 one of the plan. (new), (changed) and (removed) say what is different since you wrote last" },
+    stop_architect: { tui: "stop the architect while it is asked, after a question" },
+    ask_architect: { tui: "begins a message to the architect, and the agent waits. It also works in the first message of a new idea" },
+    tasks: { tui: "select one of the tasks that came from the idea, and open it" },
+    switch: { tui: "in a small window, switch between the conversation and the questions, decisions and draft" },
+    scroll: { tui: "scroll the conversation. G goes to its newest messages" },
+    waiting: { tui: "at the bottom of the screen: the agent of an idea answered, asks something, has a draft for you or failed" },
+    back: { tui: "go back. A text that you have not sent stays with its idea" }
+  },
+  help_board: {
+    title: { tui: "Board: every task as a card in the column of its stage" },
+    on_hold: { tui: "does not start until it is released with H. Below are the tasks that wait for it" },
+    next: { tui: "all coming tasks in the order in which they will probably start, and what each one waits for. Work that was interrupted comes first" },
+    label_order: { tui: "1st, 2nd" },
+    order: { tui: "the place of a task in this order. The number after it is that of the task" },
+    working: { tui: "agents work on it, review it or merge it" },
+    needs_you: { tui: "a question, an approach, a review or a failure" },
+    done: { tui: "the highest number is at the top" },
+    move: { tui: "move between cards and columns. h j k l do the same" },
+    open: { tui: "show the card in the panes, where you can decide about it" },
+    label_drag_card: { tui: "drag a card" },
+    drag_card: { tui: "in Next or On hold, change when its task starts. A line shows where it will be, and below the board is why it cannot go further. esc cancels" },
+    move_card: { tui: "the same with the selected card, by one place" },
+    graph: { tui: "close the board and show the graph" },
+    panes: { tui: "close the board and go to that pane" }
+  },
+  help_used: {
+    title: { tui: "What tokens and dollars were used for" },
+    label_new_context: { tui: "new context" },
+    new_context: { tui: "what the agents read for the first time. Together with the output, it decides about the bars and the order" },
+    label_output: { tui: "output" },
+    output: { tui: "what the agents wrote, including their thoughts" },
+    label_cached: { tui: "cached" },
+    cached: { tui: "what they read again, which costs much less but is much more. c adds it to the charts" },
+    label_steps: { tui: "steps" },
+    steps: { tui: "how often the agent called its model. It reads everything again each time, so many steps mean many cached tokens. Codex does not report them" },
+    at_least: { tui: "at least this, because some runs were cut off, go on or reported nothing" },
+    move: { tui: "move in the list or in the map" },
+    days: { tui: "today, the last 7 days, or everything" },
+    dollars: { tui: "switch between tokens and dollars. These are list prices reported by Claude, and with a subscription not your bill. The cost of Codex is unknown" },
+    milestones: { tui: "switch between tasks and milestones" },
+    map: { tui: "switch between the list and the map, in which each task is as large as its share" },
+    chart: { tui: "choose a column of the chart to see its exact numbers. In the list, ← → do the same. A click does, too" },
+    open: { tui: "show the tasks of a milestone, the runs of a task or of the planner, and from there the task itself. A click does the same" },
+    context: { tui: "in the runs of a task or of the planner: show what fills the context of the agent, and the largest files and results in it" },
+    other_session: { tui: "there: the session before, or the next one. A session goes on over several runs" },
+    estimated: { tui: "estimated from the length of the text. The size of the whole context is measured, but Codex does not report it" },
+    back: { tui: "back, and at last close the view" },
+    close: { tui: "close the view" }
+  },
+  help_panes: {
+    title: { tui: "Panes" },
+    focus: { tui: "focus the tasks, the details or the planner" },
+    select: { tui: "select a task, or scroll the other panes" },
+    label_finished: { tui: "▸ 12 finished" },
+    finished: { tui: "the finished tasks of a milestone. A click shows and hides them" },
+    open: { tui: "in the tasks, open the selected one. On a line of finished tasks, both keys show and hide them" },
+    scroll: { tui: "scroll the details, or the conversation" },
+    hide: { tui: "hide or show the tasks, or the conversation" },
+    focus_mode: { tui: "switch the focus mode on or off: the pane with the focus keeps its colors, and the others are dimmed, the one under the mouse less. It needs 24-bit colors and lasts until you quit. `focus_mode = true` in config.toml turns it on at the start" },
+    width: { tui: "make the pane with the focus wider or narrower. The middle takes from both sides. In the picture of the graph, they zoom" },
+    normal_width: { tui: "back to the normal widths. Widths and hidden panes are kept for the next start" }
+  },
+  help_conversation: {
+    title: { tui: "The conversation with the planner" },
+    write: { tui: "write to the planner, like m" },
+    message: { tui: "a message. Yours are on the right. The planner, the architect and connected agents are on the left. The name and the time are above the first of several in a row" },
+    ask_architect: { tui: "begins a message that the architect answers instead of the planner, if config.toml or choreographer.toml has [roles.architect]. The planner stays quiet until you write to it, and then gets everything that you and the architect said" },
+    label_sending: { tui: "○ Sending" },
+    sending: { tui: "your message is on its way" },
+    label_sent: { tui: "✓ Sent" },
+    sent: { tui: "it is stored, and the planner reads it next" },
+    label_read: { tui: "✓✓ Read" },
+    read: { tui: "the planner works with it" },
+    label_not_sent: { tui: "✗ Not sent" },
+    not_sent: { tui: "it did not arrive. m, or a click, opens the text again" },
+    events: { tui: "something happened: merged, failed, it needs you, cancelled, or something else. Click the number of a task to open it" },
+    newest: { tui: "go to the first new message, or to the end. The button below the messages does the same, and is there while you read further up" },
+    stop_architect: { tui: "while the architect is asked: stop it, after a question. Its answer is lost, and if the planner asked, it goes on without the advice. In an idea, it does the same" },
+    start_fresh: { tui: "start fresh, after a question: the planner writes short notes and goes on with them, which costs less than a long session. Good before a long break. The conversation stays visible" }
+  },
+  help_details: {
+    title: { tui: "Details: the selected task, in the middle" },
+    next_view: { tui: "next view: output, changes so far, progress, approach, instructions, review, graph" },
+    open_all: { tui: "in the output, open all long results and diffs, or close them" },
+    graph: { tui: "graph of the open tasks, or back to the details" },
+    finished: { tui: "in the graph, show the finished tasks, too, or hide them" },
+    picture: { tui: "in the graph, switch between the picture and the text, if the terminal can show pictures" },
+    fill_window: { tui: "in the graph, give it the whole window, or bring back the panes. esc does that, too" },
+    zoom: { tui: "in the picture of the graph, zoom in, zoom out, or show everything again. The wheel zooms to the pointer, dragging moves the picture, and shift with the wheel moves it sideways" },
+    select: { tui: "in the graph, select a task" },
+    open: { tui: "answer the question, or review finished work. In the graph, show the task" },
+    links: { tui: "move through the tasks under Needs, Waits for and Needed by. enter opens the selected one, and esc leaves the list" },
+    way_back: { tui: "back to the task from which you opened this one, also over several steps" },
+    label_images: { tui: "Images" },
+    images: { tui: "what a task shows its worker and reviewers. While you see the instructions of a task, a dragged file or ctrl+v adds an image. A click opens one, and so do [ or ] and enter. Its ✗, or x after [ or ], removes it, after a question. Without a selected image, x rejects finished work" },
+    cancel: { tui: "cancel the work as long as it is not finished" },
+    reject: { tui: "reject finished work, from every view. With a selected image, remove that image" },
+    label_long_title: { tui: "long title" },
+    long_title: { tui: "in a low pane, the instructions start with the whole title" },
+    back: { tui: "back, and at last to the activity of the project" }
+  },
+  help_proposal: {
+    title: { tui: "Proposal to change the plan" },
+    decide: { tui: "accept or reject it" },
+    hand_over: { tui: "let the architect decide, if there is one. It works at once, and also for a question. J again takes it back. If the architect leaves it to you, its advice is above the answers" },
+    put_aside: { tui: "put it aside. o shows it again" }
+  },
+  help_approach: {
+    title: { tui: "Approach: what a worker will do, before it changes anything" },
+    approve: { tui: "approve it, and the worker starts. If it has questions, you answer them first in a list, whose last step approves" },
+    comment: { tui: "comment on it. The worker gets the comment with the answers that you have chosen so far, and writes a new version. You cannot approve while a comment is unsent" },
+    scroll: { tui: "scroll it, also below the list of its questions" },
+    cancel: { tui: "cancel the work" }
+  },
+  help_so_far: {
+    title: { tui: "Changes so far: everything that unfinished work has changed" },
+    move: { tui: "move by line or by file, like in a review. You can comment when it is finished" },
+    new: { tui: "new since you last looked. It goes away when you leave the view and come back" }
+  },
+  help_review: {
+    title: { tui: "Review of finished work" },
+    width: { tui: "show the tasks and the conversation beside the review, or give it the whole width again. It has the whole width when you open it, and the panes come back when you leave it" },
+    move: { tui: "move by line, when the details have the focus. page up/down moves faster" },
+    files: { tui: "previous or next file, when the details have the focus" },
+    files_everywhere: { tui: "the same, from every pane" },
+    outline: { tui: "list the changed files, with the functions and types that were added (+), changed (~) or removed (-) in Rust, Ruby, Python, JavaScript and TypeScript. enter or a click jumps there, and esc goes back" },
+    label_images: { tui: "Images" },
+    images: { tui: "what the workers and reviewers of this work opened, such as screenshots, the newest first. e shows all of them, or only the first row again, and I opens one" },
+    advised: { tui: "what a connected agent recommends, at the top of the review. It is no decision: you decide" },
+    comment: { tui: "comment on the line" },
+    request_changes: { tui: "send your comments and request changes, from every view" },
+    approve: { tui: "approve and merge. This is not possible while there are comments" },
+    reject: { tui: "reject the work, from every view. You can say why. Its branch is kept, comments are not sent, and the task is on hold until you release it with H" },
+    leave: { tui: "leave. Comments are only kept if you do something else" }
+  },
+  help_copy: {
+    title: { tui: "Copy text" },
+    label_button: { tui: "Copy" },
+    button: { tui: "the button above a block of code copies all of it, exactly as it was written" },
+    newest_code: { tui: "copy the newest code of the conversation. For other code, go to its button with L" },
+    label_drag: { tui: "drag" },
+    drag: { tui: "select text in the conversation, the details or a review. It is copied when you release the button. Go beyond the edge of the pane to scroll" },
+    label_double_click: { tui: "double click" },
+    double_click: { tui: "copy a word, a path or an option. A third click copies the whole line" },
+    remove_selection: { tui: "remove the selection" },
+    text_box: { tui: "copy what is selected in a text box. Without a selection, it leaves" },
+    label_nothing_arrives: { tui: "nothing arrives" },
+    nothing_arrives: { tui: "the terminal must allow programs to write to the clipboard, see the README. Otherwise select with the terminal, see below" }
+  },
+  help_mouse: {
+    title: { tui: "Mouse" },
+    label_move: { tui: "move" },
+    move: { tui: "what a click would press is a little brighter, and the pointer changes its shape if the terminal can do that" },
+    label_click: { tui: "click" },
+    click: { tui: "panes, tasks, cards, lines of a review, boxes of the graph, and every button. ▸ marks what is open" },
+    label_click_again: { tui: "click again" },
+    click_again: { tui: "open what is selected. In a review, wait a moment, because a double click selects a word" },
+    label_click_lines: { tui: "click + 34 lines" },
+    click_lines: { tui: "in the output, open this result. A click on its title or on show less closes it" },
+    label_click_row: { tui: "click a row →" },
+    click_row: { tui: "in the details, open a task that this one needs or that needs it. The button Back to leads back, until you select another task elsewhere" },
+    label_click_link: { tui: "click a link" },
+    click_link: { tui: "open it in the browser. If its text is not the address, you see the address first and are asked" },
+    label_with_terminal: { tui: "with the terminal" },
+    link_with_terminal: { tui: "its own key and click open a link, too. You may have to hold shift as well" },
+    label_wheel: { tui: "wheel" },
+    wheel: { tui: "scroll what is under the mouse, or move in a list, also while you write" },
+    label_drag_bar: { tui: "drag ▐" },
+    drag_bar: { tui: "scroll with the bar at the right edge. A click on the bar beside the handle moves it there. At the end, the conversation and the output follow new lines again" },
+    long_line: { tui: "at the left edge of a review, a long line goes on there. The arrows, page up/down and the wheel show the rest. Shift and the wheel stay in this line" },
+    label_drag: { tui: "drag" },
+    drag: { tui: "move the graph. Shift and the wheel move it sideways" },
+    label_drag_border: { tui: "drag ┃" },
+    drag_border: { tui: "move the border between two panes. A double click brings back the normal width" },
+    hide_pane: { tui: "in the title of a pane, hide it. At the edge of the screen, show it again" },
+    select_with_terminal: { tui: "hold shift, or option or fn in some terminals, to select whole lines of the screen" }
+  },
+  questions: {
+    stop_with_unsent: { tui: "Stop all work, leave, and drop your unsent text?" },
+    yes_stop_all: { tui: "Yes, stop everything" },
+    no: { tui: "No" },
+    stop: { tui: "Stop all work in this project and leave?" },
+    leave: { tui: "Leave and drop your unsent text?" },
+    yes_leave: { tui: "Yes, leave" },
+    no_stay: { tui: "No, stay" },
+    yes_cancel: "Yes, cancel it",
+    no_keep: "No, keep it",
+    dismiss: "Dismiss this question without an answer? The planner is told.",
+    yes_dismiss: "Yes, dismiss it",
+    leave_review: { tui: "Leave the review and drop your comments?" },
+    yes_drop_comments: { tui: "Yes, drop them" },
+    yes_accept: { tui: "Yes, accept" },
+    yes_approve: { tui: "Yes, approve" },
+    yes_start_fresh: "Yes, start fresh",
+    no_go_on: "No, go on",
+    yes_stop_architect: "Yes, stop it",
+    no_wait: "No, wait for it",
+    take_back: "Take this back? The architect also has something else to decide or to answer here, and that stops, too.",
+    yes_take_back: "Yes, stop all of it",
+    yes_open: { tui: "Yes, open it" },
+    close_idea: "Close this idea without tasks? You can open it again.",
+    yes_close_idea: "Yes, close it",
+    no_keep_open: "No, keep it open",
+    dismiss_in_idea: "Dismiss this question without an answer? The agent is told.",
+    decide_rest: "Let the agent decide the rest? This ends the discussion: the agent withdraws its questions, decides what is open and drafts the tasks. Nothing is in the plan yet.",
+    yes_decide_rest: "Yes, decide the rest",
+    yes_plan_idea: "Yes, put it into the plan",
+    yes_remove: { tui: "Yes, remove it" },
+    allow_command: { tui: "Allow this command of choreographer.toml?" },
+    yes_allow: { tui: "Yes, allow" },
+    yes_promote: { tui: "Yes, promote" },
+    title: { tui: "Please answer first" }
+  },
+  deciding: {
+    write_answer: { tui: "Write your answer in the box below." },
+    write_answer_short: { tui: "Write your answer below." },
+    write_changes: { tui: "Write in the box below what the worker has to change." },
+    write_changes_short: { tui: "Write below what has to change." },
+    write_approach_short: { tui: "Write below what has to be different." },
+    write_pause: { tui: "Write in the box below why you pause this work. It may stay empty." },
+    write_pause_short: { tui: "Write below why you pause this." },
+    write_work_rejection: { tui: "Write in the box below why you reject this work. It may stay empty." },
+    write_rejection_short: { tui: "Write below why you reject this." },
+    write_rejection: { tui: "Write in the box below why you reject this. It may stay empty." },
+    accepted: { tui: "Accepted. The tasks start as soon as they can." },
+    rejected: { tui: "Rejected. The plan stays as it is." },
+    planner_answered: { tui: "Answered. The planner reads it." },
+    answered_while_paused: { tui: "Answered. The work is paused, and goes on after you resume it with H." },
+    approach_approved_while_paused: { tui: "Approved. The work is paused, and goes on after you resume it with H." },
+    approach_commented_while_paused: { tui: "Sent. The work is paused, and goes on after you resume it with H." },
+    answered: { tui: "Answered. The worker goes on." },
+    approach_approved: { tui: "Approved. The worker starts the work when it is its turn." },
+    approach_commented: { tui: "Sent. The worker writes a new version of its approach." },
+    dismissed: { tui: "Dismissed. The planner is told." },
+    approved_and_done: { tui: "Approved. It is done." },
+    approved_but_misfit: { tui: "It does not fit the merged work any more. Its worker adapts it." },
+    approved: { tui: "Approved. It is being merged." },
+    changes_requested: { tui: "Sent. The worker makes the changes." },
+    retried: { tui: "It is tried again when a worker is free." },
+    cancelled: { tui: "Cancelled. Its branch is kept." },
+    work_rejected: { tui: "Rejected. Its branch is kept." },
+    work_rejected_1_task: { tui: "Rejected. The task is on hold until you release it with H." },
+    work_rejected_many_tasks: { tui: "Rejected. Its tasks are on hold until you release each of them with H." },
+    nothing_else: { tui: "Nothing else needs you now." },
+    nothing_else_short: { tui: "Nothing else needs you." },
+    project_needs_you: { tui: "The project still needs you. See the top of the screen." },
+    project_needs_you_short: { tui: "See the top of the screen." },
+    planner_question: { tui: "The planner waits for your answer. Read the question below, then answer it." },
+    question_short: { tui: "Read the question, then answer it." },
+    work_paused: { tui: "This work is paused. The worker goes on only after you resume it with H." },
+    not_connected: { tui: "There is no connection to the daemon, so you cannot decide now.", web: "You can decide when the page is connected." },
+    architect_decides: { tui: "You can wait for it, take it back, or decide yourself." },
+    architect_decides_short: { tui: "You can still decide yourself." },
+    proposal_short: { tui: "Read it, then accept or reject it." },
+    misfit_short: { tui: "The reason is below." },
+    only_reject: "It cannot be accepted, only rejected.",
+    unsent_comment_short: { tui: "Send your comment." },
+    unsent_comment: "You have an unsent comment. Send it, or empty its box to approve.",
+    failure_short: { tui: "Try again, or cancel this work." },
+    changes_being_read: "The changes are still being read.",
+    changes_not_seen: "Before you have seen them, you can only reject the work.",
+    comments_short: { tui: "Send your comments." },
+    has_comments: { tui: "You cannot approve while there are comments. Rejecting does not send them." },
+    has_unsent_text: { tui: "You cannot approve while you have unsent text. Rejecting does not send it." },
+    review_short: { tui: "Approve, ask for changes, or reject." },
+    stopped_work: { web: "The project is stopped. Start it to decide about this work." },
+    work_gone: { web: "This work is not in the open project any more." }
+  },
+  notifications: {
+    proposal: { tui: "New plan" },
+    question: { tui: "Question" },
+    approach: { tui: "Approach" },
+    planner_question: { tui: "Planner asks" },
+    idea_question: { tui: "Idea asks" },
+    idea_draft: { tui: "Draft" },
+    review: { tui: "Review" },
+    failure: { tui: "Failed" },
+    commands: { tui: "Commands: choreographer.toml needs your consent" }
+  },
+  task_links: {
+    on_hold: { tui: "Waits for what is on hold" },
+    together: { tui: "One worker, together with", web: "One worker does these together" },
+    needs: "Needs",
+    waits_for: { tui: "Waits for" },
+    needed_by: "Needed by"
+  },
+  theme_list: {
+    replace_in_project: { tui: "replace the theme in choreographer.toml, which counts before config.toml:" },
+    replace_global: { tui: "replace the theme in config.toml for all projects, or add a line to choreographer.toml for this one, above the first [table]:" },
+    add: { tui: "add a line to config.toml for all projects, or to choreographer.toml for this one, above the first [table]:" },
+    copied_replace_in_project: { tui: "Copied. Replace the theme in choreographer.toml with it" },
+    copied_replace_global: { tui: "Copied. Replace the one in config.toml, or put it on top of choreographer.toml" },
+    copied_add: { tui: "Copied. Add it to config.toml or choreographer.toml, above the first [table]" }
+  },
+  places: {
+    inbox: { web: "Inbox" },
+    plan: { web: "Plan" },
+    chat: { web: "Chat" },
+    files: { web: "Files" },
+    label: { web: "Places" }
+  },
+  connection: {
+    no_answer_try_again: { web: "The server did not answer. Try again." },
+    no_answer_text_kept: { web: "The server did not answer. What you wrote is still here. Try again." },
+    no_answer: { web: "The server did not answer." },
+    unexpected_answer: { web: "The server gave an unexpected answer." },
+    cannot_send: { web: "You can send it when the page is connected." },
+    connecting_old: { web: "Connecting... This may be old." },
+    connecting: { web: "Connecting..." },
+    connected: { web: "Connected" },
+    other_version: { web: "The daemon has another version. End `choreographer web` and start it again." },
+    no_daemon: { web: "The daemon is not running. It starts when you open Choreographer on your computer." },
+    unexpected_daemon_answer: { web: "The daemon gave an unexpected answer." }
+  },
+  architect: {
+    thinking: "The architect is thinking",
+    waiting: "Waiting for the architect",
+    stop_label: { web: "Stop the architect" },
+    stopping: { web: "Stopping..." },
+    decides_button: { web: "The architect decides" },
+    decides: "The architect decides this",
+    read_decision_button: { web: "Read what was decided" }
+  },
+  attaching: {
+    add_button: { web: "Add images" },
+    photos_button: { web: "Photos" },
+    camera_button: { web: "Camera" },
+    images: { web: "Images of this message" }
+  },
+  code_blocks: {
+    copy_button: { web: "Copy code" },
+    copied: { web: "Copied" },
+    not_copied: { web: "Could not copy. Select the text instead." }
+  },
+  failed: {
+    title: { web: "Failed" },
+    not_here: { web: "The failed work is not here yet." },
+    no_reason: { web: "The reason is not known." },
+    not_failed: { web: "This work is not failed any more." }
+  },
+  views: {
+    label: { web: "Views" },
+    graph: { web: "Graph" },
+    list: { web: "List" }
+  },
+  start_fresh: {
+    stopped: { web: "The project is stopped. Start it to let the planner start fresh." },
+    no_answer: { web: "The server did not answer. Look at the conversation, and try again." },
+    title: { web: "Start fresh" },
+    paused: { web: "The project is paused. Resume it to let the planner start fresh." },
+    starts: { web: "The planner starts fresh now." },
+    impossible: { web: "The planner cannot start fresh now." }
+  },
+  projects: {
+    unknown: { web: "Project" },
+    title: { web: "Projects" },
+    empty: { web: "No projects yet." },
+    how_to_open: { web: "Open one with Choreographer on your computer." },
+    not_open: { web: "This project is not open any more." },
+    not_known: { web: "Choreographer does not know this project." }
+  },
+  inbox: {
+    what_it_shows: { web: "What the Inbox shows" },
+    all_projects_button: { web: "All projects" },
+    empty: { web: "Nothing needs you." },
+    empty_in_all: { web: "Nothing waits in your open projects." },
+    not_open_here: { web: "No project is open on this device." },
+    none_open: { web: "No project is open." },
+    choose_project: { web: "Choose one to see what needs you." },
+    show_projects_button: { web: "Show the projects" },
+    decide_in_tui: { web: "You decide about cards without › in the TUI." }
+  },
+  limits: {
+    stopped: { web: "The project is stopped. Start it to see the limits." },
+    not_here: { web: "The limits are not here yet." },
+    unknown: { web: "No limits are known: only Claude reports them, with a subscription and while agents work." }
+  },
+  notification_settings: {
+    title: { web: "Notifications" },
+    test_button: { web: "Send a test in 10 seconds" },
+    about_test: { web: "Lock your phone after you tap." },
+    turning_on: { web: "Turning on..." },
+    turning_off: { web: "Turning off..." },
+    asking_server: { web: "The page asks the server whether they are on." },
+    ended: { web: "The subscription has ended. Turn it on again." },
+    test_waits: { web: "The test is sent in a few seconds. Lock your phone now." },
+    test_accepted: { web: "The push service accepted the test. If nothing arrives, look at the notification settings of your phone and browser." },
+    is_on: { web: "On for this device. Only projects that you opened since `choreographer web` was started send any." },
+    is_off: { web: "Get a notification on this device when something needs you. Only projects that you opened since `choreographer web` was started send any." },
+    no_push_service: { web: 'Your browser could not reach its push service. In Brave, turn on "Use Google services for push messaging" under Settings, Privacy and security. Then close Brave completely and open it again.' },
+    not_ready: { web: "The page is not ready for this yet. Close it, open it again, and try once more." },
+    blocked: { web: "Notifications are blocked for this page. Allow them in the site settings of your browser, then turn this on again." },
+    not_allowed: { web: "Your browser did not get the permission. Turn it on again and choose Allow." },
+    at_localhost: { web: "Not available at localhost. Open the page through Tailscale." },
+    not_installed: { web: "Add this page to your home screen first, and open it from there." },
+    unsupported: { web: "This browser cannot receive notifications." },
+    unknown_service: { web: "Choreographer does not know the push service of this browser." },
+    test_title: { web: "Notifications work" },
+    test_text: { web: "This is a test from Choreographer." },
+    not_wanted: { web: "Notifications are off for this device." },
+    unreached: { web: "Your computer could not reach the push service." }
+  },
+  pairing: {
+    wrong_code: { web: "This code is wrong or not valid any more. Press enter in the terminal for a new one." },
+    not_reached: { web: "The server cannot be reached." },
+    connect_button: { web: "Connect this device" }
+  },
+  images: {
+    not_kept: { web: "This image is not kept any more." },
+    not_in_conversation: { web: "This image is not in the conversation any more." },
+    not_in_message: { web: "This image is not in your message any more." },
+    previous_button: { web: "Previous image" },
+    next_button: { web: "Next image" },
+    download_button: { web: "Download" },
+    loading: { web: "Loading the image" },
+    not_on_computer: { web: "An image is not on your computer any more. Send the message again." }
+  },
+  run_button: {
+    pause: { web: "Pause" },
+    pausing: { web: "Pausing..." },
+    resume: { web: "Resume" },
+    resuming: { web: "Resuming..." },
+    start: { web: "Start" },
+    starting: { web: "Starting..." },
+    no_answer: { web: "The server did not answer. Look at the state, and try again." }
+  },
+  unreached: {
+    title: { web: "Your computer cannot be reached" },
+    check: { web: "Check this:" },
+    tailscale: { web: "Tailscale is connected on this phone." },
+    computer: { web: "Your computer is awake and online." },
+    tries_again: { web: "This page tries again by itself." },
+    trying: { web: "Trying..." }
+  }
+};
+
 // src/worker.ts
 var WORKER = "/worker.js";
 var isCopy = document.querySelector('script[src$="?copy"]') !== null;
@@ -853,6 +2352,1505 @@ var SIGNS = {
   usage: ["rest", draw("M5.6 18a8.5 8.5 0 1 1 12.8 0M12 13l3.5-4")]
 };
 
+// ../../choreographer-texts/texts.json with { type: 'json' }
+var texts_default2 = {
+  windows: {
+    unsent_text: { tui: "unsent text" }
+  },
+  status: {
+    needs_you: { tui: "NEEDS YOU" },
+    now: "NOW",
+    read_before_allowing: { tui: "You can allow the commands when you have read them all." },
+    connecting: { tui: "connecting to the daemon..." },
+    daemon_stopped: { tui: "the daemon was stopped" },
+    allow_commands: { tui: "! Allow commands, see below", web: "Allow commands" },
+    mistake_in_settings: { tui: "! Mistake in the settings, see below", web: "Mistake in the settings" },
+    problem: { tui: "! Problem, see below", web: "Problem" },
+    nothing_needed: { tui: "Nothing right now." },
+    no_daemon: { tui: "Unknown without the daemon." },
+    allow_button: { tui: "allow these commands" },
+    read_on_button: { tui: "read on" },
+    find_button: { tui: "find" },
+    try_now_button: { tui: "try now" },
+    allow_in_tui: { web: "This project has commands that you have not allowed. You can allow them in the TUI." }
+  },
+  paused: {
+    stopping: { tui: "Everything is being stopped, and the work is kept." },
+    stopped: { tui: "Everything was stopped, and the work is kept." },
+    stopped_short: { tui: "The work is kept." },
+    planner_finishes: { tui: "Nothing new starts, and the planner answers no new messages." },
+    planner_and_architect_wait: { tui: "Nothing new starts, and the planner and the architect do not answer." },
+    planner_waits: { tui: "Nothing new starts, and the planner does not answer." },
+    planner_waits_short: { tui: "Nothing starts, the planner does not answer." },
+    nothing_starts: { tui: "Nothing new starts." },
+    resume_button: { tui: "resume" },
+    answered_later: { tui: "Answered later." }
+  },
+  idle: {
+    nothing_runs: "Nothing runs.",
+    needs_you: { tui: "Nothing runs: everything waits for you." },
+    other_projects: { tui: "Nothing runs: other projects use all workers." },
+    limit: { tui: "Nothing runs: a usage limit is reached. Press R to try now." },
+    starts_soon: { tui: "Nothing runs yet. The next work waits for a free worker." },
+    merges_next: { tui: "Nothing runs yet. Approved work is merged next." },
+    needs_decision: { tui: "Nothing runs: everything waits for you. Press o." },
+    no_instructions: { tui: "Nothing runs: no task has instructions yet. Press m and ask the planner." },
+    on_hold: { tui: "Nothing runs: all open tasks are on hold. Select one and press H to release it." },
+    paused: { tui: "Nothing runs: all open work is paused. Select one and press H to resume it." },
+    paused_or_on_hold: { tui: "Nothing runs: all open work is paused or on hold. Select one and press H." },
+    ask_planner: { tui: "Nothing runs. Press m and ask the planner how to go on." },
+    no_work: { tui: "Nothing runs: there is no work yet. Press m and say what you want." },
+    all_done: { tui: "Nothing runs: all tasks are done. Press m to plan more." }
+  },
+  instructions: {
+    missing: { tui: "No AGENTS.md: agents have to explore the code for each task." },
+    missing_short: { tui: "No AGENTS.md: agents explore the code each time." },
+    missing_shortest: { tui: "No AGENTS.md" },
+    ask_button: { tui: "ask the planner" },
+    hide_button: { tui: "never show" }
+  },
+  opening: {
+    title: { tui: "This directory cannot be opened" },
+    run_commands: { tui: "Run the commands in another terminal, in this directory. Then try again here." },
+    try_again: { tui: "try again" },
+    trying: { tui: "Trying again..." }
+  },
+  plan: {
+    empty: { tui: "There are no tasks yet. Press m and tell the planner what you want.", web: "There are no tasks yet." },
+    empty_with_proposal: { tui: "The planner proposes tasks. Press o to read the proposal and to decide." },
+    without_milestone: "Without a milestone",
+    tasks: "Tasks",
+    other_work: "Other work",
+    stopped: { web: "The project is stopped. Start it to see its tasks." },
+    proposed: { web: "New in a plan" }
+  },
+  task: {
+    no_reason: { tui: "Nobody gave a reason." },
+    how_to_release: { tui: "It starts only after it is released with H." },
+    on_hold: { tui: "On hold" },
+    how_to_resume: { tui: "The worker goes on only after you resume it with H." },
+    paused: { tui: "Paused" },
+    starts: { tui: "Starts" },
+    description: "Description",
+    images_reach_worker: { tui: "A change here reaches the worker with its next turn." },
+    images: "Images",
+    likely_changes: { tui: "Likely changes" },
+    instructions: "Instructions",
+    no_instructions: { tui: "The planner writes it shortly before the task starts." },
+    agent_review: { tui: "An agent reviews the work." },
+    same_code: { tui: "Both change the same code." },
+    image: { web: "Image" }
+  },
+  models: {
+    default: { tui: "default" },
+    about_default: { tui: "The setting for workers" },
+    title: { tui: "Which model works on this task?" }
+  },
+  proposal: {
+    only_removed: "Nothing new. Something was removed or moved.",
+    stopped: { web: "The project is stopped. Start it to decide about its plan." },
+    title: { web: "New plan" },
+    not_here: { web: "The plan is not here yet." },
+    plan_changed: { web: "The plan has changed meanwhile. Above is the new state. Read it before you accept." },
+    added: { web: "Added" },
+    changed: { web: "Changed" },
+    removed: { web: "Removed" },
+    no_changes: { web: "No changes to show" }
+  },
+  graph: {
+    drag_hint: { tui: " drag to move " },
+    only_task_finished: { tui: "The only task is finished. Press d to show it." },
+    hide_finished_button: { tui: "Hide finished" },
+    as_text_button: { tui: "Show as text" },
+    as_picture_button: { tui: "Show as picture" },
+    show_panes_button: { tui: "Show panes" },
+    fill_window_button: { tui: "Fill window" },
+    zoom_in_button: "Zoom in",
+    zoom_out_button: "Zoom out",
+    show_all_button: "Show all",
+    all_finished: { web: "All tasks are finished." },
+    not_connected: { web: "The graph is here as soon as the page is connected." },
+    reading: { web: "Reading the graph..." },
+    as_rows_button: { web: "Show one task per row" },
+    as_boxes_button: { web: "Show from left to right" },
+    details_button: { web: "Details ›" }
+  },
+  board: {
+    closed_column: { tui: "Click to open" },
+    not_in_plan: "Not in the plan",
+    close_hint: { tui: "close board" },
+    change_order_hint: { tui: "change order" },
+    reading: { web: "Reading the board..." },
+    not_connected: { web: "The board is here as soon as the page is connected." },
+    columns: { web: "Columns" }
+  },
+  details: {
+    select_task: { tui: "Select a task in the list to see its details." },
+    reading_changes: { tui: "Reading the changes... If this takes long, press enter to try again.", web: "Reading the changes..." },
+    activity: { tui: "Activity of the project" },
+    decision_of_worker: "Decision of the worker",
+    suggestions: "Suggestions for the documentation",
+    stopped: { web: "The project is stopped. Start it to see how this task goes." },
+    task_changed: { web: "This task was changed while you were reading. You see its newest text." },
+    title: { web: "Task" },
+    not_here: { web: "The task is not here yet." },
+    overview_tab: { web: "Overview" },
+    why_it_failed: { web: "Why it failed" },
+    summary: { web: "Summary" },
+    task_title: { web: "Title" },
+    work_tab: { web: "Work" },
+    reading: { web: "Reading the details..." },
+    label: { web: "Details of the task" },
+    look_at_approach_button: { web: "Look at the approach" },
+    review_button: { web: "Review" },
+    try_again_or_cancel_button: { web: "Try again or cancel" },
+    decide_in_tui: { web: "You decide about this in the TUI." },
+    model: { web: "Model" },
+    task_gone: { web: "This task is not in the plan of the open project any more." }
+  },
+  output: {
+    see_instructions: { tui: "Press v until you see the instructions." },
+    empty_queued: { tui: "There is no output yet, because no worker has started." },
+    empty_finished: "There is no output.",
+    empty: "There is no output yet. It appears here as soon as the agent does something.",
+    show_button: { tui: "show" },
+    show_less_button: { tui: "show less" },
+    finding: { tui: "Finding" },
+    progress: { tui: "Progress" },
+    steps: "Steps",
+    maybe_others: "Another command may have changed these files",
+    unfinished_call: { tui: "Not finished, because the run ended first" },
+    images: "Images",
+    not_allowed: { web: "Not allowed" },
+    used_on: { web: "Used on" },
+    text: { web: "Output" },
+    end_of_text: { web: "End of the output" },
+    newest: { web: "Newest output" },
+    last: { web: "Last output" },
+    to_newest_button: { web: "↓ Newest" },
+    reading: { web: "Reading the output..." },
+    not_connected: { web: "The output cannot be read now." },
+    trying_again: { web: "The output could not be read. Trying again..." },
+    reading_earlier: { web: "Reading earlier entries..." },
+    show_earlier_button: { web: "Show earlier entries" },
+    entry_gone: { web: "This entry is not kept any more." },
+    reading_entry: { web: "Reading..." },
+    entry_not_connected: { web: "This cannot be read now." },
+    fold_button: { web: "− Show less" },
+    unfold_button: { web: "+ Show all of it" },
+    new_file: { web: "New file" },
+    deleted_file: { web: "Deleted" },
+    changed_file: { web: "Changed" }
+  },
+  progress: {
+    notes: { tui: "Notes, newest first" }
+  },
+  so_far: {
+    new: { tui: "new since you last looked" },
+    paused: { tui: "The work is paused. It goes on only after you press H." },
+    prepares_approach: { tui: "The worker prepares its approach and changes nothing yet." },
+    works: { tui: "The worker is still working on it." },
+    approach_waits: { tui: "The worker waits for your decision about its approach." },
+    question_waits: { tui: "The worker waits for an answer." },
+    in_review: { tui: "The worker is done, and an agent reviews it." },
+    failed: { tui: "The work has failed and does not go on by itself." },
+    waits_for_turn: { tui: "The worker goes on when it is its turn." },
+    reading: { tui: "Reading the changes..." },
+    empty: { tui: "No changes yet." }
+  },
+  approach: {
+    comment_of_agent: { tui: "Its comment" },
+    answers_of_agent: { tui: "Its answers" },
+    your_comment: { tui: "Your comment" },
+    your_answers: { tui: "Your answers" },
+    comment: { tui: "Comment" },
+    answers: { tui: "Answers" },
+    approved: { tui: "This approach was approved." },
+    question: { tui: "Its question" },
+    questions: { tui: "Its questions" },
+    stopped: { web: "The project is stopped. Start it to decide about this approach." },
+    title: { web: "Approach" },
+    not_here: { web: "The approach is not here yet." },
+    answers_are_sent: { web: "The answers that you have chosen are sent, too." },
+    what_has_to_differ: { web: "What has to be different? The worker then hands in a new version." }
+  },
+  question_pane: {
+    planner_first: { tui: "The planner looks at this first, but you can answer too." },
+    left_to_you: "The architect leaves this to you",
+    stopped: { web: "The project is stopped. Start it to answer its questions." },
+    title: { web: "Question" },
+    not_here: { web: "The question is not here yet." }
+  },
+  recommendations: {
+    why: "Why",
+    you_decide: "Nothing is decided yet. You decide."
+  },
+  answering: {
+    unfinished_comment: { tui: "You have not finished your comment." },
+    unfinished_answer: { tui: "You have not finished your answer." },
+    check_title: { tui: "Your answers" },
+    check_and_approve: { tui: "Check them, then approve with them." },
+    check_and_send: { tui: "Check them, then send them together." },
+    check_tab: { tui: "Check" },
+    can_choose_several: "You can choose several.",
+    own_answer: "Write my own answer",
+    not_answered: { tui: "Not answered yet" },
+    close_button: { tui: "Close" },
+    check_button: { tui: "Check your answers" },
+    approve_with_answers_button: { tui: "Approve with these answers" },
+    send_all_button: { tui: "Send all answers" },
+    go_to_missing_button: { tui: "Go to what is missing" },
+    write_button: { tui: "Write" },
+    approve_with_answer_button: { tui: "Approve with this answer" },
+    send_button: "Send",
+    next_button: { tui: "Next" },
+    switch_button: { tui: "On or off" },
+    comment_button: { tui: "Comment" },
+    edit_comment_button: { tui: "Edit comment" },
+    back_button: { tui: "Back" },
+    leave_button: { tui: "Leave" },
+    own_answer_label: { web: "My own answer" },
+    optional_comment: { web: "Comment (optional)" },
+    write_answer: { web: "Write an answer." }
+  },
+  review: {
+    top: { tui: "Summary and checks" },
+    files_button: { tui: "files" },
+    more_in_output: { tui: "The view Output has all of it." },
+    title: { web: "Review" },
+    not_here: { web: "The review is not here yet." },
+    add_comment_button: { web: "Add" },
+    change_comment_button: { web: "Change" },
+    read_new_version_button: { web: "Read the new version" },
+    comments_on_last_version: { web: "Comments on the version before" },
+    comments_are_sent: { web: "They are sent with the others." },
+    comments_not_shown: { web: "Their lines are not shown here. They are sent with the others." },
+    changes: { web: "Changes" },
+    tasks: { web: "Tasks" },
+    messages_to_worker: { web: "Messages that the worker has read" },
+    checks: { web: "Checks" },
+    fewer_images_button: { web: "Show fewer" },
+    all_changes: { web: "All changes" },
+    new_changes: { web: "New since your review" },
+    which_changes: { web: "Which changes to show" },
+    reading_new_changes: { web: "Reading the new changes..." },
+    no_new_changes: { web: "Nothing has changed since your review." },
+    your_comment: { web: "Your comment:" },
+    older_comment: { web: "You wrote this for an earlier version. Read it again." },
+    approve_all: { web: "Approve means all changes, also those that are not shown here." },
+    unsent_comment: { web: "You have an unsent comment. Send it, or remove it to approve." },
+    work_changed: { web: "The work has changed since you read it. Nothing was sent." },
+    line_gone: { web: "A comment is on a line that does not exist. Nothing was sent." }
+  },
+  files: {
+    title: { tui: "Files" },
+    more_lines: { web: "More lines follow..." },
+    how_to_show: { web: "How to show this file" },
+    formatted_button: { web: "Formatted" },
+    picture_button: { web: "Picture" },
+    source_button: { web: "Source" },
+    show_all_button: { web: "Show all files" },
+    empty_file: { web: "This file is empty." },
+    too_large: { web: "This file is too large to show." },
+    binary: { web: "This file is neither text nor an image." },
+    missing: { web: "This file is not on the branch choreographer/integration, or not any more." },
+    back_button: { web: "Back to all files" },
+    only_merged: { web: "Only merged work, without the changes under review." },
+    no_branch: { web: "The files appear here after the first merged work." },
+    ask_planner_button: { web: "Ask the planner" },
+    stopped: { web: "This project is stopped. Start it to see its files." },
+    tree_button: { web: "Tree" },
+    columns_button: { web: "Columns" },
+    find_button: { web: "Find files" },
+    clear_button: { web: "Clear" },
+    found: { web: "Found files" },
+    nothing_found: { web: "No file has this in its path." }
+  },
+  ready: {
+    promote_button: { tui: "Promote" },
+    nothing_left: { tui: "The main branch has all merged work." },
+    no_daemon: { tui: "There is no connection to the daemon, so you cannot promote now." },
+    promoting: { tui: "Promoting..." },
+    title: { tui: "Ready for main" },
+    open_hint: { tui: "open the task" }
+  },
+  find: {
+    title: { tui: "Find" },
+    about_empty: { tui: "Last seen, then running and next. Type a number or words" },
+    about_states: { tui: "States work too: running, next, on hold, paused, review, failed, merged" },
+    empty: { tui: "Nothing runs or comes next. Type to find other tasks and texts" },
+    searching: { tui: "No task matches. Looking in all other texts..." },
+    nothing_found: { tui: "No task matches. No other text does, either. Try fewer letters" }
+  },
+  themes: {
+    few_colors: { tui: "Themes need 24-bit colors. This terminal shows fewer, so all of them look the same here." },
+    unknown_background: { tui: "The terminal does not tell its background, so the dark theme is used." },
+    title: { tui: "Themes" },
+    follow_button: { tui: "Follow light and dark" },
+    use_hint: { tui: "use" },
+    copy_hint: { tui: "copy" }
+  },
+  decisions: {
+    mark_all_as_read: "Mark all as read",
+    mark_all_as_read_hint: { tui: "mark all as read" },
+    tab: "Decisions",
+    window: { tui: "Connected agents", web: "Decisions of connected agents" },
+    reading: "Reading the decisions...",
+    loading_older: "Reading older ones...",
+    empty: "Connected agents have decided nothing yet. If you allow them to answer questions, to approve approaches or to review finished work, you see here what they decided and why.",
+    back_to_list_hint: { tui: "back to the list" },
+    mark_as_read_hint: { tui: "mark as read" },
+    unnamed_agent: { tui: "Connected agent" },
+    of_planner: "Question of the planner",
+    approved_work: "Approved the finished work",
+    asked_for_changes: "Asked for changes of the finished work",
+    go_to_task: { tui: "Go to task" },
+    go_to_idea: { tui: "Go to idea" },
+    go_to_question: { tui: "Go to question" },
+    mark_as_read: "Mark as read",
+    decision: { tui: "Decision" },
+    comment: "Comment",
+    changes: "Changes",
+    question: "Question",
+    answer: "Answer",
+    questions: "Questions",
+    answers: "Answers",
+    reason: "Reason",
+    tab_hint: { tui: "decisions" },
+    stopped: { web: "The project is stopped. Start it to see the decisions." },
+    new: { web: "● New" },
+    show_older_button: { web: "Show older ones" }
+  },
+  permissions: {
+    tab: { tui: "Permissions" },
+    asked_short: { tui: "Agents ask for permissions." },
+    how_to_request: { tui: "To request it, put this under [mcp] in choreographer.toml:" },
+    is_requested: { tui: "It counts only after you confirm it." },
+    is_confirmed: { tui: "It counts until you revoke it, or the file no longer asks." },
+    about: { tui: "What your own Claude Code or Codex sessions may do in this project. A permission counts for every connected agent, because their names cannot be verified." },
+    mistake: { tui: "choreographer.toml has a mistake, so none of them counts now. What you have confirmed counts again as soon as the file is correct." },
+    look_button: { tui: "look" },
+    confirm_button: { tui: "Confirm" },
+    revoke_button: { tui: "Revoke" },
+    answer_worker_questions: { tui: "Answer what a worker asks, once the question was passed on to you. The questions of an approach are not included." },
+    answer_planner_questions: { tui: "Answer what the planner asks you." },
+    answer_idea_questions: { tui: "Answer what comes up while you discuss an idea." },
+    approve_approaches: { tui: "Approve an approach or ask for changes, and answer its questions." },
+    message_workers: { tui: "Write to a worker. Its messages are advice and decide nothing." },
+    message_ideas: { tui: "Write to the agent of an idea, also about its draft. This is advice and decides nothing." },
+    retry_and_cancel_work: { tui: "Let failed work go on, which costs tokens, and give up work, which also removes the specification of its task." },
+    recommend_work_decisions: { tui: "Tell you whether it would approve finished work or ask for changes. You decide." },
+    request_work_changes: { tui: "Ask the worker for changes of finished work, which costs tokens. After a few times in a row, only you can send it back." },
+    approve_work: { tui: "Approve work in your place, which is then merged. All checks must have passed, and work that [review] reserves for you stays with you. If you loosen those rules or change checks, you confirm this again." },
+    confirm_hint: { tui: "confirm" },
+    revoke_hint: { tui: "revoke" },
+    yes_button: { tui: "Yes, confirm" },
+    no_button: { tui: "No" }
+  },
+  usage: {
+    by_kind: "By kind",
+    context_column: { tui: "Largest context" },
+    loading: { tui: "Loading the numbers…" },
+    empty: "No agent has run yet. This shows what tokens were used for after the first run.",
+    empty_period: "No agent ran in this time.",
+    tokens_hint: { tui: "tokens" },
+    dollars_hint: { tui: "dollars" },
+    other_session_hint: { tui: "other session" },
+    context_hint: { tui: "what fills the context" },
+    exact_numbers_hint: { tui: "exact numbers" },
+    milestones_hint: { tui: "milestones" },
+    tasks_hint: { tui: "tasks" },
+    map_hint: { tui: "map" },
+    list_hint: { tui: "list" },
+    title: "Usage",
+    today_tab: "Today",
+    week_tab: "7 days",
+    all_tab: "All",
+    tokens_button: "Tokens",
+    dollars_button: "Dollars",
+    cached_included_button: { tui: "Cached included" },
+    include_cached_button: { tui: "Include cached" },
+    tasks_tab: "Tasks",
+    milestones_tab: "Milestones",
+    list_tab: { tui: "List" },
+    map_tab: { tui: "Map" },
+    over_time_with_cached: { tui: "Over time, with cached" },
+    over_time: "Over time",
+    no_room_for_map: { tui: "Make the terminal larger to see the map." },
+    for_work: { tui: "Work" },
+    for_review: { tui: "Review" },
+    for_check: { tui: "Check" },
+    for_merge: { tui: "Merge" },
+    for_planning: { tui: "Planning" },
+    for_handover: { tui: "Handover" },
+    for_architect: { tui: "Architect" },
+    context_button: { tui: "What fills the context" },
+    empty_runs: { tui: "Nothing in this time." },
+    cost_column: { tui: "Cost" },
+    new_column: { tui: "New" },
+    output_column: { tui: "Output" },
+    cached_column: { tui: "Cached" },
+    purpose_column: { tui: "For" },
+    model_column: { tui: "Model" },
+    started_column: { tui: "Started" },
+    time_column: { tui: "Time" },
+    steps_column: { tui: "Steps" },
+    context_column_short: { tui: "Context" },
+    older_numbers: { web: "The newest numbers could not be read, so these are older." },
+    not_read: { web: "The numbers could not be read." },
+    period: { web: "Period" },
+    unit: { web: "Unit" },
+    about_graphs: { web: "The graphs are about new context and output. Cached tokens are not in them." },
+    most: { web: "What used most" },
+    rows: { web: "Rows" },
+    no_column: { web: "No column is chosen" },
+    choose_column: { web: "Tap a column for its exact numbers." }
+  },
+  context: {
+    about_not_visible: { tui: "Not visible are thoughts, and later messages to the agent" },
+    empty: { tui: "No agent has worked on this yet." },
+    reading: { tui: "Reading what the agent did…" },
+    estimated: { tui: "~ estimated from the length of the text" },
+    later_button: { tui: "Later" },
+    earlier_button: { tui: "Earlier" },
+    size_unknown: { tui: "The agent did not report the size. These are only the parts that are visible." },
+    compacted_once: { tui: "Compacted once. This is what is there since then" },
+    incomplete: { tui: "Some of the output is missing, so parts can be missing or too small" },
+    instructions: { tui: "Instructions" },
+    summary: { tui: "Summary" },
+    files: { tui: "Files read" },
+    commands: { tui: "Output of commands" },
+    tools: { tui: "Other tools" },
+    own_text: { tui: "Agent's own text" },
+    not_visible: { tui: "Not visible" },
+    largest_items: { tui: "Largest items" }
+  },
+  ideas: {
+    empty_new: "What do you have in mind? Describe your idea and we will come up with a proposal.",
+    unsent_answer: { tui: "Your answer is not sent" },
+    answering: { tui: "Your answer" },
+    answer_button: "Answer",
+    dismiss_button: { tui: "Dismiss" },
+    more_in_answer: { tui: "… Answer shows all of it" },
+    decide_rest_hint: { tui: "decide the rest" },
+    next_question_hint: { tui: "next" },
+    next_task_hint: { tui: "next task" },
+    questions_tab: { tui: "Questions" },
+    decisions_tab: { tui: "Decisions" },
+    draft_tab: { tui: "Draft" },
+    in_plan_tab: { tui: "In the plan" },
+    conversation_tab: { tui: "Conversation" },
+    back_button: { tui: "Back" },
+    title: "Ideas",
+    new_button: "New idea",
+    planned_and_closed: "PLANNED AND CLOSED",
+    close_idea_hint: { tui: "close idea" },
+    open_again_hint: { tui: "open again" },
+    new_title: "New idea",
+    list_button: { tui: "Ideas" },
+    write_hint: { tui: "write" },
+    accept_hint: { tui: "put into the plan" },
+    empty: { tui: "There are no messages." },
+    loading: { tui: "Loading the conversation…" },
+    is_planned: "Its tasks are in the plan.",
+    is_closed: "This idea is closed.",
+    open_again_button: "Open again",
+    ask_for_new_draft: "Ask the agent for a new draft.",
+    accept_button: "Put into the plan",
+    parts: { web: "Parts of the idea" },
+    stopped_deciding: { web: "The project is stopped. Start it to decide about its ideas." },
+    not_in_project: { web: "This idea is not in the project." },
+    no_answer: { web: "The server did not answer. Look at the idea, and try again." },
+    decide_rest_button: { web: "Decide the rest" },
+    sheet_title: { web: "Decisions and draft" },
+    unnamed: { web: "Idea" },
+    not_here: { web: "The idea is not here yet." },
+    close_button: { web: "Close this idea" },
+    no_decisions: { web: "Nothing is decided yet." },
+    stopped: { web: "This project is stopped. Start it to see its ideas." },
+    open_ideas: { web: "IDEAS" },
+    no_ideas: { web: "Discuss an idea with an agent before there are any tasks. Nothing changes in the plan." },
+    unsent: { web: "✎ Not sent" },
+    back_to_inbox_button: { web: "Back to the Inbox" },
+    back_to_ideas_button: { web: "Back to all ideas" },
+    maybe_arrived: { web: "Nobody knows whether it has arrived. If it has, the idea is in the list." }
+  },
+  conversation: {
+    to_end_button: { tui: "To the end" },
+    empty: { tui: "There is no conversation yet. Press m and tell the planner what you want to build.", web: "Tell the planner what you want to build or change, and it plans the tasks for it." },
+    today: "Today",
+    yesterday: "Yesterday",
+    you: "You",
+    planner: "Planner",
+    connected_agent: "Connected agent",
+    architect: "Architect",
+    to_architect: "You ask the architect",
+    agent_of_idea: "Agent",
+    write_again_button: "Write again",
+    stop_button: "Stop",
+    after_failure: "Write a message, and it tries once more.",
+    answer_button: "Answer",
+    recommended: { web: "★ Recommended" },
+    unfinished: { web: "○ Not finished" },
+    maybe_arrived: { web: "Nobody knows whether it has arrived. If it has, it shows up here as sent." },
+    closed_before_sending: { web: "The page was closed before that." },
+    stopped: { web: "This project is stopped. Start it to talk to the planner." },
+    to_new_button: { web: "↓ New messages" },
+    thinking: "Thinking",
+    answered_by_agent: { web: "Answered by a connected agent" }
+  },
+  buttons: {
+    board: "Board",
+    usage: "Usage",
+    focus_mode: { tui: "Focus" },
+    go_to_comment: { tui: "go to it" },
+    reject: "Reject",
+    open_to_decide: { tui: "Open it to decide" },
+    answer: "Answer",
+    dismiss: "Dismiss",
+    accept: "Accept",
+    cancel_work: "Cancel this work",
+    comment: "Comment",
+    approve: "Approve",
+    try_again: "Try again",
+    read_changes_again: { tui: "Read them again" },
+    look_at_changes: { tui: "Look at the changes" },
+    request_changes: "Request changes",
+    approve_anyway: "Approve anyway",
+    changes_so_far: { tui: "Changes so far" },
+    hand_over: "Let the architect decide",
+    take_back: "Take it back",
+    back: { web: "Back" },
+    sending: { web: "Sending..." },
+    send: { web: "Send" },
+    remove: { web: "Remove" },
+    read_again: { web: "Read it again" },
+    close: { web: "Close" }
+  },
+  key_hints: {
+    scroll: { tui: "scroll" },
+    continue: { tui: "continue" },
+    own_editor_short: { tui: "edit" },
+    own_editor: { tui: "editor" },
+    help: { tui: "help" },
+    add: { tui: "add" },
+    approve: { tui: "approve" },
+    put_on_hold: { tui: "put on hold" },
+    pause: { tui: "pause" },
+    reject: { tui: "reject" },
+    send: { tui: "send" },
+    leave: { tui: "leave" },
+    new_line: { tui: "new line" },
+    empty: { tui: "empty" },
+    add_image: { tui: "add image" },
+    start_daemon: { tui: "start the daemon" },
+    decide: { tui: "decide" },
+    continue_message: { tui: "continue message" },
+    message: { tui: "write to planner" },
+    board: { tui: "board" },
+    usage: { tui: "usage" },
+    ideas: { tui: "ideas" },
+    ideas_1_waits: { tui: "ideas: 1 waits" },
+    ideas_2_wait: { tui: "ideas: 2 wait" },
+    ideas_3_wait: { tui: "ideas: 3 wait" },
+    ideas_many_wait: { tui: "ideas: many wait" },
+    continue_new_task: { tui: "continue new task" },
+    new_task: { tui: "new task" },
+    resume: { tui: "resume" },
+    stop: { tui: "stop" },
+    permissions: { tui: "permissions" },
+    new_decisions: { tui: "new decisions" },
+    next_pane: { tui: "next pane" },
+    end_focus_mode: { tui: "end focus mode" },
+    focus_mode: { tui: "focus mode" },
+    next_link: { tui: "next link" },
+    leave_links: { tui: "leave the links" },
+    hide_finished: { tui: "hide finished" },
+    show_finished: { tui: "show finished" },
+    details: { tui: "details" },
+    start_fresh: { tui: "start fresh" },
+    more: { tui: "more" },
+    try_now: { tui: "try now" },
+    open_image: { tui: "open image" },
+    move: { tui: "move" },
+    choose: { tui: "choose" },
+    keep: { tui: "keep" },
+    open_task: { tui: "open task" },
+    more_or_fewer: { tui: "more or fewer" },
+    remove_image: { tui: "remove image" },
+    show_as_text: { tui: "show as text" },
+    show_as_picture: { tui: "show as picture" },
+    show_panes: { tui: "show panes" },
+    fill_window: { tui: "fill window" },
+    zoom: { tui: "zoom" },
+    show_all: { tui: "show all" },
+    model: { tui: "model" },
+    no_approach_first: { tui: "no approach first" },
+    approach_first: { tui: "approach first" },
+    close_all: { tui: "close all" },
+    open_all: { tui: "open all" },
+    fewer_images: { tui: "fewer images" },
+    all_images: { tui: "all images" },
+    to_linked_task: { tui: "to linked task" },
+    next_view: { tui: "next view" },
+    message_to_worker: { tui: "write to worker" },
+    release: { tui: "release" },
+    hold: { tui: "hold" },
+    dissolve_group: { tui: "dissolve group" },
+    put_aside: { tui: "put aside" },
+    other_file: { tui: "prev/next file" },
+    comment: { tui: "comment" },
+    back: { tui: "back" },
+    leave_list: { tui: "leave the list" },
+    answer: { tui: "answer" },
+    cancel: { tui: "cancel" },
+    review: { tui: "review" },
+    close: { tui: "close" },
+    close_help: { tui: "close the help" },
+    themes: { tui: "themes" },
+    all_keys: { tui: "All keys" },
+    close_list: { tui: "Close" },
+    copy_code: { tui: "copy code" },
+    open_link: { tui: "open link" },
+    whole_width: { tui: "whole width" },
+    go_to_it: { tui: "go to it" },
+    open: { tui: "open" },
+    show: { tui: "show" },
+    show_fewer: { tui: "show fewer" }
+  },
+  text_boxes: {
+    invite_idea_or_architect: "Describe your idea or ask @architect",
+    invite_idea: "Describe your idea",
+    invite_about_idea_or_architect: "Write about this idea or to @architect",
+    invite_about_idea: "Write about this idea",
+    invite_planner_or_architect: "Write to planner or @architect",
+    invite_planner: "Write to the planner",
+    title_for_architect: "Ask the architect",
+    title_rejection: { tui: "Why not? The planner reads your comment", web: "Why not? The planner reads your comment. It may stay empty." },
+    title_new_task: { tui: "New task: title" },
+    title_unsent: { tui: "Unsent message" },
+    unsent_choice: { tui: "You have chosen something, but not sent it" },
+    worker_paused: { tui: "It reads this when the work is resumed." },
+    worker_failed: { tui: "It reads this when you try the work again." },
+    worker_running: { tui: "It stops what it is doing now, reads this and goes on." },
+    worker_later: { tui: "It reads this when its next turn begins." },
+    too_long: { web: "This is too long to send at once. Send it in parts." },
+    preparing_images: { web: "Preparing the images." },
+    send_button: { web: "Send (Ctrl+Enter)" }
+  },
+  notices: {
+    answer_first: { tui: "Please answer the question first. Any other key or click means no." },
+    release_to_move: { tui: "Release to put it there. esc cancels." },
+    release_for_nothing: { tui: "Released here, nothing changes." },
+    stopping: { tui: "Stopping..." },
+    keys_go_to_search: { tui: "All keys go to the search. Closing it changes nothing." },
+    keys_go_to_list: { tui: "All keys go to the list. Closing it changes nothing." },
+    keys_go_to_themes: { tui: "All keys go to the list. Closing it brings back your colors." },
+    keys_go_to_text_box: { tui: "All keys go to the text box. It keeps your text when you leave it." },
+    keys_go_to_help: { tui: "Close this list first, then use its keys." },
+    work_decided: { tui: "This work does not wait for a review any more" },
+    work_misfit: { tui: "This work does not fit the merged work any more and goes back to its worker" },
+    pane_widest: { tui: "This pane cannot get wider here" },
+    pane_narrowest: { tui: "This pane cannot get narrower here" },
+    terminal_too_small: { tui: "Make the terminal larger to read this first" },
+    project_commands: { tui: "choreographer.toml wants to run these commands:" },
+    no_group: { tui: "Select a task that is in a group and has not started, to dissolve the group" },
+    no_line_to_comment: { tui: "Move to a line of a file to comment on it" },
+    send_or_drop_comments: { tui: "Press r to send your comments, or press esc to drop them" },
+    unsent_about_work: { tui: "You have unsent text about this work. Send it, or empty its box" },
+    newer_work: { tui: "There is a newer version of this work" },
+    task_gone: { tui: "This task is not in the plan any more" },
+    task_started: { tui: "This task has started, so it cannot be put on hold any more" },
+    task_on_hold: { tui: "This task is on hold already" },
+    proposal_decided: { tui: "This proposal does not wait for you any more", web: "This proposal does not wait for you any more." },
+    no_code: { tui: "There is no code in the conversation" },
+    no_tasks: { tui: "There are no tasks yet" },
+    changes_without_text: { tui: "Say what has to change" },
+    changes_being_read: { tui: "The changes are still being read. Try again in a moment" },
+    not_connected: { tui: "Not connected to the daemon" },
+    comments_moved: { tui: "Your comments moved to this new version. Read them again." },
+    no_editor: { tui: "No editor is set. Set EDITOR in your shell, such as export EDITOR=vim, and start choreographer again." },
+    newer_approach: { tui: "There is a newer version of this approach", web: "There is a newer version of this approach." },
+    approach_decided: { tui: "This approach does not wait for a decision any more", web: "This approach does not wait for a decision any more." },
+    approach_unsent_comment: { tui: "You have an unsent comment on this approach. Send it, or empty its box" },
+    approach_without_text: { tui: "Say what has to be different" },
+    no_task_for_approach: { tui: "Select a task that has not started, to choose whether its worker shows its approach first" },
+    architect_ended: "The architect has ended already, so nothing was stopped",
+    question_over: { tui: "This question does not wait for an answer any more", web: "This question does not wait for an answer any more." },
+    question_new: { tui: "This has just appeared. Read it, then press enter again" },
+    nothing_chosen: { tui: "Choose an answer, or write your own", web: "Choose an answer, or write your own." },
+    idea_planned: { tui: "The tasks of this idea are in the plan already" },
+    idea_closed_reopen: { tui: "This idea is closed. Press r to open it again" },
+    idea_without_draft: { tui: "This idea has no draft yet" },
+    draft_changed: { tui: "The draft has changed. Read it again before you put it into the plan", web: "The draft has changed. Read it again before you put it into the plan." },
+    draft_misfit: { tui: "The draft does not fit the plan any more" },
+    idea_not_open: { tui: "This idea is not open any more" },
+    no_task_to_move: { tui: "Select a task that has not started, to move it" },
+    chosen_task_gone: { tui: "The chosen task is not in the plan any more" },
+    focus_mode_colors: { tui: "The focus mode needs a terminal with 24-bit colors" },
+    idea_closed: { tui: "This idea is closed now" },
+    idea_closed_write: { tui: "Press r to open this idea again, then write to it" },
+    idea_without_question: { tui: "This idea has no open question" },
+    idea_closed_text_kept: { tui: "This idea is closed now. Your text is kept" },
+    image_for_done_task: { tui: "This task is done, so nobody would see the image" },
+    no_work_at_limit: { tui: "No work waits for a limit" },
+    link_gone: { tui: "This link is not visible any more" },
+    no_image: { tui: "No image is visible in this pane" },
+    no_link: { tui: "No link is visible in this pane" },
+    no_other_models: { tui: "Your settings offer no other models" },
+    no_task_for_model: { tui: "Select a task that has not started, to choose its model" },
+    model_fixed: { tui: "The model of this task cannot be changed any more" },
+    no_task_to_pause: { tui: "Select a task to put it on hold, or to pause its work" },
+    work_paused: { tui: "This work is paused already" },
+    work_not_pausable: { tui: "This work cannot be paused any more" },
+    search_left_out: { tui: "What came next is not shown here. The search finds it." },
+    nothing_to_promote: { tui: "No merged work waits for the main branch" },
+    work_finished: { tui: "This work is finished. Press x to reject it" },
+    idea_gone: { tui: "This idea does not exist any more" },
+    work_now_in_review: { tui: "The work was finished just now, and this is its review. Press the key again" },
+    task_without_worker: { tui: "This task has not started, so it has no worker yet. Write to the planner instead" },
+    no_worker_selected: { tui: "Select a task that a worker has, to write to its worker" }
+  },
+  help: {
+    step_1: { tui: "Press m and tell the planner what you want to build." },
+    step_2: { tui: "The planner proposes tasks. Press o to read the proposal and to decide." },
+    step_3: { tui: "Workers do the tasks by themselves, each in its own copy of the project." },
+    step_4: { tui: "Press o when something needs you: a question, an approach, a draft, or work to review." },
+    step_5: { tui: "Press P to see what is merged, and to bring it into your main branch." },
+    title: { tui: "Help" },
+    steps_title: { tui: "How it works" },
+    start_title: { tui: "How to start" }
+  },
+  help_top: {
+    title: { tui: "The top of the screen" },
+    label_needs_you: { tui: "NEEDS YOU" },
+    needs_you: { tui: "every decision that waits for you. Click one, or press o for the first" },
+    label_now: { tui: "NOW" },
+    now: { tui: "what every agent does at this moment. Click one to see its task" },
+    label_step: { tui: "3/6 Write tests" },
+    step: { tui: "a worker is at step 3 of 6. It lists the steps itself, and they take different times" },
+    label_free_worker: { tui: "1 worker free" },
+    free_worker: { tui: "why no other work starts, although tasks are left" },
+    label_promote: { tui: "Promote 5 tasks" },
+    promote: { tui: "merged work that your main branch does not have yet. Click it, or press P" },
+    label_no_agents_md: { tui: "No AGENTS.md" },
+    no_agents_md: { tui: "agents have no description of the project. The planner can propose a task that writes one" },
+    label_more: { tui: "+2 more" },
+    more: { tui: "click to see the others. The list of tasks has them, too" }
+  },
+  help_deciding: {
+    title: { tui: "What needs you: the colored place at the top of the details" },
+    label_open_item: { tui: "▸◆ Review: ..." },
+    open_item: { tui: "the open item of NEEDS YOU. The details start with the same title and color. Below it is what to do, and a button for each answer" },
+    label_green: { tui: "green" },
+    green: { tui: "the most likely answer. A dark red one throws something away" },
+    accept: { tui: "accept a proposal, answer a question, approve an approach, or approve and merge" },
+    request_changes: { tui: "request changes with all your comments, comment on an approach, or try failed work again" },
+    reject: { tui: "reject a proposal, or finished work, whose task is then on hold until you release it with H. Or dismiss a question of the planner without an answer" },
+    cancel: { tui: "cancel work that asks, shows its approach or has failed. In a review, c comments on the line" },
+    confirm: { tui: "answer a question that replaces the buttons, or that is in the middle of the screen. esc and all other keys mean no" },
+    next: { tui: "after a decision, go to the next one. The message goes away when you do something else" }
+  },
+  help_answers: {
+    title: { tui: "The list of answers to a question" },
+    move: { tui: "move to an answer, or choose it by its number. A click chooses, too. Nothing is sent before you press enter" },
+    switch: { tui: "switch an answer on or off, if you can choose several" },
+    send: { tui: "send your answer. With several questions, go to the next one, and send all of them at the end" },
+    other_question: { tui: "go back to an earlier question, or on to the next one" },
+    scroll: { tui: "scroll a long question" },
+    recommended: { tui: "what the worker or the planner recommends, and why" },
+    advised: { tui: "what a connected agent recommends, and why. It is no answer: you decide" }
+  },
+  keys_now: {
+    comment_on_answer: { tui: "add a comment to your answer" },
+    leave_answers: { tui: "leave the list. What you have chosen stays" },
+    decide: { tui: "go to what needs a decision" },
+    message: { tui: "write to the planner" },
+    choose_idea: { tui: "choose an idea" },
+    new_idea: { tui: "begin a new idea" },
+    close_board: { tui: "close the board" },
+    files: { tui: "list the changed files, to jump to one" },
+    answer_yourself: { tui: "answer the question yourself" },
+    comment_on_line: { tui: "comment on the line of a file" },
+    cancel: { tui: "cancel the work, after a question" },
+    other_file: { tui: "go to the previous or next file" },
+    review: { tui: "show the changes that wait for your review" },
+    show_task: { tui: "show the selected task" },
+    open_task: { tui: "open the task" },
+    more_or_fewer: { tui: "show more or fewer of these tasks" },
+    open_image: { tui: "open the image" },
+    remove_image: { tui: "remove the image from the task, after a question" },
+    leave_list: { tui: "leave the list of linked tasks and images" },
+    put_aside: { tui: "put it aside. It still waits, and o shows it again" },
+    back: { tui: "go back" },
+    close: { tui: "go back to the activity of the project" },
+    hold: { tui: "put the task on hold, so that it does not start" },
+    release: { tui: "release the task, so that it can start" },
+    pause: { tui: "pause the work on the task" },
+    resume: { tui: "resume the paused work on the task" },
+    message_to_worker: { tui: "write to the worker" },
+    dissolve_group: { tui: "dissolve the group of the task" },
+    model: { tui: "choose the model for the task" },
+    approach_first: { tui: "let the worker show its approach first" },
+    no_approach_first: { tui: "let the worker start without showing its approach" },
+    hide_finished_in_graph: { tui: "hide the finished tasks in the graph" },
+    show_finished_in_graph: { tui: "show the finished tasks in the graph, too" },
+    show_panes_by_graph: { tui: "show the tasks and the conversation beside the graph" },
+    fill_window: { tui: "give the graph the whole window" },
+    zoom: { tui: "zoom in or out" },
+    show_all: { tui: "show the whole graph again" },
+    next_image: { tui: "open the next image that is visible" },
+    all_images: { tui: "show all images" },
+    fewer_images: { tui: "show only the first row of images" },
+    open_all: { tui: "open all long results and diffs" },
+    close_all: { tui: "close all long results and diffs" },
+    to_linked_task: { tui: "go through the linked tasks and images" },
+    next_view: { tui: "show the next view" },
+    show_card: { tui: "show the card in the panes, where you can decide" },
+    move_on_board: { tui: "move between the cards and columns" },
+    move_card: { tui: "change when the card starts, by one place" },
+    open_used: { tui: "show what is behind the selected row" },
+    close_usage: { tui: "close the usage" },
+    exact_numbers: { tui: "choose a column of the chart to see its numbers" },
+    other_session: { tui: "show the session before, or the next one" },
+    by_milestones: { tui: "show milestones instead of tasks" },
+    by_tasks: { tui: "show tasks instead of milestones" },
+    as_map: { tui: "show a map instead of the list" },
+    as_list: { tui: "show the list instead of the map" },
+    in_dollars: { tui: "show dollars instead of tokens" },
+    in_tokens: { tui: "show tokens instead of dollars" },
+    fills_context: { tui: "show what fills the context of the agent" },
+    try_again: { tui: "try again to open the directory" },
+    start_daemon: { tui: "start the daemon again" },
+    themes: { tui: "choose the colors of the screen" },
+    title_directory: { tui: "This directory" },
+    title_answers: { tui: "Answers" },
+    title_board: { tui: "Board" },
+    title_context: { tui: "Context" },
+    title_runs: { tui: "Runs" },
+    title_usage: { tui: "Usage" },
+    title_ideas: { tui: "Ideas" },
+    allow_commands: { tui: "allow the commands of the project, once you have seen them" },
+    title_tasks: { tui: "Tasks" },
+    title_planner: { tui: "Planner" },
+    find: { tui: "find a task or a text" },
+    permissions: { tui: "see what connected agents ask for" },
+    decisions: { tui: "see what connected agents decided" },
+    end_focus_mode: { tui: "end the focus mode" },
+    focus_mode: { tui: "dim the panes without the focus" },
+    leave: { tui: "leave. Running work goes on in the background" },
+    leave_review: { tui: "leave the review" },
+    show_needing_task: { tui: "show the task that needs you" },
+    accept: { tui: "accept the proposal, after a question" },
+    reject: { tui: "reject the proposal. You can say why" },
+    answer: { tui: "answer the question" },
+    dismiss: { tui: "dismiss the question without an answer" },
+    approve_approach: { tui: "approve the approach" },
+    comment_on_approach: { tui: "comment on the approach" },
+    retry: { tui: "try the failed work again" },
+    approve: { tui: "approve and merge the work, after a question" },
+    request_changes: { tui: "request changes, with all your comments" },
+    reject_work: { tui: "reject the work. You can say why" },
+    next_link: { tui: "go to the next link that is visible here" },
+    stop_architect: { tui: "stop the architect, after a question" },
+    hide_finished: { tui: "hide the finished tasks" },
+    show_finished: { tui: "show the finished tasks" },
+    select_task: { tui: "select a task" },
+    go_to_task: { tui: "go to the selected task" },
+    scroll_details: { tui: "scroll the details" },
+    show_graph: { tui: "show the graph of the tasks" },
+    new_task: { tui: "add a task yourself" },
+    next_pane: { tui: "go to the next pane" },
+    board: { tui: "show all tasks as a board" },
+    hide_tasks: { tui: "hide the tasks" },
+    move_in_changes: { tui: "move by line, or by page" },
+    show_panes_by_review: { tui: "show the tasks and the conversation beside the review" },
+    fill_width: { tui: "give the review the whole width" },
+    scroll: { tui: "scroll" },
+    way_back: { tui: "go back to the task from which you came" },
+    close_graph: { tui: "close the graph" },
+    scroll_conversation: { tui: "scroll the conversation" },
+    newest_messages: { tui: "go to the first new message, or to the end" },
+    copy_code: { tui: "copy the newest code of the conversation" },
+    start_fresh: { tui: "let the planner start fresh with short notes" },
+    discuss_idea: { tui: "discuss an idea before it becomes tasks" },
+    hide_conversation: { tui: "hide the conversation" },
+    move_to_answer: { tui: "move to an answer" },
+    choose_answer: { tui: "choose an answer by its number" },
+    switch_answer: { tui: "switch an answer on or off" },
+    back_to_question: { tui: "go back to a question by its number" },
+    approve_with_answer: { tui: "approve the approach with your answer" },
+    send_answer: { tui: "send your answer" },
+    next_question_in_list: { tui: "go on to the next question" },
+    open_question: { tui: "go to the question that has no answer yet" },
+    other_question: { tui: "go to the question before, or to the next" },
+    scroll_question: { tui: "scroll the question" },
+    panes: { tui: "go to the tasks, the details or the planner" },
+    usage: { tui: "show what tokens were used for" },
+    choose_part: { tui: "choose a part of the map" },
+    choose_row: { tui: "choose a row" },
+    days: { tui: "show today, the last 7 days, or everything" },
+    cached: { tui: "show or hide cached tokens in the charts" },
+    open_idea: { tui: "open the conversation of the idea" },
+    message_to_idea: { tui: "write to the agent of the idea" },
+    describe_idea: { tui: "describe a new idea" },
+    answer_in_idea: { tui: "answer the open question" },
+    plan_idea: { tui: "put the draft into the plan, after a question" },
+    decide_rest: { tui: "let the agent decide the rest, after a question" },
+    close_idea: { tui: "close the idea without tasks, after a question" },
+    open_idea_again: { tui: "open the idea again" },
+    switch_in_idea: { tui: "switch between the conversation and the decisions" },
+    next_question: { tui: "go to the next question" },
+    scroll_settled: { tui: "scroll the questions and decisions" },
+    back_to_panes: { tui: "go back to the panes" },
+    back_to_ideas: { tui: "go back to the list of ideas" },
+    take_back: { tui: "take the decision back from the architect" },
+    hand_over: { tui: "let the architect decide" }
+  },
+  help_usage: {
+    title: "Usage",
+    amount: { tui: "what the agents report, not what you pay by subscription" },
+    at_least: { tui: "at least this, because some runs reported nothing" }
+  },
+  help_limits: {
+    title: { tui: "Limits of your subscription" },
+    label_five_hours: { tui: "5h: 61% left" },
+    five_hours: { tui: "what is left of the limit for five hours" },
+    label_seven_days: { tui: "7d: 63% left" },
+    seven_days: { tui: "the same for seven days" },
+    label_reset: { tui: "was reset" },
+    reset: { tui: "the limit is new, and no agent has reported it yet" },
+    label_age: { tui: "2 h ago" },
+    age: { tui: "the last report from Claude. Your other programs use the same limits, so less can be left by now" }
+  },
+  help_states: {
+    needs_answer: { tui: "an agent asked you something" },
+    needs_approval: { tui: "the worker says what it will do, and waits for you" },
+    needs_review: { tui: "finished, and you decide about it" },
+    failed: { tui: "it goes on when you press r, or ends with c" },
+    working: { tui: "a worker is on it" },
+    prepares_approach: { tui: "the worker reads, and then shows you what it will do" },
+    resolves_conflicts: { tui: "other merged work changed the same places, so its worker adapts it" },
+    fixes_checks_after_merge: { tui: "a check fails together with other merged work" },
+    fixes_check: { tui: "a check fails on the finished work itself" },
+    asks_planner: { tui: "the planner looks at a question first, but you can answer too" },
+    architect_decides: { tui: "you left a question to the architect. J takes it back, and you can answer, too" },
+    agent_reviews: { tui: "another agent reads the changes" },
+    merging: { tui: "it becomes part of choreographer/integration" },
+    on_hold: { tui: "it starts only after somebody releases it with H" },
+    work_paused: { tui: "the worker goes on only after you press H" },
+    work_pausing: { tui: "the worker stops in a moment" },
+    behind_hold: { tui: "it cannot start before that one is released and done" },
+    blocked: { tui: "it needs their results" },
+    held_back: { tui: "both would change the same files" },
+    needs_instructions: { tui: "the planner writes them shortly before the task starts" },
+    planner_prepares: { tui: "the planner writes the instructions now" },
+    waits_for_worker: { tui: "it starts when a worker is free" },
+    waits_for_reviewer: { tui: "an agent reviews it when one is free" },
+    waits_for_merge: { tui: "approved. Work is merged one after the other" },
+    paused: { tui: "nothing new starts until you press p" },
+    cannot_start: { tui: "a problem or commands of the project need you first" },
+    limit_reached: { tui: "it goes on by itself then. R tries it now" },
+    done: { tui: "merged, or finished without changes" },
+    cancelled: { tui: "you or the planner stopped it" },
+    title: { tui: "States of a task" },
+    symbols: { tui: "? ◆ ✗ need you, ● goes on by itself, ○ waits, ■ is on hold or paused" }
+  },
+  help_everywhere: {
+    title: { tui: "Everywhere" },
+    help: { tui: "show the keys that work where you are now. ? again shows this help, and esc closes either one" },
+    board: { tui: "show all tasks as a board, or go back to the panes" },
+    usage: { tui: "show what tokens were used for, or go back to the panes" },
+    ideas: { tui: "discuss ideas, or go back to the panes" },
+    find: { tui: "find a task by its number, words of its title or description, or a state such as running, next, on hold, paused, review, failed or merged. Below the tasks are all other texts with these words: the conversation, instructions, questions, reviews, summaries and the log. ↑ ↓ and the wheel move, enter or a click goes there, and esc closes it" },
+    promote: { tui: "list the merged work that is not in your main branch yet. P again promotes it, after a question. Nothing is pushed. `choreographer promote` does the same in a shell" },
+    agents_md: { tui: "while the top says that there is no AGENTS.md: A asks the planner to propose a task that writes one, and D never shows this again for the project" },
+    links: { tui: "go to the next link that is visible in the pane with the focus: an address, a task such as #85, an image, or a button that copies code. enter opens it, and esc leaves" },
+    images: { tui: "open the next image that is visible in the pane with the focus, in your default program. Agents open some while they work: the output, the conversation and the review show them, and a click opens one, too" },
+    new_task: { tui: "add a task yourself, without the planner" },
+    hold: { tui: "put the selected task on hold, or release it. If its work has begun, pause it, or let it go on. It asks for a reason, which may stay empty. A pause of more than about an hour costs more tokens" },
+    message_to_worker: { tui: "write to the worker of the selected task. A running worker stops what it is doing, reads the message and goes on. If its work waits, is paused or has failed, it reads the message when it goes on. The output and the review show all messages" },
+    model: { tui: "choose the model for a task that has not started, if your settings offer several" },
+    approach_first: { tui: "choose whether the worker of a task that has not started shows its approach first. The instructions of the task say what applies and why" },
+    dissolve_group: { tui: "dissolve the group of the selected task. One worker does all tasks of a group together; without it, each starts on its own" },
+    themes: { tui: "choose the colors of the screen. It shows each theme while you move through the list. enter or a click uses one until you quit, and esc goes back. With a, one light and one dark theme follow the background of the terminal. y copies the line that keeps the choice, for config.toml or choreographer.toml. Your own themes are in themes.toml, next to config.toml" },
+    permissions: { tui: "see what connected agents, your own Claude Code or Codex sessions, may do in this project. choreographer.toml can only ask for a permission. It counts after you confirm it with enter and y, and until you revoke it with enter. It counts for every connected agent of the project. tab switches to what these agents have decided and why, where r marks one as read and a all of them" },
+    pause: { tui: "pause or resume the project. While it is paused, running work is finished, nothing new starts, and the planner and the agents of ideas answer no new messages. A line at the top says so, and its button resumes, too" },
+    leave: { tui: "leave: running work finishes in the background. It asks first if text is unsent" },
+    try_now: { tui: "while a usage limit is reached and work waits for it: try now, because the limit can be lifted earlier. If it is still reached, the work waits again" },
+    stop: { tui: "stop all work at once and leave. The work is kept, and goes on when you open the project again" },
+    try_again: { tui: "while the screen says that the directory cannot be opened: try again, after you did in another terminal what it says. If the daemon was stopped, start it again" },
+    allow_commands: { tui: "allow the commands of the project, after you have seen all of them. The button does the same, but asks once more" }
+  },
+  help_text_boxes: {
+    title: { tui: "Text boxes" },
+    send: { tui: "send" },
+    new_line: { tui: "new line. shift+enter and alt+enter do the same, if the terminal reports them" },
+    own_editor: { tui: "write the text in your own editor, from VISUAL or EDITOR in your shell. Save and close it, and the text is in the box. Only enter sends it" },
+    leave: { tui: "leave the box and keep the text. A click on something else does the same" },
+    label_unsent: { tui: "✎ unsent" },
+    unsent: { tui: "the key that opened the box, or a click, continues the text" },
+    empty: { tui: "empty the box, which also discards the draft" },
+    undo: { tui: "undo and redo. ctrl+shift+z is redo, too" },
+    move: { tui: "move. With alt or ctrl by word, and with shift they select" },
+    line_ends: { tui: "start and end of the line. With ctrl, of the text" },
+    remove_word: { tui: "remove a word" },
+    label_drag_file: { tui: "drag a file" },
+    drag_file: { tui: "add an image to a message, as PNG, JPEG, GIF or WebP, up to 10 MB each and 10 for a message" },
+    paste_image: { tui: "add the image from the clipboard. Text is pasted with the key of the terminal" },
+    label_image: { tui: "[image 1: … ✗]" },
+    image: { tui: "an image of the message. A click removes it, and so does backspace at the start of the text, the last one first" },
+    scroll: { tui: "scroll the text beside the box" },
+    label_mouse: { tui: "mouse" },
+    mouse: { tui: "click to set the cursor, drag to select" }
+  },
+  help_ideas: {
+    title: { tui: "Ideas: discuss something before it becomes tasks" },
+    plan_command: { tui: "at the start of a message to the planner, begins an idea with the rest of the text. It has an agent and a conversation of its own, and changes nothing in the plan" },
+    write: { tui: "write to it. In a small window, enter first opens its conversation" },
+    close: { tui: "close the idea without tasks, after a question, and open it again" },
+    answer: { tui: "answer its open question with the same list as for the planner, go to the next question, or dismiss one without an answer" },
+    hand_over: { tui: "let the architect decide the open question, or take it back. It works as for a proposal" },
+    decide_rest: { tui: "let the agent decide the rest, after a question: it decides what is open and drafts the tasks. Nothing is in the plan yet" },
+    label_decision: { tui: "✓ ... (you)" },
+    decision: { tui: "a decision, and who made it: you or the agent. [ and ] scroll the questions, the decisions and the draft" },
+    plan: { tui: "put the draft of the idea into the plan, after a question. In a draft, 1 is one of its own tasks and #12 one of the plan. (new), (changed) and (removed) say what is different since you wrote last" },
+    stop_architect: { tui: "stop the architect while it is asked, after a question" },
+    ask_architect: { tui: "begins a message to the architect, and the agent waits. It also works in the first message of a new idea" },
+    tasks: { tui: "select one of the tasks that came from the idea, and open it" },
+    switch: { tui: "in a small window, switch between the conversation and the questions, decisions and draft" },
+    scroll: { tui: "scroll the conversation. G goes to its newest messages" },
+    waiting: { tui: "at the bottom of the screen: the agent of an idea answered, asks something, has a draft for you or failed" },
+    back: { tui: "go back. A text that you have not sent stays with its idea" }
+  },
+  help_board: {
+    title: { tui: "Board: every task as a card in the column of its stage" },
+    on_hold: { tui: "does not start until it is released with H. Below are the tasks that wait for it" },
+    next: { tui: "all coming tasks in the order in which they will probably start, and what each one waits for. Work that was interrupted comes first" },
+    label_order: { tui: "1st, 2nd" },
+    order: { tui: "the place of a task in this order. The number after it is that of the task" },
+    working: { tui: "agents work on it, review it or merge it" },
+    needs_you: { tui: "a question, an approach, a review or a failure" },
+    done: { tui: "the highest number is at the top" },
+    move: { tui: "move between cards and columns. h j k l do the same" },
+    open: { tui: "show the card in the panes, where you can decide about it" },
+    label_drag_card: { tui: "drag a card" },
+    drag_card: { tui: "in Next or On hold, change when its task starts. A line shows where it will be, and below the board is why it cannot go further. esc cancels" },
+    move_card: { tui: "the same with the selected card, by one place" },
+    graph: { tui: "close the board and show the graph" },
+    panes: { tui: "close the board and go to that pane" }
+  },
+  help_used: {
+    title: { tui: "What tokens and dollars were used for" },
+    label_new_context: { tui: "new context" },
+    new_context: { tui: "what the agents read for the first time. Together with the output, it decides about the bars and the order" },
+    label_output: { tui: "output" },
+    output: { tui: "what the agents wrote, including their thoughts" },
+    label_cached: { tui: "cached" },
+    cached: { tui: "what they read again, which costs much less but is much more. c adds it to the charts" },
+    label_steps: { tui: "steps" },
+    steps: { tui: "how often the agent called its model. It reads everything again each time, so many steps mean many cached tokens. Codex does not report them" },
+    at_least: { tui: "at least this, because some runs were cut off, go on or reported nothing" },
+    move: { tui: "move in the list or in the map" },
+    days: { tui: "today, the last 7 days, or everything" },
+    dollars: { tui: "switch between tokens and dollars. These are list prices reported by Claude, and with a subscription not your bill. The cost of Codex is unknown" },
+    milestones: { tui: "switch between tasks and milestones" },
+    map: { tui: "switch between the list and the map, in which each task is as large as its share" },
+    chart: { tui: "choose a column of the chart to see its exact numbers. In the list, ← → do the same. A click does, too" },
+    open: { tui: "show the tasks of a milestone, the runs of a task or of the planner, and from there the task itself. A click does the same" },
+    context: { tui: "in the runs of a task or of the planner: show what fills the context of the agent, and the largest files and results in it" },
+    other_session: { tui: "there: the session before, or the next one. A session goes on over several runs" },
+    estimated: { tui: "estimated from the length of the text. The size of the whole context is measured, but Codex does not report it" },
+    back: { tui: "back, and at last close the view" },
+    close: { tui: "close the view" }
+  },
+  help_panes: {
+    title: { tui: "Panes" },
+    focus: { tui: "focus the tasks, the details or the planner" },
+    select: { tui: "select a task, or scroll the other panes" },
+    label_finished: { tui: "▸ 12 finished" },
+    finished: { tui: "the finished tasks of a milestone. A click shows and hides them" },
+    open: { tui: "in the tasks, open the selected one. On a line of finished tasks, both keys show and hide them" },
+    scroll: { tui: "scroll the details, or the conversation" },
+    hide: { tui: "hide or show the tasks, or the conversation" },
+    focus_mode: { tui: "switch the focus mode on or off: the pane with the focus keeps its colors, and the others are dimmed, the one under the mouse less. It needs 24-bit colors and lasts until you quit. `focus_mode = true` in config.toml turns it on at the start" },
+    width: { tui: "make the pane with the focus wider or narrower. The middle takes from both sides. In the picture of the graph, they zoom" },
+    normal_width: { tui: "back to the normal widths. Widths and hidden panes are kept for the next start" }
+  },
+  help_conversation: {
+    title: { tui: "The conversation with the planner" },
+    write: { tui: "write to the planner, like m" },
+    message: { tui: "a message. Yours are on the right. The planner, the architect and connected agents are on the left. The name and the time are above the first of several in a row" },
+    ask_architect: { tui: "begins a message that the architect answers instead of the planner, if config.toml or choreographer.toml has [roles.architect]. The planner stays quiet until you write to it, and then gets everything that you and the architect said" },
+    label_sending: { tui: "○ Sending" },
+    sending: { tui: "your message is on its way" },
+    label_sent: { tui: "✓ Sent" },
+    sent: { tui: "it is stored, and the planner reads it next" },
+    label_read: { tui: "✓✓ Read" },
+    read: { tui: "the planner works with it" },
+    label_not_sent: { tui: "✗ Not sent" },
+    not_sent: { tui: "it did not arrive. m, or a click, opens the text again" },
+    events: { tui: "something happened: merged, failed, it needs you, cancelled, or something else. Click the number of a task to open it" },
+    newest: { tui: "go to the first new message, or to the end. The button below the messages does the same, and is there while you read further up" },
+    stop_architect: { tui: "while the architect is asked: stop it, after a question. Its answer is lost, and if the planner asked, it goes on without the advice. In an idea, it does the same" },
+    start_fresh: { tui: "start fresh, after a question: the planner writes short notes and goes on with them, which costs less than a long session. Good before a long break. The conversation stays visible" }
+  },
+  help_details: {
+    title: { tui: "Details: the selected task, in the middle" },
+    next_view: { tui: "next view: output, changes so far, progress, approach, instructions, review, graph" },
+    open_all: { tui: "in the output, open all long results and diffs, or close them" },
+    graph: { tui: "graph of the open tasks, or back to the details" },
+    finished: { tui: "in the graph, show the finished tasks, too, or hide them" },
+    picture: { tui: "in the graph, switch between the picture and the text, if the terminal can show pictures" },
+    fill_window: { tui: "in the graph, give it the whole window, or bring back the panes. esc does that, too" },
+    zoom: { tui: "in the picture of the graph, zoom in, zoom out, or show everything again. The wheel zooms to the pointer, dragging moves the picture, and shift with the wheel moves it sideways" },
+    select: { tui: "in the graph, select a task" },
+    open: { tui: "answer the question, or review finished work. In the graph, show the task" },
+    links: { tui: "move through the tasks under Needs, Waits for and Needed by. enter opens the selected one, and esc leaves the list" },
+    way_back: { tui: "back to the task from which you opened this one, also over several steps" },
+    label_images: { tui: "Images" },
+    images: { tui: "what a task shows its worker and reviewers. While you see the instructions of a task, a dragged file or ctrl+v adds an image. A click opens one, and so do [ or ] and enter. Its ✗, or x after [ or ], removes it, after a question. Without a selected image, x rejects finished work" },
+    cancel: { tui: "cancel the work as long as it is not finished" },
+    reject: { tui: "reject finished work, from every view. With a selected image, remove that image" },
+    label_long_title: { tui: "long title" },
+    long_title: { tui: "in a low pane, the instructions start with the whole title" },
+    back: { tui: "back, and at last to the activity of the project" }
+  },
+  help_proposal: {
+    title: { tui: "Proposal to change the plan" },
+    decide: { tui: "accept or reject it" },
+    hand_over: { tui: "let the architect decide, if there is one. It works at once, and also for a question. J again takes it back. If the architect leaves it to you, its advice is above the answers" },
+    put_aside: { tui: "put it aside. o shows it again" }
+  },
+  help_approach: {
+    title: { tui: "Approach: what a worker will do, before it changes anything" },
+    approve: { tui: "approve it, and the worker starts. If it has questions, you answer them first in a list, whose last step approves" },
+    comment: { tui: "comment on it. The worker gets the comment with the answers that you have chosen so far, and writes a new version. You cannot approve while a comment is unsent" },
+    scroll: { tui: "scroll it, also below the list of its questions" },
+    cancel: { tui: "cancel the work" }
+  },
+  help_so_far: {
+    title: { tui: "Changes so far: everything that unfinished work has changed" },
+    move: { tui: "move by line or by file, like in a review. You can comment when it is finished" },
+    new: { tui: "new since you last looked. It goes away when you leave the view and come back" }
+  },
+  help_review: {
+    title: { tui: "Review of finished work" },
+    width: { tui: "show the tasks and the conversation beside the review, or give it the whole width again. It has the whole width when you open it, and the panes come back when you leave it" },
+    move: { tui: "move by line, when the details have the focus. page up/down moves faster" },
+    files: { tui: "previous or next file, when the details have the focus" },
+    files_everywhere: { tui: "the same, from every pane" },
+    outline: { tui: "list the changed files, with the functions and types that were added (+), changed (~) or removed (-) in Rust, Ruby, Python, JavaScript and TypeScript. enter or a click jumps there, and esc goes back" },
+    label_images: { tui: "Images" },
+    images: { tui: "what the workers and reviewers of this work opened, such as screenshots, the newest first. e shows all of them, or only the first row again, and I opens one" },
+    advised: { tui: "what a connected agent recommends, at the top of the review. It is no decision: you decide" },
+    comment: { tui: "comment on the line" },
+    request_changes: { tui: "send your comments and request changes, from every view" },
+    approve: { tui: "approve and merge. This is not possible while there are comments" },
+    reject: { tui: "reject the work, from every view. You can say why. Its branch is kept, comments are not sent, and the task is on hold until you release it with H" },
+    leave: { tui: "leave. Comments are only kept if you do something else" }
+  },
+  help_copy: {
+    title: { tui: "Copy text" },
+    label_button: { tui: "Copy" },
+    button: { tui: "the button above a block of code copies all of it, exactly as it was written" },
+    newest_code: { tui: "copy the newest code of the conversation. For other code, go to its button with L" },
+    label_drag: { tui: "drag" },
+    drag: { tui: "select text in the conversation, the details or a review. It is copied when you release the button. Go beyond the edge of the pane to scroll" },
+    label_double_click: { tui: "double click" },
+    double_click: { tui: "copy a word, a path or an option. A third click copies the whole line" },
+    remove_selection: { tui: "remove the selection" },
+    text_box: { tui: "copy what is selected in a text box. Without a selection, it leaves" },
+    label_nothing_arrives: { tui: "nothing arrives" },
+    nothing_arrives: { tui: "the terminal must allow programs to write to the clipboard, see the README. Otherwise select with the terminal, see below" }
+  },
+  help_mouse: {
+    title: { tui: "Mouse" },
+    label_move: { tui: "move" },
+    move: { tui: "what a click would press is a little brighter, and the pointer changes its shape if the terminal can do that" },
+    label_click: { tui: "click" },
+    click: { tui: "panes, tasks, cards, lines of a review, boxes of the graph, and every button. ▸ marks what is open" },
+    label_click_again: { tui: "click again" },
+    click_again: { tui: "open what is selected. In a review, wait a moment, because a double click selects a word" },
+    label_click_lines: { tui: "click + 34 lines" },
+    click_lines: { tui: "in the output, open this result. A click on its title or on show less closes it" },
+    label_click_row: { tui: "click a row →" },
+    click_row: { tui: "in the details, open a task that this one needs or that needs it. The button Back to leads back, until you select another task elsewhere" },
+    label_click_link: { tui: "click a link" },
+    click_link: { tui: "open it in the browser. If its text is not the address, you see the address first and are asked" },
+    label_with_terminal: { tui: "with the terminal" },
+    link_with_terminal: { tui: "its own key and click open a link, too. You may have to hold shift as well" },
+    label_wheel: { tui: "wheel" },
+    wheel: { tui: "scroll what is under the mouse, or move in a list, also while you write" },
+    label_drag_bar: { tui: "drag ▐" },
+    drag_bar: { tui: "scroll with the bar at the right edge. A click on the bar beside the handle moves it there. At the end, the conversation and the output follow new lines again" },
+    long_line: { tui: "at the left edge of a review, a long line goes on there. The arrows, page up/down and the wheel show the rest. Shift and the wheel stay in this line" },
+    label_drag: { tui: "drag" },
+    drag: { tui: "move the graph. Shift and the wheel move it sideways" },
+    label_drag_border: { tui: "drag ┃" },
+    drag_border: { tui: "move the border between two panes. A double click brings back the normal width" },
+    hide_pane: { tui: "in the title of a pane, hide it. At the edge of the screen, show it again" },
+    select_with_terminal: { tui: "hold shift, or option or fn in some terminals, to select whole lines of the screen" }
+  },
+  questions: {
+    stop_with_unsent: { tui: "Stop all work, leave, and drop your unsent text?" },
+    yes_stop_all: { tui: "Yes, stop everything" },
+    no: { tui: "No" },
+    stop: { tui: "Stop all work in this project and leave?" },
+    leave: { tui: "Leave and drop your unsent text?" },
+    yes_leave: { tui: "Yes, leave" },
+    no_stay: { tui: "No, stay" },
+    yes_cancel: "Yes, cancel it",
+    no_keep: "No, keep it",
+    dismiss: "Dismiss this question without an answer? The planner is told.",
+    yes_dismiss: "Yes, dismiss it",
+    leave_review: { tui: "Leave the review and drop your comments?" },
+    yes_drop_comments: { tui: "Yes, drop them" },
+    yes_accept: { tui: "Yes, accept" },
+    yes_approve: { tui: "Yes, approve" },
+    yes_start_fresh: "Yes, start fresh",
+    no_go_on: "No, go on",
+    yes_stop_architect: "Yes, stop it",
+    no_wait: "No, wait for it",
+    take_back: "Take this back? The architect also has something else to decide or to answer here, and that stops, too.",
+    yes_take_back: "Yes, stop all of it",
+    yes_open: { tui: "Yes, open it" },
+    close_idea: "Close this idea without tasks? You can open it again.",
+    yes_close_idea: "Yes, close it",
+    no_keep_open: "No, keep it open",
+    dismiss_in_idea: "Dismiss this question without an answer? The agent is told.",
+    decide_rest: "Let the agent decide the rest? This ends the discussion: the agent withdraws its questions, decides what is open and drafts the tasks. Nothing is in the plan yet.",
+    yes_decide_rest: "Yes, decide the rest",
+    yes_plan_idea: "Yes, put it into the plan",
+    yes_remove: { tui: "Yes, remove it" },
+    allow_command: { tui: "Allow this command of choreographer.toml?" },
+    yes_allow: { tui: "Yes, allow" },
+    yes_promote: { tui: "Yes, promote" },
+    title: { tui: "Please answer first" }
+  },
+  deciding: {
+    write_answer: { tui: "Write your answer in the box below." },
+    write_answer_short: { tui: "Write your answer below." },
+    write_changes: { tui: "Write in the box below what the worker has to change." },
+    write_changes_short: { tui: "Write below what has to change." },
+    write_approach_short: { tui: "Write below what has to be different." },
+    write_pause: { tui: "Write in the box below why you pause this work. It may stay empty." },
+    write_pause_short: { tui: "Write below why you pause this." },
+    write_work_rejection: { tui: "Write in the box below why you reject this work. It may stay empty." },
+    write_rejection_short: { tui: "Write below why you reject this." },
+    write_rejection: { tui: "Write in the box below why you reject this. It may stay empty." },
+    accepted: { tui: "Accepted. The tasks start as soon as they can." },
+    rejected: { tui: "Rejected. The plan stays as it is." },
+    planner_answered: { tui: "Answered. The planner reads it." },
+    answered_while_paused: { tui: "Answered. The work is paused, and goes on after you resume it with H." },
+    approach_approved_while_paused: { tui: "Approved. The work is paused, and goes on after you resume it with H." },
+    approach_commented_while_paused: { tui: "Sent. The work is paused, and goes on after you resume it with H." },
+    answered: { tui: "Answered. The worker goes on." },
+    approach_approved: { tui: "Approved. The worker starts the work when it is its turn." },
+    approach_commented: { tui: "Sent. The worker writes a new version of its approach." },
+    dismissed: { tui: "Dismissed. The planner is told." },
+    approved_and_done: { tui: "Approved. It is done." },
+    approved_but_misfit: { tui: "It does not fit the merged work any more. Its worker adapts it." },
+    approved: { tui: "Approved. It is being merged." },
+    changes_requested: { tui: "Sent. The worker makes the changes." },
+    retried: { tui: "It is tried again when a worker is free." },
+    cancelled: { tui: "Cancelled. Its branch is kept." },
+    work_rejected: { tui: "Rejected. Its branch is kept." },
+    work_rejected_1_task: { tui: "Rejected. The task is on hold until you release it with H." },
+    work_rejected_many_tasks: { tui: "Rejected. Its tasks are on hold until you release each of them with H." },
+    nothing_else: { tui: "Nothing else needs you now." },
+    nothing_else_short: { tui: "Nothing else needs you." },
+    project_needs_you: { tui: "The project still needs you. See the top of the screen." },
+    project_needs_you_short: { tui: "See the top of the screen." },
+    planner_question: { tui: "The planner waits for your answer. Read the question below, then answer it." },
+    question_short: { tui: "Read the question, then answer it." },
+    work_paused: { tui: "This work is paused. The worker goes on only after you resume it with H." },
+    not_connected: { tui: "There is no connection to the daemon, so you cannot decide now.", web: "You can decide when the page is connected." },
+    architect_decides: { tui: "You can wait for it, take it back, or decide yourself." },
+    architect_decides_short: { tui: "You can still decide yourself." },
+    proposal_short: { tui: "Read it, then accept or reject it." },
+    misfit_short: { tui: "The reason is below." },
+    only_reject: "It cannot be accepted, only rejected.",
+    unsent_comment_short: { tui: "Send your comment." },
+    unsent_comment: "You have an unsent comment. Send it, or empty its box to approve.",
+    failure_short: { tui: "Try again, or cancel this work." },
+    changes_being_read: "The changes are still being read.",
+    changes_not_seen: "Before you have seen them, you can only reject the work.",
+    comments_short: { tui: "Send your comments." },
+    has_comments: { tui: "You cannot approve while there are comments. Rejecting does not send them." },
+    has_unsent_text: { tui: "You cannot approve while you have unsent text. Rejecting does not send it." },
+    review_short: { tui: "Approve, ask for changes, or reject." },
+    stopped_work: { web: "The project is stopped. Start it to decide about this work." },
+    work_gone: { web: "This work is not in the open project any more." }
+  },
+  notifications: {
+    proposal: { tui: "New plan" },
+    question: { tui: "Question" },
+    approach: { tui: "Approach" },
+    planner_question: { tui: "Planner asks" },
+    idea_question: { tui: "Idea asks" },
+    idea_draft: { tui: "Draft" },
+    review: { tui: "Review" },
+    failure: { tui: "Failed" },
+    commands: { tui: "Commands: choreographer.toml needs your consent" }
+  },
+  task_links: {
+    on_hold: { tui: "Waits for what is on hold" },
+    together: { tui: "One worker, together with", web: "One worker does these together" },
+    needs: "Needs",
+    waits_for: { tui: "Waits for" },
+    needed_by: "Needed by"
+  },
+  theme_list: {
+    replace_in_project: { tui: "replace the theme in choreographer.toml, which counts before config.toml:" },
+    replace_global: { tui: "replace the theme in config.toml for all projects, or add a line to choreographer.toml for this one, above the first [table]:" },
+    add: { tui: "add a line to config.toml for all projects, or to choreographer.toml for this one, above the first [table]:" },
+    copied_replace_in_project: { tui: "Copied. Replace the theme in choreographer.toml with it" },
+    copied_replace_global: { tui: "Copied. Replace the one in config.toml, or put it on top of choreographer.toml" },
+    copied_add: { tui: "Copied. Add it to config.toml or choreographer.toml, above the first [table]" }
+  },
+  places: {
+    inbox: { web: "Inbox" },
+    plan: { web: "Plan" },
+    chat: { web: "Chat" },
+    files: { web: "Files" },
+    label: { web: "Places" }
+  },
+  connection: {
+    no_answer_try_again: { web: "The server did not answer. Try again." },
+    no_answer_text_kept: { web: "The server did not answer. What you wrote is still here. Try again." },
+    no_answer: { web: "The server did not answer." },
+    unexpected_answer: { web: "The server gave an unexpected answer." },
+    cannot_send: { web: "You can send it when the page is connected." },
+    connecting_old: { web: "Connecting... This may be old." },
+    connecting: { web: "Connecting..." },
+    connected: { web: "Connected" },
+    other_version: { web: "The daemon has another version. End `choreographer web` and start it again." },
+    no_daemon: { web: "The daemon is not running. It starts when you open Choreographer on your computer." },
+    unexpected_daemon_answer: { web: "The daemon gave an unexpected answer." }
+  },
+  architect: {
+    thinking: "The architect is thinking",
+    waiting: "Waiting for the architect",
+    stop_label: { web: "Stop the architect" },
+    stopping: { web: "Stopping..." },
+    decides_button: { web: "The architect decides" },
+    decides: "The architect decides this",
+    read_decision_button: { web: "Read what was decided" }
+  },
+  attaching: {
+    add_button: { web: "Add images" },
+    photos_button: { web: "Photos" },
+    camera_button: { web: "Camera" },
+    images: { web: "Images of this message" }
+  },
+  code_blocks: {
+    copy_button: { web: "Copy code" },
+    copied: { web: "Copied" },
+    not_copied: { web: "Could not copy. Select the text instead." }
+  },
+  failed: {
+    title: { web: "Failed" },
+    not_here: { web: "The failed work is not here yet." },
+    no_reason: { web: "The reason is not known." },
+    not_failed: { web: "This work is not failed any more." }
+  },
+  views: {
+    label: { web: "Views" },
+    graph: { web: "Graph" },
+    list: { web: "List" }
+  },
+  start_fresh: {
+    stopped: { web: "The project is stopped. Start it to let the planner start fresh." },
+    no_answer: { web: "The server did not answer. Look at the conversation, and try again." },
+    title: { web: "Start fresh" },
+    paused: { web: "The project is paused. Resume it to let the planner start fresh." },
+    starts: { web: "The planner starts fresh now." },
+    impossible: { web: "The planner cannot start fresh now." }
+  },
+  projects: {
+    unknown: { web: "Project" },
+    title: { web: "Projects" },
+    empty: { web: "No projects yet." },
+    how_to_open: { web: "Open one with Choreographer on your computer." },
+    not_open: { web: "This project is not open any more." },
+    not_known: { web: "Choreographer does not know this project." }
+  },
+  inbox: {
+    what_it_shows: { web: "What the Inbox shows" },
+    all_projects_button: { web: "All projects" },
+    empty: { web: "Nothing needs you." },
+    empty_in_all: { web: "Nothing waits in your open projects." },
+    not_open_here: { web: "No project is open on this device." },
+    none_open: { web: "No project is open." },
+    choose_project: { web: "Choose one to see what needs you." },
+    show_projects_button: { web: "Show the projects" },
+    decide_in_tui: { web: "You decide about cards without › in the TUI." }
+  },
+  limits: {
+    stopped: { web: "The project is stopped. Start it to see the limits." },
+    not_here: { web: "The limits are not here yet." },
+    unknown: { web: "No limits are known: only Claude reports them, with a subscription and while agents work." }
+  },
+  notification_settings: {
+    title: { web: "Notifications" },
+    test_button: { web: "Send a test in 10 seconds" },
+    about_test: { web: "Lock your phone after you tap." },
+    turning_on: { web: "Turning on..." },
+    turning_off: { web: "Turning off..." },
+    asking_server: { web: "The page asks the server whether they are on." },
+    ended: { web: "The subscription has ended. Turn it on again." },
+    test_waits: { web: "The test is sent in a few seconds. Lock your phone now." },
+    test_accepted: { web: "The push service accepted the test. If nothing arrives, look at the notification settings of your phone and browser." },
+    is_on: { web: "On for this device. Only projects that you opened since `choreographer web` was started send any." },
+    is_off: { web: "Get a notification on this device when something needs you. Only projects that you opened since `choreographer web` was started send any." },
+    no_push_service: { web: 'Your browser could not reach its push service. In Brave, turn on "Use Google services for push messaging" under Settings, Privacy and security. Then close Brave completely and open it again.' },
+    not_ready: { web: "The page is not ready for this yet. Close it, open it again, and try once more." },
+    blocked: { web: "Notifications are blocked for this page. Allow them in the site settings of your browser, then turn this on again." },
+    not_allowed: { web: "Your browser did not get the permission. Turn it on again and choose Allow." },
+    at_localhost: { web: "Not available at localhost. Open the page through Tailscale." },
+    not_installed: { web: "Add this page to your home screen first, and open it from there." },
+    unsupported: { web: "This browser cannot receive notifications." },
+    unknown_service: { web: "Choreographer does not know the push service of this browser." },
+    test_title: { web: "Notifications work" },
+    test_text: { web: "This is a test from Choreographer." },
+    not_wanted: { web: "Notifications are off for this device." },
+    unreached: { web: "Your computer could not reach the push service." }
+  },
+  pairing: {
+    wrong_code: { web: "This code is wrong or not valid any more. Press enter in the terminal for a new one." },
+    not_reached: { web: "The server cannot be reached." },
+    connect_button: { web: "Connect this device" }
+  },
+  images: {
+    not_kept: { web: "This image is not kept any more." },
+    not_in_conversation: { web: "This image is not in the conversation any more." },
+    not_in_message: { web: "This image is not in your message any more." },
+    previous_button: { web: "Previous image" },
+    next_button: { web: "Next image" },
+    download_button: { web: "Download" },
+    loading: { web: "Loading the image" },
+    not_on_computer: { web: "An image is not on your computer any more. Send the message again." }
+  },
+  run_button: {
+    pause: { web: "Pause" },
+    pausing: { web: "Pausing..." },
+    resume: { web: "Resume" },
+    resuming: { web: "Resuming..." },
+    start: { web: "Start" },
+    starting: { web: "Starting..." },
+    no_answer: { web: "The server did not answer. Look at the state, and try again." }
+  },
+  unreached: {
+    title: { web: "Your computer cannot be reached" },
+    check: { web: "Check this:" },
+    tailscale: { web: "Tailscale is connected on this phone." },
+    computer: { web: "Your computer is awake and online." },
+    tries_again: { web: "This page tries again by itself." },
+    trying: { web: "Trying..." }
+  }
+};
+
 // src/states.module.css
 var good = "states_good";
 var bad = "states_bad";
@@ -899,10 +3897,10 @@ function status(connection, { last: last2, project: project2, projects }) {
   const isOld = isKnown ? " What you see may be old." : "";
   if (connection === "lost") return ["bad", `Not connected.${isOld} Trying again...`];
   if (connection !== "connected" || !last2 || isOpening(last2)) {
-    return ["quiet", isKnown ? "Connecting... This may be old." : "Connecting..."];
+    return ["quiet", isKnown ? texts_default2.connection.connecting_old.web : texts_default2.connection.connecting.web];
   }
   const problem9 = problemIn(last2);
-  return problem9 ? [problem9[0], `${problem9[1]}${isOld}`] : ["good", "Connected"];
+  return problem9 ? [problem9[0], `${problem9[1]}${isOld}`] : ["good", texts_default2.connection.connected.web];
 }
 function isEmpty({ last: last2, projects, overview, sections }) {
   return !projects && !overview && !sections && !(last2 && problemIn(last2));
@@ -915,7 +3913,7 @@ function problemIn(message3) {
     case "failed":
       return ["bad", message3.message];
     case "no_daemon":
-      return message3.reason === "incompatible" ? ["bad", "The daemon has another version. End `choreographer web` and start it again."] : ["warning", "The daemon is not running. It starts when you open Choreographer on your computer."];
+      return message3.reason === "incompatible" ? ["bad", texts_default2.connection.other_version.web] : ["warning", texts_default2.connection.no_daemon.web];
     default:
       return void 0;
   }
@@ -1191,9 +4189,9 @@ function Pairing({ onPaired }) {
     setProblem("");
     try {
       if (await pair(code5)) return onPaired();
-      setProblem("This code is wrong or not valid any more. Press enter in the terminal for a new one.");
+      setProblem(texts_default.pairing.wrong_code.web);
     } catch {
-      setProblem("The server cannot be reached.");
+      setProblem(texts_default.pairing.not_reached.web);
     }
   };
   return /* @__PURE__ */ a3("main", { class: page, children: [
@@ -1218,7 +4216,7 @@ function Pairing({ onPaired }) {
           required: true
         }
       ),
-      /* @__PURE__ */ a3("button", { class: go, type: "submit", children: "Connect this device" }),
+      /* @__PURE__ */ a3("button", { class: go, type: "submit", children: texts_default.pairing.connect_button.web }),
       /* @__PURE__ */ a3("p", { class: `can-select ${problem} ${COLORS.bad}`, role: "alert", children: problem9 })
     ] })
   ] });
@@ -1315,20 +4313,20 @@ async function carryOut(request2, noAnswer) {
 // src/run-button.tsx
 var PAUSE2 = {
   request: "pause_project",
-  name: "Pause",
-  running: "Pausing...",
+  name: texts_default.run_button.pause.web,
+  running: texts_default.run_button.pausing.web,
   Icon: PauseIcon
 };
 var RESUME = {
   request: "resume_project",
-  name: "Resume",
-  running: "Resuming...",
+  name: texts_default.run_button.resume.web,
+  running: texts_default.run_button.resuming.web,
   Icon: GoOnIcon
 };
 var START = {
   request: "resume_project",
-  name: "Start",
-  running: "Starting...",
+  name: texts_default.run_button.start.web,
+  running: texts_default.run_button.starting.web,
   Icon: GoOnIcon
 };
 var ACTIONS = {
@@ -1338,7 +4336,7 @@ var ACTIONS = {
   paused: RESUME,
   stopped: START
 };
-var NO_ANSWER = "The server did not answer. Look at the state, and try again.";
+var NO_ANSWER = texts_default.run_button.no_answer.web;
 var LONGEST = 3e3;
 var sleep2 = (time3) => new Promise((resolve) => setTimeout(resolve, time3));
 function useRun(project2, isCurrent) {
@@ -2254,7 +5252,7 @@ function Sheet({ frame: frame2, icon: icon2, name: name8, actions: actions2, top
                 /* @__PURE__ */ a3(Disc, { icon: icon2 }),
                 name8
               ] }),
-              /* @__PURE__ */ a3("button", { class: `${small} ${close}`, type: "button", "aria-label": "Close", onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
+              /* @__PURE__ */ a3("button", { class: `${small} ${close}`, type: "button", "aria-label": texts_default.buttons.close.web, onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
             ] }),
             /* @__PURE__ */ a3("div", { class: notice3, children: /* @__PURE__ */ a3(Notice, { status: status2 }) }),
             top5 && /* @__PURE__ */ a3("div", { class: top, children: top5 })
@@ -2301,9 +5299,9 @@ function spoken(window2, now2) {
 var NONE2 = [];
 function LimitsButton({ windows = NONE2, place: place9, isOld }) {
   const now2 = useNow(windows);
-  const label3 = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now2)).join(", ")}` : "Usage";
+  const label3 = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now2)).join(", ")}` : texts_default.buttons.usage;
   return /* @__PURE__ */ a3(PageLink, { class: `${small} ${button2} ${isOld && windows.length > 0 ? old : ""}`, to: { ...place9, usage: true }, label: label3, children: [
-    windows.length === 0 && "Usage",
+    windows.length === 0 && texts_default.buttons.usage,
     windows.map((one) => /* @__PURE__ */ a3("span", { class: short, children: [
       one.name,
       " ",
@@ -2312,15 +5310,15 @@ function LimitsButton({ windows = NONE2, place: place9, isOld }) {
   ] });
 }
 function UsageSheet({ frame: frame2, windows, isOld, isStopped, children }) {
-  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "usage", name: "Usage", isPlaceKept: true, children: [
-    windows && !isStopped ? /* @__PURE__ */ a3(Limits, { ...{ windows, isOld } }) : /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: isStopped ? "The project is stopped. Start it to see the limits." : "The limits are not here yet." }),
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "usage", name: texts_default.usage.title, isPlaceKept: true, children: [
+    windows && !isStopped ? /* @__PURE__ */ a3(Limits, { ...{ windows, isOld } }) : /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: isStopped ? texts_default.limits.stopped.web : texts_default.limits.not_here.web }),
     !isStopped && children
   ] });
 }
 function Limits({ windows, isOld }) {
   const now2 = useNow(windows);
   if (windows.length === 0) {
-    return /* @__PURE__ */ a3("p", { children: "No limits are known: only Claude reports them, with a subscription and while agents work." });
+    return /* @__PURE__ */ a3("p", { children: texts_default.limits.unknown.web });
   }
   const reported = Math.min(...windows.map(({ reported_at }) => reported_at));
   return /* @__PURE__ */ a3("section", { class: isOld ? old : "", children: [
@@ -2382,7 +5380,7 @@ function useTop(source, top5) {
 function topOf(project2, status2) {
   return {
     project: project2,
-    title: project2 ? nameOf2(project2) : "Project",
+    title: project2 ? nameOf2(project2) : texts_default.projects.unknown.web,
     state: project2 ? stateOf(project2) : status2[1],
     stateColor: COLORS[project2 ? STATES[project2.state][0] : "quiet"],
     status: status2
@@ -2635,7 +5633,7 @@ function Places({ stops: stops2, current: current3, project: project2, own: own4
   }, []);
   return /* @__PURE__ */ a3("div", { class: page2, children: [
     /* @__PURE__ */ a3("div", { ref: all7, class: `${places} ${isKeyboardOpen ? withoutBar : ""}`, children }),
-    stops2.length > 1 && /* @__PURE__ */ a3("nav", { class: bar3, "aria-label": "Places", hidden: isKeyboardOpen, children: /* @__PURE__ */ a3("ul", { class: stops, children: stops2.map((stop5, index) => /* @__PURE__ */ a3("li", { class: stop, children: [
+    stops2.length > 1 && /* @__PURE__ */ a3("nav", { class: bar3, "aria-label": texts_default.places.label.web, hidden: isKeyboardOpen, children: /* @__PURE__ */ a3("ul", { class: stops, children: stops2.map((stop5, index) => /* @__PURE__ */ a3("li", { class: stop, children: [
       /* @__PURE__ */ a3(StopLink, { stop: stop5, isCurrent: index === current3, onOpen: () => goTo2(index, void 0, index === current3) }),
       index === 0 && /* @__PURE__ */ a3("span", { ref: pill2, class: pill, "aria-hidden": "true", children: [
         /* @__PURE__ */ a3("i", {}),
@@ -2718,8 +5716,8 @@ function CodeBlock({ text: text15 }) {
         {
           class: `${copy} ${state9 === "copied" ? copied : ""}`,
           type: "button",
-          "aria-label": "Copy code",
-          title: "Copy code",
+          "aria-label": texts_default.code_blocks.copy_button.web,
+          title: texts_default.code_blocks.copy_button.web,
           onClick: (event) => {
             event.preventDefault();
             void copy3();
@@ -2728,7 +5726,7 @@ function CodeBlock({ text: text15 }) {
         }
       )
     ] }),
-    /* @__PURE__ */ a3("p", { role: "status", class: state9 === "copied" ? hidden : problem3, children: state9 === "copied" ? "Copied" : state9 === "failed" ? "Could not copy. Select the text instead." : "" })
+    /* @__PURE__ */ a3("p", { role: "status", class: state9 === "copied" ? hidden : problem3, children: state9 === "copied" ? texts_default.code_blocks.copied.web : state9 === "failed" ? texts_default.code_blocks.not_copied.web : "" })
   ] });
 }
 
@@ -2860,7 +5858,7 @@ function FilePicture({ here: here2, path: path3, name: name8, isInLink }) {
   return /* @__PURE__ */ a3("span", { ref: place9, class: place3, children: isInLink ? content6 : hasFailed ? /* @__PURE__ */ a3("button", { class: failed, type: "button", onClick: onRetry, children: [
     name8,
     " could not be shown. ",
-    /* @__PURE__ */ a3("strong", { children: "Try again" })
+    /* @__PURE__ */ a3("strong", { children: texts_default.buttons.try_again })
   ] }) : /* @__PURE__ */ a3(
     PageLink,
     {
@@ -3064,7 +6062,10 @@ function Advices({ all: all7 = [] }) {
         hasMore && ":"
       ] }),
       /* @__PURE__ */ a3(Markdown, { blocks: what2 }),
-      what2.length > 0 && reason.length > 0 && /* @__PURE__ */ a3("p", { children: "Why:" }),
+      what2.length > 0 && reason.length > 0 && /* @__PURE__ */ a3("p", { children: [
+        texts_default.recommendations.why,
+        ":"
+      ] }),
       /* @__PURE__ */ a3(Markdown, { blocks: reason })
     ] }, index);
   });
@@ -3073,7 +6074,7 @@ function AboutWhole({ all: all7, isOver: isOver2 }) {
   if (!all7?.length) return null;
   return /* @__PURE__ */ a3("div", { class: all, children: [
     /* @__PURE__ */ a3(Advices, { all: all7 }),
-    !isOver2 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Nothing is decided yet. You decide." })
+    !isOver2 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.recommendations.you_decide })
   ] });
 }
 
@@ -3573,7 +6574,7 @@ function OtherComments({ title: title12, about: about9, where = "", comments, ma
 }
 
 // src/decision.ts
-var NO_ANSWER2 = "The server did not answer. What you wrote is still here. Try again.";
+var NO_ANSWER2 = texts_default2.connection.no_answer_text_kept.web;
 function useDecision(props, isWaiting, words2) {
   const { frame: frame2, project: project2, isCurrent, decide: decide2 } = props;
   const [sending, setSending] = s2();
@@ -3726,9 +6727,9 @@ function Part({ part: part6, title: title12, draft, isFixed, above: above5, onCh
     TextField,
     {
       field: ownField,
-      label: "My own answer",
+      label: texts_default.answering.own_answer_label.web,
       rows: options2.length === 0 ? 4 : 1,
-      placeholder: "Write my own answer",
+      placeholder: texts_default.answering.own_answer,
       value: draft.own,
       isFixed,
       onChange: write3
@@ -3747,7 +6748,7 @@ function Part({ part: part6, title: title12, draft, isFixed, above: above5, onCh
         role: multiple2 ? "group" : "radiogroup",
         "aria-labelledby": `${id}-text`,
         children: [
-          multiple2 && /* @__PURE__ */ a3("p", { class: `${several} ${COLORS.quiet}`, children: "You can choose several." }),
+          multiple2 && /* @__PURE__ */ a3("p", { class: `${several} ${COLORS.quiet}`, children: texts_default.answering.can_choose_several }),
           options2.map((option3, index) => /* @__PURE__ */ a3(
             Option,
             {
@@ -3767,7 +6768,7 @@ function Part({ part: part6, title: title12, draft, isFixed, above: above5, onCh
                 class: mark,
                 type: multiple2 ? "checkbox" : "radio",
                 name: id,
-                "aria-label": "My own answer",
+                "aria-label": texts_default.answering.own_answer_label.web,
                 checked: draft.hasOwn,
                 disabled: isFixed,
                 onChange: (event) => {
@@ -3783,7 +6784,7 @@ function Part({ part: part6, title: title12, draft, isFixed, above: above5, onCh
       }
     ),
     hasComment && /* @__PURE__ */ a3("label", { class: comment, children: [
-      "Comment (optional)",
+      texts_default.answering.optional_comment.web,
       /* @__PURE__ */ a3(
         TextField,
         {
@@ -3824,7 +6825,7 @@ function missingIn(parts3, isAnswered) {
   const open9 = isAnswered.flatMap((is, index) => is ? [] : [index + 1]);
   if (open9.length === 0) return "";
   if (parts3.length === 1) {
-    return parts3[0]?.options.length ? "Choose an answer, or write your own." : "Write an answer.";
+    return parts3[0]?.options.length ? texts_default.notices.nothing_chosen.web : texts_default.answering.write_answer.web;
   }
   if (open9.length === 1) return `Question ${open9[0]} has no answer yet.`;
   return `The questions ${open9.slice(0, -1).join(", ")} and ${open9.at(-1)} have no answer yet.`;
@@ -3847,8 +6848,8 @@ function ApproachSheet(props) {
   const approach = last2.current;
   const byAgent = decided3?.find((one) => one.work === work2 && one.version === version2);
   const decision2 = useDecision(props, !!open9, {
-    stopped: "The project is stopped. Start it to decide about this approach.",
-    over: newer ? "There is a newer version of this approach." : byAgent?.words ?? "This approach does not wait for a decision any more."
+    stopped: texts_default.approach.stopped.web,
+    over: newer ? texts_default.notices.newer_approach.web : byAgent?.words ?? texts_default.notices.approach_decided.web
   });
   const { isSending, isOver: isOver2, canSend, notice: notice5, problem: problem9, send: send4 } = decision2;
   const toNewer = isOver2 && newer !== void 0 && /* @__PURE__ */ a3($, { children: [
@@ -3865,7 +6866,7 @@ function ApproachSheet(props) {
       },
       "newer"
     ),
-    /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: true, children: "Approve" }, "approve")
+    /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: true, children: texts_default.buttons.approve }, "approve")
   ] });
   if (!approach) {
     return /* @__PURE__ */ a3(
@@ -3873,12 +6874,12 @@ function ApproachSheet(props) {
       {
         frame: props.frame,
         icon: "approach",
-        name: "Approach",
+        name: texts_default.approach.title.web,
         actions: /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3("p", { role: "status", children: notice5 }, "why"),
           toNewer
         ] }),
-        children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The approach is not here yet." })
+        children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.approach.not_here.web })
       }
     );
   }
@@ -3910,12 +6911,12 @@ function ApproachSheet(props) {
     comment: comment3.trim(),
     answers: given
   }, forget2);
-  const why2 = !isCurrent ? "You can decide when the page is connected." : notice5 || (isCommenting ? lonely || (given.length > 0 ? "The answers that you have chosen are sent, too." : "") : hasComment ? "You have an unsent comment. Send it, or empty its box to approve." : missing);
+  const why2 = !isCurrent ? texts_default.deciding.not_connected.web : notice5 || (isCommenting ? lonely || (given.length > 0 ? texts_default.approach.answers_are_sent.web : "") : hasComment ? texts_default.deciding.unsent_comment : missing);
   const buttons2 = isCommenting ? /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(
       CommentBox,
       {
-        label: "What has to be different? The worker then hands in a new version.",
+        label: texts_default.approach.what_has_to_differ.web,
         value: comment3,
         isFixed: isSending,
         onChange: (text15) => change2(parts3, text15)
@@ -3929,7 +6930,7 @@ function ApproachSheet(props) {
         type: "button",
         disabled: isSending,
         onClick: () => setCommenting(false),
-        children: "Back"
+        children: texts_default.buttons.back.web
       },
       "back"
     ),
@@ -3940,7 +6941,7 @@ function ApproachSheet(props) {
         type: "button",
         disabled: !canSend || !hasComment || lonely !== "",
         onClick: sendComment,
-        children: isSending ? "Sending..." : "Send"
+        children: isSending ? texts_default.buttons.sending.web : texts_default.buttons.send.web
       },
       "send"
     )
@@ -3952,7 +6953,7 @@ function ApproachSheet(props) {
         type: "button",
         disabled: !canSend,
         onClick: () => setCommenting(true),
-        children: "Comment"
+        children: texts_default.buttons.comment
       },
       "comment"
     ),
@@ -3963,7 +6964,7 @@ function ApproachSheet(props) {
         type: "button",
         disabled: !canSend || hasComment || missing !== "",
         onClick: approve,
-        children: isSending ? "Sending..." : "Approve"
+        children: isSending ? texts_default.buttons.sending.web : texts_default.buttons.approve
       },
       "approve"
     )
@@ -3975,7 +6976,7 @@ function ApproachSheet(props) {
     isOver2 ? toNewer : buttons2
   ] });
   const isSeveral = approach.parts.length > 1;
-  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "approach", name: "Approach", actions: actions2, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "approach", name: texts_default.approach.title.web, actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { class: title2, children: /* @__PURE__ */ a3(WorkTitle, { title: approach.from, tasks: approach.tasks }) }),
     /* @__PURE__ */ a3("p", { class: `${version} ${COLORS.quiet}`, children: [
       "Version ",
@@ -3988,7 +6989,7 @@ function ApproachSheet(props) {
       Part,
       {
         part: part6,
-        title: isSeveral ? `Question ${index + 1} of ${approach.parts.length}` : "Question",
+        title: isSeveral ? `Question ${index + 1} of ${approach.parts.length}` : texts_default.question_pane.title.web,
         draft: parts3[index] ?? EMPTY,
         isFixed: isOver2 || isSending,
         onChange: (draft) => change2(parts3.map((one, at5) => at5 === index ? draft : one), comment3)
@@ -4083,9 +7084,9 @@ function startOf(at5) {
 }
 function dayName(at5) {
   const [day2, now2] = [new Date(at5), /* @__PURE__ */ new Date()];
-  if (dayOf(at5) === now2.toDateString()) return "Today";
+  if (dayOf(at5) === now2.toDateString()) return texts_default2.conversation.today;
   if (dayOf(at5) === new Date(now2.getFullYear(), now2.getMonth(), now2.getDate() - 1).toDateString()) {
-    return "Yesterday";
+    return texts_default2.conversation.yesterday;
   }
   const year = day2.getFullYear() === now2.getFullYear() ? void 0 : "numeric";
   const name8 = day2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year });
@@ -4271,9 +7272,9 @@ var open3 = "views_open";
 
 // src/views.tsx
 var VIEWS = [
-  [void 0, "List", ListIcon],
-  ["board", "Board", BoardIcon],
-  ["graph", "Graph", GraphIcon]
+  [void 0, texts_default.views.list.web, ListIcon],
+  ["board", texts_default.buttons.board, BoardIcon],
+  ["graph", texts_default.views.graph.web, GraphIcon]
 ];
 function ViewSwitch({ project: project2, view }) {
   const nav = _2(null);
@@ -4281,7 +7282,7 @@ function ViewSwitch({ project: project2, view }) {
     if (!document.activeElement?.closest("[data-view][inert]")) return;
     nav.current.querySelector("[aria-current]").focus({ preventScroll: true });
   }, [view]);
-  return /* @__PURE__ */ a3("nav", { ref: nav, class: switch2, "aria-label": "Views", children: VIEWS.map(([one, name8, ViewIcon]) => /* @__PURE__ */ a3(PageLink, { class: link5, to: { project: project2, view: one }, isBeside: true, isCurrent: one === view, children: [
+  return /* @__PURE__ */ a3("nav", { ref: nav, class: switch2, "aria-label": texts_default.views.label.web, children: VIEWS.map(([one, name8, ViewIcon]) => /* @__PURE__ */ a3(PageLink, { class: link5, to: { project: project2, view: one }, isBeside: true, isCurrent: one === view, children: [
     /* @__PURE__ */ a3(ViewIcon, {}),
     name8
   ] }, name8)) });
@@ -4342,7 +7343,7 @@ function Fading({ isOpen: isOpen2, hasKeys, project: project2, name: name8, isRe
 
 // src/board.tsx
 function BoardPage({ isOpen: isOpen2, hasKeys, isReplaced: isReplaced2, project: project2, isStopped, heard, isCurrent, isOld }) {
-  return /* @__PURE__ */ a3(ViewPart, { ...{ isOpen: isOpen2, hasKeys, isReplaced: isReplaced2, project: project2 }, name: "Board", children: /* @__PURE__ */ a3(Board, { ...{ project: project2, isStopped, heard, isCurrent, isOld } }) });
+  return /* @__PURE__ */ a3(ViewPart, { ...{ isOpen: isOpen2, hasKeys, isReplaced: isReplaced2, project: project2 }, name: texts_default.buttons.board, children: /* @__PURE__ */ a3(Board, { ...{ project: project2, isStopped, heard, isCurrent, isOld } }) });
 }
 function Board({ project: project2, isStopped, heard, isCurrent, isOld }) {
   const page11 = _2(null);
@@ -4352,7 +7353,7 @@ function Board({ project: project2, isStopped, heard, isCurrent, isOld }) {
   const shown = A2(() => shownOf(heard), [heard.sections, heard.overview]);
   const { list: list9, inView, show, onScroll, release: release4 } = useColumns(project2, hasCards ? board?.first : void 0);
   useCovered({ page: page11, title: top5 });
-  const text15 = isStopped ? "The project is stopped. Start it to see its tasks." : board ? !hasCards && "There are no tasks yet." : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
+  const text15 = isStopped ? texts_default.plan.stopped.web : board ? !hasCards && texts_default.plan.empty.web : isCurrent ? texts_default.board.reading.web : texts_default.board.not_connected.web;
   return /* @__PURE__ */ a3("div", { ref: page11, class: page3, onKeyDown: release4, children: [
     /* @__PURE__ */ a3("div", { ref: top5, class: `${rowGround} ${top2}`, children: board && hasCards && /* @__PURE__ */ a3(Row, { columns: board.columns, inView, onShow: show }) }),
     /* @__PURE__ */ a3("div", { class: `${content2} ${isOld ? old : ""}`, children: board && hasCards && /* @__PURE__ */ a3(Gliding, { changes: [board, heard.sections], children: /* @__PURE__ */ a3(
@@ -4423,7 +7424,7 @@ function Row({ columns: columns3, inView, onShow }) {
     row13.current.scrollTo({ left: left5, behavior: isFirst2.current || isCalm() ? "instant" : "smooth" });
     isFirst2.current = false;
   }, [inView]);
-  return /* @__PURE__ */ a3("nav", { class: row3, "aria-label": "Columns", children: /* @__PURE__ */ a3("ul", { ref: row13, children: columns3.map(({ column: column4, name: name8, cards: cards2 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
+  return /* @__PURE__ */ a3("nav", { class: row3, "aria-label": texts_default.board.columns.web, children: /* @__PURE__ */ a3("ul", { ref: row13, children: columns3.map(({ column: column4, name: name8, cards: cards2 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
     "button",
     {
       class: `${stop3} ${lookOf(column4, cards2)}`,
@@ -4505,7 +7506,7 @@ function Card({ project: project2, column: column4, card: card6, item: item4, se
   return /* @__PURE__ */ a3(PageLink, { class: `${card} ${link4} ${line9}`, to: { project: project2, view: "board", task: task3 }, children: content6 });
 }
 function aboutOf({ task: task3, with: others2 }, section3) {
-  if (task3 === null) return "Not in the plan";
+  if (task3 === null) return texts_default.board.not_in_plan;
   const group = others2.length > 0 && `with ${others2.join(", ")}`;
   return [group, milestoneOf(section3)].filter(Boolean).join(", ");
 }
@@ -4667,7 +7668,7 @@ function Pictures({ above: above5, images: images4 }) {
   if (images4.length === 0) return null;
   return /* @__PURE__ */ a3("ul", { class: kindOf2(images4.length), children: images4.map(({ id, name: name8 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Preview, { source: sentImage(above5.project, id), name: name8, to: { ...above5, image: id }, onOpen }) }, id)) });
 }
-var GONE2 = "This image is not kept any more.";
+var GONE2 = texts_default.images.not_kept.web;
 function SeenPictures({ above: above5, images: images4, all: all7, by }) {
   const onOpen = useGroup(above5, all7 ?? images4.map(({ file: file3 }) => file3));
   if (images4.length === 0) return null;
@@ -4694,7 +7695,7 @@ function Preview({ source, name: name8, to, onOpen }) {
   const { url, hasFailed, isGone, onRetry, onBroken } = usePicture(source, isNear);
   return /* @__PURE__ */ a3("div", { ref: place9, class: place6, children: isGone ? /* @__PURE__ */ a3("p", { class: gone, children: GONE2 }) : hasFailed ? /* @__PURE__ */ a3("button", { class: failed2, type: "button", onClick: onRetry, children: [
     /* @__PURE__ */ a3("span", { class: name3, children: name8 }),
-    "Try again"
+    texts_default.buttons.try_again
   ] }) : /* @__PURE__ */ a3(PageLink, { class: open4, to, label: name8, onOpen, children: url ? /* @__PURE__ */ a3("img", { class: image2, src: url, alt: name8, onError: onBroken }) : /* @__PURE__ */ a3("span", { class: hidden2, children: name8 }) }) });
 }
 function UnsentPictures({ images: images4 }) {
@@ -5028,7 +8029,10 @@ function FilesToRead({ files: files4 }) {
   }) });
 }
 var Card2 = ({ comment: comment3 }) => /* @__PURE__ */ a3("button", { class: `${placed} ${card2}`, type: "button", "data-at": comment3.line ?? "file", children: [
-  /* @__PURE__ */ a3("span", { class: whose, children: "Your comment: " }),
+  /* @__PURE__ */ a3("span", { class: whose, children: [
+    texts_default.review.your_comment.web,
+    " "
+  ] }),
   comment3.text
 ] });
 function useParts(total2, least = 1) {
@@ -5068,7 +8072,7 @@ function Lines({ lines: lines5, comments, marked, isToRead }) {
   });
   return /* @__PURE__ */ a3("div", { class: lines, style: { "--digits": Math.max(digits, 2) }, children: [
     parts3,
-    !isComplete && /* @__PURE__ */ a3("div", { ref: end3, class: end, children: "More lines follow..." })
+    !isComplete && /* @__PURE__ */ a3("div", { ref: end3, class: end, children: texts_default.files.more_lines.web })
   ] });
 }
 var Part2 = class extends x {
@@ -5180,8 +8184,11 @@ function Content({ whole: whole5, version: version2 }) {
       return /* @__PURE__ */ a3($, { children: [
         whole5.error && /* @__PURE__ */ a3("p", { class: `can-select ${text5} ${COLORS.bad}`, children: whole5.error }),
         whole5.denied.length > 0 && /* @__PURE__ */ a3($, { children: [
-          /* @__PURE__ */ a3("p", { children: "Not allowed:" }),
-          whole5.denied.map((text15, index) => /* @__PURE__ */ a3(Box, { name: "Not allowed", text: text15, isWrapped: true }, index))
+          /* @__PURE__ */ a3("p", { children: [
+            texts_default.output.not_allowed.web,
+            ":"
+          ] }),
+          whole5.denied.map((text15, index) => /* @__PURE__ */ a3(Box, { name: texts_default.output.not_allowed.web, text: text15, isWrapped: true }, index))
         ] })
       ] });
     case "call":
@@ -5191,10 +8198,10 @@ function Content({ whole: whole5, version: version2 }) {
 function Call({ call: call2, version: version2 }) {
   const { target, summary: summary2, steps: steps2, maybe_others, files: files4, more_files, start: start2, left_out, end: end3 } = call2;
   return /* @__PURE__ */ a3($, { children: [
-    target && /* @__PURE__ */ a3(Box, { name: "Used on", text: target, isWrapped: true }),
+    target && /* @__PURE__ */ a3(Box, { name: texts_default.output.used_on.web, text: target, isWrapped: true }),
     summary2 && /* @__PURE__ */ a3("p", { class: `can-select ${text5}`, children: summary2 }),
     steps2.length > 0 && /* @__PURE__ */ a3(Steps, { steps: steps2 }),
-    maybe_others && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Another command may have changed these files" }),
+    maybe_others && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.output.maybe_others }),
     files4.length > 0 && /* @__PURE__ */ a3("div", { class: files2, children: /* @__PURE__ */ a3(FilesToRead, { files: files4 }, version2) }),
     more_files > 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: [
       more_files,
@@ -5202,7 +8209,7 @@ function Call({ call: call2, version: version2 }) {
       more_files === 1 ? "file" : "files",
       " changed"
     ] }),
-    start2 && /* @__PURE__ */ a3(Box, { name: "Output", text: start2 }),
+    start2 && /* @__PURE__ */ a3(Box, { name: texts_default.output.text.web, text: start2 }),
     left_out > 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: [
       "… ",
       left_out.toLocaleString("en"),
@@ -5210,7 +8217,7 @@ function Call({ call: call2, version: version2 }) {
       left_out === 1 ? "line is" : "lines are",
       " only in the files of the run"
     ] }),
-    end3 && /* @__PURE__ */ a3(Box, { name: start2 ? "End of the output" : "Output", text: end3 })
+    end3 && /* @__PURE__ */ a3(Box, { name: start2 ? texts_default.output.end_of_text.web : texts_default.output.text.web, text: end3 })
   ] });
 }
 var Box = ({ name: name8, text: text15, isWrapped }) => /* @__PURE__ */ a3("pre", { class: `can-select ${box5} ${isWrapped ? wrapped : ""}`, role: "group", "aria-label": name8, tabIndex: 0, children: text15 });
@@ -5321,7 +8328,7 @@ function Output({ above: above5, panel: panel2, reading, isRunning }) {
   useAnchored(list9);
   const [isAtEnd, toEnd, onFold] = useFollowing(panel2, list9, `output ${location.hash}`);
   return /* @__PURE__ */ a3("section", { class: `${part} ${inTab}`, children: [
-    /* @__PURE__ */ a3("h2", { class: section, children: isRunning ? "Newest output" : "Last output" }),
+    /* @__PURE__ */ a3("h2", { class: section, children: isRunning ? texts_default.output.newest.web : texts_default.output.last.web }),
     /* @__PURE__ */ a3(
       Entries,
       {
@@ -5330,10 +8337,10 @@ function Output({ above: above5, panel: panel2, reading, isRunning }) {
         reading,
         onFold,
         isReadAhead: true,
-        nothing: isRunning ? "There is no output yet. It appears here as soon as the agent does something." : "There is no output."
+        nothing: isRunning ? texts_default.output.empty : texts_default.output.empty_finished
       }
     ),
-    !isAtEnd && isRunning && /* @__PURE__ */ a3("div", { class: toNewest, children: /* @__PURE__ */ a3("button", { class: newest, type: "button", onClick: toEnd, children: "↓ Newest" }) })
+    !isAtEnd && isRunning && /* @__PURE__ */ a3("div", { class: toNewest, children: /* @__PURE__ */ a3("button", { class: newest, type: "button", onClick: toEnd, children: texts_default.output.to_newest_button.web }) })
   ] });
 }
 function LastOutput({ above: above5, work: work2, canRead }) {
@@ -5341,8 +8348,8 @@ function LastOutput({ above: above5, work: work2, canRead }) {
   const reading = useOutput(above5.project, work2, false, canRead);
   useAnchored(list9);
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    /* @__PURE__ */ a3("h2", { class: section, children: "Last output" }),
-    /* @__PURE__ */ a3(Entries, { above: above5, list: list9, reading, nothing: "There is no output." })
+    /* @__PURE__ */ a3("h2", { class: section, children: texts_default.output.last.web }),
+    /* @__PURE__ */ a3(Entries, { above: above5, list: list9, reading, nothing: texts_default.output.empty_finished })
   ] });
 }
 function Entries({ above: above5, list: list9, reading, nothing: nothing3, isReadAhead = false, onFold }) {
@@ -5394,9 +8401,9 @@ function Entries({ above: above5, list: list9, reading, nothing: nothing3, isRea
         },
         row13.entry.id
       )),
-      !log?.entries.length && /* @__PURE__ */ a3("li", { class: COLORS.quiet, children: log ? nothing3 : canRead ? "Reading the output..." : "The output cannot be read now." }, "nothing")
+      !log?.entries.length && /* @__PURE__ */ a3("li", { class: COLORS.quiet, children: log ? nothing3 : canRead ? texts_default.output.reading.web : texts_default.output.not_connected.web }, "nothing")
     ] }),
-    isLate && canRead && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The output could not be read. Trying again..." })
+    isLate && canRead && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.output.trying_again.web })
   ] });
 }
 function Gap({ isAhead, canRead, onAsk, read: read4 }) {
@@ -5419,7 +8426,7 @@ function Gap({ isAhead, canRead, onAsk, read: read4 }) {
   };
   return (
     // A pull here waits for them, and does not close the sheet, see `sheet.tsx`.
-    /* @__PURE__ */ a3("li", { ref: place9, class: gap, "data-reading": isWanted && isNear && canRead ? "" : void 0, children: isAhead || isWanted ? /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Reading earlier entries..." }) : /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !canRead, onClick: ask5, children: "Show earlier entries" }) })
+    /* @__PURE__ */ a3("li", { ref: place9, class: gap, "data-reading": isWanted && isNear && canRead ? "" : void 0, children: isAhead || isWanted ? /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.output.reading_earlier.web }) : /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !canRead, onClick: ask5, children: texts_default.output.show_earlier_button.web }) })
   );
 }
 var Drawn = class extends x {
@@ -5441,12 +8448,12 @@ var CALLS = {
 };
 function Line({ above: above5, entry: { id, said: said2, version: version2 }, isOpen: isOpen2, source, onToggle }) {
   const whole5 = useWhole(source, id, isOpen2, version2);
-  const notice5 = isOpen2 && !whole5 && /* @__PURE__ */ a3("p", { class: `${notice4} ${COLORS.quiet}`, children: whole5 === null ? "This entry is not kept any more." : source.canRead ? "Reading..." : "This cannot be read now." });
+  const notice5 = isOpen2 && !whole5 && /* @__PURE__ */ a3("p", { class: `${notice4} ${COLORS.quiet}`, children: whole5 === null ? texts_default.output.entry_gone.web : source.canRead ? texts_default.output.reading_entry.web : texts_default.output.entry_not_connected.web });
   if (said2.type === "text") {
     return /* @__PURE__ */ a3("li", { class: said, "data-entry": true, children: [
       /* @__PURE__ */ a3(Markdown, { blocks: isOpen2 && whole5?.type === "text" ? whole5.text : said2.text }),
       notice5,
-      version2 !== void 0 && /* @__PURE__ */ a3("button", { class: `${key} ${more2}`, type: "button", "aria-expanded": isOpen2, onClick: onToggle, children: isOpen2 ? "− Show less" : "+ Show all of it" })
+      version2 !== void 0 && /* @__PURE__ */ a3("button", { class: `${key} ${more2}`, type: "button", "aria-expanded": isOpen2, onClick: onToggle, children: isOpen2 ? texts_default.output.fold_button.web : texts_default.output.unfold_button.web })
     ] });
   }
   const [look, words2] = said2.state ? CALLS[said2.state] : ["", void 0];
@@ -5462,1203 +8469,6 @@ function Line({ above: above5, entry: { id, said: said2, version: version2 }, is
     said2.images.length > 0 && /* @__PURE__ */ a3("div", { class: images2, children: /* @__PURE__ */ a3(SeenPictures, { above: above5, images: said2.images.map((file3) => ({ key: file3, file: file3 })), by: "the agent" }) })
   ] });
 }
-
-// ../../choreographer-texts/texts.json
-var texts_default = {
-  windows: {
-    unsent_text: { tui: "unsent text" }
-  },
-  status: {
-    needs_you: { tui: "NEEDS YOU" },
-    now: { tui: "NOW" },
-    read_before_allowing: { tui: "You can allow the commands when you have read them all." },
-    connecting: { tui: "connecting to the daemon..." },
-    daemon_stopped: { tui: "the daemon was stopped" },
-    allow_commands: { tui: "! Allow commands, see below" },
-    mistake_in_settings: { tui: "! Mistake in the settings, see below" },
-    problem: { tui: "! Problem, see below" },
-    nothing_needed: { tui: "Nothing right now." },
-    no_daemon: { tui: "Unknown without the daemon." },
-    allow_button: { tui: "allow these commands" },
-    read_on_button: { tui: "read on" },
-    find_button: { tui: "find" },
-    try_now_button: { tui: "try now" }
-  },
-  paused: {
-    stopping: { tui: "Everything is being stopped, and the work is kept." },
-    stopped: { tui: "Everything was stopped, and the work is kept." },
-    stopped_short: { tui: "The work is kept." },
-    planner_finishes: { tui: "Nothing new starts, and the planner answers no new messages." },
-    planner_and_architect_wait: { tui: "Nothing new starts, and the planner and the architect do not answer." },
-    planner_waits: { tui: "Nothing new starts, and the planner does not answer." },
-    planner_waits_short: { tui: "Nothing starts, the planner does not answer." },
-    nothing_starts: { tui: "Nothing new starts." },
-    resume_button: { tui: "resume" },
-    answered_later: { tui: "Answered later." }
-  },
-  idle: {
-    nothing_runs: { tui: "Nothing runs." },
-    needs_you: { tui: "Nothing runs: everything waits for you." },
-    other_projects: { tui: "Nothing runs: other projects use all workers." },
-    limit: { tui: "Nothing runs: a usage limit is reached. Press R to try now." },
-    starts_soon: { tui: "Nothing runs yet. The next work waits for a free worker." },
-    merges_next: { tui: "Nothing runs yet. Approved work is merged next." },
-    needs_decision: { tui: "Nothing runs: everything waits for you. Press o." },
-    no_instructions: { tui: "Nothing runs: no task has instructions yet. Press m and ask the planner." },
-    on_hold: { tui: "Nothing runs: all open tasks are on hold. Select one and press H to release it." },
-    paused: { tui: "Nothing runs: all open work is paused. Select one and press H to resume it." },
-    paused_or_on_hold: { tui: "Nothing runs: all open work is paused or on hold. Select one and press H." },
-    ask_planner: { tui: "Nothing runs. Press m and ask the planner how to go on." },
-    no_work: { tui: "Nothing runs: there is no work yet. Press m and say what you want." },
-    all_done: { tui: "Nothing runs: all tasks are done. Press m to plan more." }
-  },
-  instructions: {
-    missing: { tui: "No AGENTS.md: agents have to explore the code for each task." },
-    missing_short: { tui: "No AGENTS.md: agents explore the code each time." },
-    missing_shortest: { tui: "No AGENTS.md" },
-    ask_button: { tui: "ask the planner" },
-    hide_button: { tui: "never show" }
-  },
-  opening: {
-    title: { tui: "This directory cannot be opened" },
-    run_commands: { tui: "Run the commands in another terminal, in this directory. Then try again here." },
-    try_again: { tui: "try again" },
-    trying: { tui: "Trying again..." }
-  },
-  plan: {
-    empty: { tui: "There are no tasks yet. Press m and tell the planner what you want." },
-    empty_with_proposal: { tui: "The planner proposes tasks. Press o to read the proposal and to decide." },
-    without_milestone: { tui: "Without a milestone" },
-    tasks: { tui: "Tasks" },
-    other_work: { tui: "Other work" }
-  },
-  task: {
-    no_reason: { tui: "Nobody gave a reason." },
-    how_to_release: { tui: "It starts only after it is released with H." },
-    on_hold: { tui: "On hold" },
-    how_to_resume: { tui: "The worker goes on only after you resume it with H." },
-    paused: { tui: "Paused" },
-    starts: { tui: "Starts" },
-    description: { tui: "Description" },
-    images_reach_worker: { tui: "A change here reaches the worker with its next turn." },
-    images: { tui: "Images" },
-    likely_changes: { tui: "Likely changes" },
-    instructions: { tui: "Instructions" },
-    no_instructions: { tui: "The planner writes it shortly before the task starts." },
-    agent_review: { tui: "An agent reviews the work." },
-    same_code: { tui: "Both change the same code." }
-  },
-  models: {
-    default: { tui: "default" },
-    about_default: { tui: "The setting for workers" },
-    title: { tui: "Which model works on this task?" }
-  },
-  proposal: {
-    only_removed: { tui: "Nothing new. Something was removed or moved." }
-  },
-  graph: {
-    drag_hint: { tui: " drag to move " },
-    only_task_finished: { tui: "The only task is finished. Press d to show it." },
-    hide_finished_button: { tui: "Hide finished" },
-    as_text_button: { tui: "Show as text" },
-    as_picture_button: { tui: "Show as picture" },
-    show_panes_button: { tui: "Show panes" },
-    fill_window_button: { tui: "Fill window" },
-    zoom_in_button: { tui: "Zoom in" },
-    zoom_out_button: { tui: "Zoom out" },
-    show_all_button: { tui: "Show all" }
-  },
-  board: {
-    closed_column: { tui: "Click to open" },
-    not_in_plan: { tui: "Not in the plan" },
-    close_hint: { tui: "close board" },
-    change_order_hint: { tui: "change order" }
-  },
-  details: {
-    select_task: { tui: "Select a task in the list to see its details." },
-    reading_changes: { tui: "Reading the changes... If this takes long, press enter to try again." },
-    activity: { tui: "Activity of the project" },
-    decision_of_worker: { tui: "Decision of the worker" },
-    suggestions: { tui: "Suggestions for the documentation" }
-  },
-  output: {
-    see_instructions: { tui: "Press v until you see the instructions." },
-    empty_queued: { tui: "There is no output yet, because no worker has started." },
-    empty_finished: { tui: "There is no output." },
-    empty: { tui: "There is no output yet. It appears here as soon as the agent does something." },
-    show_button: { tui: "show" },
-    show_less_button: { tui: "show less" },
-    finding: { tui: "Finding" },
-    progress: { tui: "Progress" },
-    steps: { tui: "Steps" },
-    maybe_others: { tui: "Another command may have changed these files" },
-    unfinished_call: { tui: "Not finished, because the run ended first" },
-    images: { tui: "Images" }
-  },
-  progress: {
-    notes: { tui: "Notes, newest first" }
-  },
-  so_far: {
-    new: { tui: "new since you last looked" },
-    paused: { tui: "The work is paused. It goes on only after you press H." },
-    prepares_approach: { tui: "The worker prepares its approach and changes nothing yet." },
-    works: { tui: "The worker is still working on it." },
-    approach_waits: { tui: "The worker waits for your decision about its approach." },
-    question_waits: { tui: "The worker waits for an answer." },
-    in_review: { tui: "The worker is done, and an agent reviews it." },
-    failed: { tui: "The work has failed and does not go on by itself." },
-    waits_for_turn: { tui: "The worker goes on when it is its turn." },
-    reading: { tui: "Reading the changes..." },
-    empty: { tui: "No changes yet." }
-  },
-  approach: {
-    comment_of_agent: { tui: "Its comment" },
-    answers_of_agent: { tui: "Its answers" },
-    your_comment: { tui: "Your comment" },
-    your_answers: { tui: "Your answers" },
-    comment: { tui: "Comment" },
-    answers: { tui: "Answers" },
-    approved: { tui: "This approach was approved." },
-    question: { tui: "Its question" },
-    questions: { tui: "Its questions" }
-  },
-  question_pane: {
-    planner_first: { tui: "The planner looks at this first, but you can answer too." },
-    left_to_you: { tui: "The architect leaves this to you" }
-  },
-  recommendations: {
-    why: { tui: "Why" },
-    you_decide: { tui: "Nothing is decided yet. You decide." }
-  },
-  answering: {
-    unfinished_comment: { tui: "You have not finished your comment." },
-    unfinished_answer: { tui: "You have not finished your answer." },
-    check_title: { tui: "Your answers" },
-    check_and_approve: { tui: "Check them, then approve with them." },
-    check_and_send: { tui: "Check them, then send them together." },
-    check_tab: { tui: "Check" },
-    can_choose_several: { tui: "You can choose several." },
-    own_answer: { tui: "Write my own answer" },
-    not_answered: { tui: "Not answered yet" },
-    close_button: { tui: "Close" },
-    check_button: { tui: "Check your answers" },
-    approve_with_answers_button: { tui: "Approve with these answers" },
-    send_all_button: { tui: "Send all answers" },
-    go_to_missing_button: { tui: "Go to what is missing" },
-    write_button: { tui: "Write" },
-    approve_with_answer_button: { tui: "Approve with this answer" },
-    send_button: { tui: "Send" },
-    next_button: { tui: "Next" },
-    switch_button: { tui: "On or off" },
-    comment_button: { tui: "Comment" },
-    edit_comment_button: { tui: "Edit comment" },
-    back_button: { tui: "Back" },
-    leave_button: { tui: "Leave" }
-  },
-  review: {
-    top: { tui: "Summary and checks" },
-    files_button: { tui: "files" },
-    more_in_output: { tui: "The view Output has all of it." }
-  },
-  files: {
-    title: { tui: "Files" }
-  },
-  ready: {
-    promote_button: { tui: "Promote" },
-    nothing_left: { tui: "The main branch has all merged work." },
-    no_daemon: { tui: "There is no connection to the daemon, so you cannot promote now." },
-    promoting: { tui: "Promoting..." },
-    title: { tui: "Ready for main" },
-    open_hint: { tui: "open the task" }
-  },
-  find: {
-    title: { tui: "Find" },
-    about_empty: { tui: "Last seen, then running and next. Type a number or words" },
-    about_states: { tui: "States work too: running, next, on hold, paused, review, failed, merged" },
-    empty: { tui: "Nothing runs or comes next. Type to find other tasks and texts" },
-    searching: { tui: "No task matches. Looking in all other texts..." },
-    nothing_found: { tui: "No task matches. No other text does, either. Try fewer letters" }
-  },
-  themes: {
-    few_colors: { tui: "Themes need 24-bit colors. This terminal shows fewer, so all of them look the same here." },
-    unknown_background: { tui: "The terminal does not tell its background, so the dark theme is used." },
-    title: { tui: "Themes" },
-    follow_button: { tui: "Follow light and dark" },
-    use_hint: { tui: "use" },
-    copy_hint: { tui: "copy" }
-  },
-  decisions: {
-    mark_all_as_read: "Mark all as read",
-    mark_all_as_read_hint: { tui: "mark all as read" },
-    tab: { tui: "Decisions" },
-    window: { tui: "Connected agents" },
-    reading: { tui: "Reading the decisions..." },
-    loading_older: { tui: "Loading older ones..." },
-    empty: { tui: "Connected agents have decided nothing yet. If you allow them to answer questions, to approve approaches or to review finished work, you see here what they decided and why." },
-    back_to_list_hint: { tui: "back to the list" },
-    mark_as_read_hint: { tui: "mark as read" },
-    unnamed_agent: { tui: "Connected agent" },
-    of_planner: { tui: "Question of the planner" },
-    approved_work: { tui: "Approved the finished work" },
-    asked_for_changes: { tui: "Asked for changes of the finished work" },
-    go_to_task: { tui: "Go to task" },
-    go_to_idea: { tui: "Go to idea" },
-    go_to_question: { tui: "Go to question" },
-    mark_as_read: { tui: "Mark as read" },
-    decision: { tui: "Decision" },
-    comment: { tui: "Comment" },
-    changes: { tui: "Changes" },
-    question: { tui: "Question" },
-    answer: { tui: "Answer" },
-    questions: { tui: "Questions" },
-    answers: { tui: "Answers" },
-    reason: { tui: "Reason" },
-    tab_hint: { tui: "decisions" }
-  },
-  permissions: {
-    tab: { tui: "Permissions" },
-    asked_short: { tui: "Agents ask for permissions." },
-    how_to_request: { tui: "To request it, put this under [mcp] in choreographer.toml:" },
-    is_requested: { tui: "It counts only after you confirm it." },
-    is_confirmed: { tui: "It counts until you revoke it, or the file no longer asks." },
-    about: { tui: "What your own Claude Code or Codex sessions may do in this project. A permission counts for every connected agent, because their names cannot be verified." },
-    mistake: { tui: "choreographer.toml has a mistake, so none of them counts now. What you have confirmed counts again as soon as the file is correct." },
-    look_button: { tui: "look" },
-    confirm_button: { tui: "Confirm" },
-    revoke_button: { tui: "Revoke" },
-    answer_worker_questions: { tui: "Answer what a worker asks, once the question was passed on to you. The questions of an approach are not included." },
-    answer_planner_questions: { tui: "Answer what the planner asks you." },
-    answer_idea_questions: { tui: "Answer what comes up while you discuss an idea." },
-    approve_approaches: { tui: "Approve an approach or ask for changes, and answer its questions." },
-    message_workers: { tui: "Write to a worker. Its messages are advice and decide nothing." },
-    message_ideas: { tui: "Write to the agent of an idea, also about its draft. This is advice and decides nothing." },
-    retry_and_cancel_work: { tui: "Let failed work go on, which costs tokens, and give up work, which also removes the specification of its task." },
-    recommend_work_decisions: { tui: "Tell you whether it would approve finished work or ask for changes. You decide." },
-    request_work_changes: { tui: "Ask the worker for changes of finished work, which costs tokens. After a few times in a row, only you can send it back." },
-    approve_work: { tui: "Approve work in your place, which is then merged. All checks must have passed, and work that [review] reserves for you stays with you. If you loosen those rules or change checks, you confirm this again." },
-    confirm_hint: { tui: "confirm" },
-    revoke_hint: { tui: "revoke" },
-    yes_button: { tui: "Yes, confirm" },
-    no_button: { tui: "No" }
-  },
-  usage: {
-    by_kind: { tui: "By kind" },
-    context_column: { tui: "Largest context" },
-    loading: { tui: "Loading the numbers…" },
-    empty: { tui: "No agent has run yet. This shows what tokens were used for after the first run." },
-    empty_period: { tui: "No agent ran in this time." },
-    tokens_hint: { tui: "tokens" },
-    dollars_hint: { tui: "dollars" },
-    other_session_hint: { tui: "other session" },
-    context_hint: { tui: "what fills the context" },
-    exact_numbers_hint: { tui: "exact numbers" },
-    milestones_hint: { tui: "milestones" },
-    tasks_hint: { tui: "tasks" },
-    map_hint: { tui: "map" },
-    list_hint: { tui: "list" },
-    title: { tui: "Usage" },
-    today_tab: { tui: "Today" },
-    week_tab: { tui: "7 days" },
-    all_tab: { tui: "All" },
-    tokens_button: { tui: "Tokens" },
-    dollars_button: { tui: "Dollars" },
-    cached_included_button: { tui: "Cached included" },
-    include_cached_button: { tui: "Include cached" },
-    tasks_tab: { tui: "Tasks" },
-    milestones_tab: { tui: "Milestones" },
-    list_tab: { tui: "List" },
-    map_tab: { tui: "Map" },
-    over_time_with_cached: { tui: "Over time, with cached" },
-    over_time: { tui: "Over time" },
-    no_room_for_map: { tui: "Make the terminal larger to see the map." },
-    for_work: { tui: "Work" },
-    for_review: { tui: "Review" },
-    for_check: { tui: "Check" },
-    for_merge: { tui: "Merge" },
-    for_planning: { tui: "Planning" },
-    for_handover: { tui: "Handover" },
-    for_architect: { tui: "Architect" },
-    context_button: { tui: "What fills the context" },
-    empty_runs: { tui: "Nothing in this time." },
-    cost_column: { tui: "Cost" },
-    new_column: { tui: "New" },
-    output_column: { tui: "Output" },
-    cached_column: { tui: "Cached" },
-    purpose_column: { tui: "For" },
-    model_column: { tui: "Model" },
-    started_column: { tui: "Started" },
-    time_column: { tui: "Time" },
-    steps_column: { tui: "Steps" },
-    context_column_short: { tui: "Context" }
-  },
-  context: {
-    about_not_visible: { tui: "Not visible are thoughts, and later messages to the agent" },
-    empty: { tui: "No agent has worked on this yet." },
-    reading: { tui: "Reading what the agent did…" },
-    estimated: { tui: "~ estimated from the length of the text" },
-    later_button: { tui: "Later" },
-    earlier_button: { tui: "Earlier" },
-    size_unknown: { tui: "The agent did not report the size. These are only the parts that are visible." },
-    compacted_once: { tui: "Compacted once. This is what is there since then" },
-    incomplete: { tui: "Some of the output is missing, so parts can be missing or too small" },
-    instructions: { tui: "Instructions" },
-    summary: { tui: "Summary" },
-    files: { tui: "Files read" },
-    commands: { tui: "Output of commands" },
-    tools: { tui: "Other tools" },
-    own_text: { tui: "Agent's own text" },
-    not_visible: { tui: "Not visible" },
-    largest_items: { tui: "Largest items" }
-  },
-  ideas: {
-    empty_new: "What do you have in mind? Describe your idea and we will come up with a proposal.",
-    unsent_answer: { tui: "Your answer is not sent" },
-    answering: { tui: "Your answer" },
-    answer_button: { tui: "Answer" },
-    dismiss_button: { tui: "Dismiss" },
-    more_in_answer: { tui: "… Answer shows all of it" },
-    decide_rest_hint: { tui: "decide the rest" },
-    next_question_hint: { tui: "next" },
-    next_task_hint: { tui: "next task" },
-    questions_tab: { tui: "Questions" },
-    decisions_tab: { tui: "Decisions" },
-    draft_tab: { tui: "Draft" },
-    in_plan_tab: { tui: "In the plan" },
-    conversation_tab: { tui: "Conversation" },
-    back_button: { tui: "Back" },
-    title: { tui: "Ideas" },
-    new_button: { tui: "New idea" },
-    planned_and_closed: { tui: "PLANNED AND CLOSED" },
-    close_idea_hint: { tui: "close idea" },
-    open_again_hint: { tui: "open again" },
-    new_title: { tui: "New idea" },
-    list_button: { tui: "Ideas" },
-    write_hint: { tui: "write" },
-    accept_hint: { tui: "put into the plan" },
-    empty: { tui: "There are no messages." },
-    loading: { tui: "Loading the conversation…" },
-    is_planned: { tui: "Its tasks are in the plan." },
-    is_closed: { tui: "This idea is closed." },
-    open_again_button: { tui: "Open again" },
-    ask_for_new_draft: { tui: "Ask the agent for a new draft." },
-    accept_button: { tui: "Put into the plan" }
-  },
-  conversation: {
-    to_end_button: { tui: "To the end" },
-    empty: { tui: "There is no conversation yet. Press m and tell the planner what you want to build." },
-    today: { tui: "Today" },
-    yesterday: { tui: "Yesterday" },
-    you: { tui: "You" },
-    planner: { tui: "Planner" },
-    connected_agent: { tui: "Connected agent" },
-    architect: { tui: "Architect" },
-    to_architect: { tui: "You ask the architect" },
-    agent_of_idea: { tui: "Agent" },
-    write_again_button: { tui: "Write again" },
-    stop_button: { tui: "Stop" },
-    after_failure: { tui: "Write a message, and it tries once more." },
-    answer_button: { tui: "Answer" }
-  },
-  buttons: {
-    board: { tui: "Board" },
-    usage: { tui: "Usage" },
-    focus_mode: { tui: "Focus" },
-    go_to_comment: { tui: "go to it" },
-    reject: { tui: "Reject" },
-    open_to_decide: { tui: "Open it to decide" },
-    answer: { tui: "Answer" },
-    dismiss: { tui: "Dismiss" },
-    accept: { tui: "Accept" },
-    cancel_work: { tui: "Cancel this work" },
-    comment: { tui: "Comment" },
-    approve: { tui: "Approve" },
-    try_again: { tui: "Try again" },
-    read_changes_again: { tui: "Read them again" },
-    look_at_changes: { tui: "Look at the changes" },
-    request_changes: { tui: "Request changes" },
-    approve_anyway: { tui: "Approve anyway" },
-    changes_so_far: { tui: "Changes so far" },
-    hand_over: { tui: "Let the architect decide" },
-    take_back: { tui: "Take it back" }
-  },
-  key_hints: {
-    scroll: { tui: "scroll" },
-    continue: { tui: "continue" },
-    own_editor_short: { tui: "edit" },
-    own_editor: { tui: "editor" },
-    help: { tui: "help" },
-    add: { tui: "add" },
-    approve: { tui: "approve" },
-    put_on_hold: { tui: "put on hold" },
-    pause: { tui: "pause" },
-    reject: { tui: "reject" },
-    send: { tui: "send" },
-    leave: { tui: "leave" },
-    new_line: { tui: "new line" },
-    empty: { tui: "empty" },
-    add_image: { tui: "add image" },
-    start_daemon: { tui: "start the daemon" },
-    decide: { tui: "decide" },
-    continue_message: { tui: "continue message" },
-    message: { tui: "write to planner" },
-    board: { tui: "board" },
-    usage: { tui: "usage" },
-    ideas: { tui: "ideas" },
-    ideas_1_waits: { tui: "ideas: 1 waits" },
-    ideas_2_wait: { tui: "ideas: 2 wait" },
-    ideas_3_wait: { tui: "ideas: 3 wait" },
-    ideas_many_wait: { tui: "ideas: many wait" },
-    continue_new_task: { tui: "continue new task" },
-    new_task: { tui: "new task" },
-    resume: { tui: "resume" },
-    stop: { tui: "stop" },
-    permissions: { tui: "permissions" },
-    new_decisions: { tui: "new decisions" },
-    next_pane: { tui: "next pane" },
-    end_focus_mode: { tui: "end focus mode" },
-    focus_mode: { tui: "focus mode" },
-    next_link: { tui: "next link" },
-    leave_links: { tui: "leave the links" },
-    hide_finished: { tui: "hide finished" },
-    show_finished: { tui: "show finished" },
-    details: { tui: "details" },
-    start_fresh: { tui: "start fresh" },
-    more: { tui: "more" },
-    try_now: { tui: "try now" },
-    open_image: { tui: "open image" },
-    move: { tui: "move" },
-    choose: { tui: "choose" },
-    keep: { tui: "keep" },
-    open_task: { tui: "open task" },
-    more_or_fewer: { tui: "more or fewer" },
-    remove_image: { tui: "remove image" },
-    show_as_text: { tui: "show as text" },
-    show_as_picture: { tui: "show as picture" },
-    show_panes: { tui: "show panes" },
-    fill_window: { tui: "fill window" },
-    zoom: { tui: "zoom" },
-    show_all: { tui: "show all" },
-    model: { tui: "model" },
-    no_approach_first: { tui: "no approach first" },
-    approach_first: { tui: "approach first" },
-    close_all: { tui: "close all" },
-    open_all: { tui: "open all" },
-    fewer_images: { tui: "fewer images" },
-    all_images: { tui: "all images" },
-    to_linked_task: { tui: "to linked task" },
-    next_view: { tui: "next view" },
-    message_to_worker: { tui: "write to worker" },
-    release: { tui: "release" },
-    hold: { tui: "hold" },
-    dissolve_group: { tui: "dissolve group" },
-    put_aside: { tui: "put aside" },
-    other_file: { tui: "prev/next file" },
-    comment: { tui: "comment" },
-    back: { tui: "back" },
-    leave_list: { tui: "leave the list" },
-    answer: { tui: "answer" },
-    cancel: { tui: "cancel" },
-    review: { tui: "review" },
-    close: { tui: "close" },
-    close_help: { tui: "close the help" },
-    themes: { tui: "themes" },
-    all_keys: { tui: "All keys" },
-    close_list: { tui: "Close" },
-    copy_code: { tui: "copy code" },
-    open_link: { tui: "open link" },
-    whole_width: { tui: "whole width" },
-    go_to_it: { tui: "go to it" },
-    open: { tui: "open" },
-    show: { tui: "show" },
-    show_fewer: { tui: "show fewer" }
-  },
-  text_boxes: {
-    invite_idea_or_architect: { tui: "Describe your idea or ask @architect" },
-    invite_idea: { tui: "Describe your idea" },
-    invite_about_idea_or_architect: { tui: "Write about this idea or to @architect" },
-    invite_about_idea: { tui: "Write about this idea" },
-    invite_planner_or_architect: { tui: "Write to planner or @architect" },
-    invite_planner: { tui: "Write to the planner" },
-    title_for_architect: { tui: "Ask the architect" },
-    title_rejection: { tui: "Why not? The planner reads your comment" },
-    title_new_task: { tui: "New task: title" },
-    title_unsent: { tui: "Unsent message" },
-    unsent_choice: { tui: "You have chosen something, but not sent it" },
-    worker_paused: { tui: "It reads this when the work is resumed." },
-    worker_failed: { tui: "It reads this when you try the work again." },
-    worker_running: { tui: "It stops what it is doing now, reads this and goes on." },
-    worker_later: { tui: "It reads this when its next turn begins." }
-  },
-  notices: {
-    answer_first: { tui: "Please answer the question first. Any other key or click means no." },
-    release_to_move: { tui: "Release to put it there. esc cancels." },
-    release_for_nothing: { tui: "Released here, nothing changes." },
-    stopping: { tui: "Stopping..." },
-    keys_go_to_search: { tui: "All keys go to the search. Closing it changes nothing." },
-    keys_go_to_list: { tui: "All keys go to the list. Closing it changes nothing." },
-    keys_go_to_themes: { tui: "All keys go to the list. Closing it brings back your colors." },
-    keys_go_to_text_box: { tui: "All keys go to the text box. It keeps your text when you leave it." },
-    keys_go_to_help: { tui: "Close this list first, then use its keys." },
-    work_decided: { tui: "This work does not wait for a review any more" },
-    work_misfit: { tui: "This work does not fit the merged work any more and goes back to its worker" },
-    pane_widest: { tui: "This pane cannot get wider here" },
-    pane_narrowest: { tui: "This pane cannot get narrower here" },
-    terminal_too_small: { tui: "Make the terminal larger to read this first" },
-    project_commands: { tui: "choreographer.toml wants to run these commands:" },
-    no_group: { tui: "Select a task that is in a group and has not started, to dissolve the group" },
-    no_line_to_comment: { tui: "Move to a line of a file to comment on it" },
-    send_or_drop_comments: { tui: "Press r to send your comments, or press esc to drop them" },
-    unsent_about_work: { tui: "You have unsent text about this work. Send it, or empty its box" },
-    newer_work: { tui: "There is a newer version of this work" },
-    task_gone: { tui: "This task is not in the plan any more" },
-    task_started: { tui: "This task has started, so it cannot be put on hold any more" },
-    task_on_hold: { tui: "This task is on hold already" },
-    proposal_decided: { tui: "This proposal does not wait for you any more" },
-    no_code: { tui: "There is no code in the conversation" },
-    no_tasks: { tui: "There are no tasks yet" },
-    changes_without_text: { tui: "Say what has to change" },
-    changes_being_read: { tui: "The changes are still being read. Try again in a moment" },
-    not_connected: { tui: "Not connected to the daemon" },
-    comments_moved: { tui: "Your comments moved to this new version. Read them again." },
-    no_editor: { tui: "No editor is set. Set EDITOR in your shell, such as export EDITOR=vim, and start choreographer again." },
-    newer_approach: { tui: "There is a newer version of this approach" },
-    approach_decided: { tui: "This approach does not wait for a decision any more" },
-    approach_unsent_comment: { tui: "You have an unsent comment on this approach. Send it, or empty its box" },
-    approach_without_text: { tui: "Say what has to be different" },
-    no_task_for_approach: { tui: "Select a task that has not started, to choose whether its worker shows its approach first" },
-    architect_ended: { tui: "The architect has ended already, so nothing was stopped" },
-    question_over: { tui: "This question does not wait for an answer any more" },
-    question_new: { tui: "This has just appeared. Read it, then press enter again" },
-    nothing_chosen: { tui: "Choose something first, or write your own answer" },
-    idea_planned: { tui: "The tasks of this idea are in the plan already" },
-    idea_closed_reopen: { tui: "This idea is closed. Press r to open it again" },
-    idea_without_draft: { tui: "This idea has no draft yet" },
-    draft_changed: { tui: "The draft has changed. Read it again before you put it into the plan" },
-    draft_misfit: { tui: "The draft does not fit the plan any more" },
-    idea_not_open: { tui: "This idea is not open any more" },
-    no_task_to_move: { tui: "Select a task that has not started, to move it" },
-    chosen_task_gone: { tui: "The chosen task is not in the plan any more" },
-    focus_mode_colors: { tui: "The focus mode needs a terminal with 24-bit colors" },
-    idea_closed: { tui: "This idea is closed now" },
-    idea_closed_write: { tui: "Press r to open this idea again, then write to it" },
-    idea_without_question: { tui: "This idea has no open question" },
-    idea_closed_text_kept: { tui: "This idea is closed now. Your text is kept" },
-    image_for_done_task: { tui: "This task is done, so nobody would see the image" },
-    no_work_at_limit: { tui: "No work waits for a limit" },
-    link_gone: { tui: "This link is not visible any more" },
-    no_image: { tui: "No image is visible in this pane" },
-    no_link: { tui: "No link is visible in this pane" },
-    no_other_models: { tui: "Your settings offer no other models" },
-    no_task_for_model: { tui: "Select a task that has not started, to choose its model" },
-    model_fixed: { tui: "The model of this task cannot be changed any more" },
-    no_task_to_pause: { tui: "Select a task to put it on hold, or to pause its work" },
-    work_paused: { tui: "This work is paused already" },
-    work_not_pausable: { tui: "This work cannot be paused any more" },
-    search_left_out: { tui: "What came next is not shown here. The search finds it." },
-    nothing_to_promote: { tui: "No merged work waits for the main branch" },
-    work_finished: { tui: "This work is finished. Press x to reject it" },
-    idea_gone: { tui: "This idea does not exist any more" },
-    work_now_in_review: { tui: "The work was finished just now, and this is its review. Press the key again" },
-    task_without_worker: { tui: "This task has not started, so it has no worker yet. Write to the planner instead" },
-    no_worker_selected: { tui: "Select a task that a worker has, to write to its worker" }
-  },
-  help: {
-    step_1: { tui: "Press m and tell the planner what you want to build." },
-    step_2: { tui: "The planner proposes tasks. Press o to read the proposal and to decide." },
-    step_3: { tui: "Workers do the tasks by themselves, each in its own copy of the project." },
-    step_4: { tui: "Press o when something needs you: a question, an approach, a draft, or work to review." },
-    step_5: { tui: "Press P to see what is merged, and to bring it into your main branch." },
-    title: { tui: "Help" },
-    steps_title: { tui: "How it works" },
-    start_title: { tui: "How to start" }
-  },
-  help_top: {
-    title: { tui: "The top of the screen" },
-    label_needs_you: { tui: "NEEDS YOU" },
-    needs_you: { tui: "every decision that waits for you. Click one, or press o for the first" },
-    label_now: { tui: "NOW" },
-    now: { tui: "what every agent does at this moment. Click one to see its task" },
-    label_step: { tui: "3/6 Write tests" },
-    step: { tui: "a worker is at step 3 of 6. It lists the steps itself, and they take different times" },
-    label_free_worker: { tui: "1 worker free" },
-    free_worker: { tui: "why no other work starts, although tasks are left" },
-    label_promote: { tui: "Promote 5 tasks" },
-    promote: { tui: "merged work that your main branch does not have yet. Click it, or press P" },
-    label_no_agents_md: { tui: "No AGENTS.md" },
-    no_agents_md: { tui: "agents have no description of the project. The planner can propose a task that writes one" },
-    label_more: { tui: "+2 more" },
-    more: { tui: "click to see the others. The list of tasks has them, too" }
-  },
-  help_deciding: {
-    title: { tui: "What needs you: the colored place at the top of the details" },
-    label_open_item: { tui: "▸◆ Review: ..." },
-    open_item: { tui: "the open item of NEEDS YOU. The details start with the same title and color. Below it is what to do, and a button for each answer" },
-    label_green: { tui: "green" },
-    green: { tui: "the most likely answer. A dark red one throws something away" },
-    accept: { tui: "accept a proposal, answer a question, approve an approach, or approve and merge" },
-    request_changes: { tui: "request changes with all your comments, comment on an approach, or try failed work again" },
-    reject: { tui: "reject a proposal, or finished work, whose task is then on hold until you release it with H. Or dismiss a question of the planner without an answer" },
-    cancel: { tui: "cancel work that asks, shows its approach or has failed. In a review, c comments on the line" },
-    confirm: { tui: "answer a question that replaces the buttons, or that is in the middle of the screen. esc and all other keys mean no" },
-    next: { tui: "after a decision, go to the next one. The message goes away when you do something else" }
-  },
-  help_answers: {
-    title: { tui: "The list of answers to a question" },
-    move: { tui: "move to an answer, or choose it by its number. A click chooses, too. Nothing is sent before you press enter" },
-    switch: { tui: "switch an answer on or off, if you can choose several" },
-    send: { tui: "send your answer. With several questions, go to the next one, and send all of them at the end" },
-    other_question: { tui: "go back to an earlier question, or on to the next one" },
-    scroll: { tui: "scroll a long question" },
-    recommended: { tui: "what the worker or the planner recommends, and why" },
-    advised: { tui: "what a connected agent recommends, and why. It is no answer: you decide" }
-  },
-  keys_now: {
-    comment_on_answer: { tui: "add a comment to your answer" },
-    leave_answers: { tui: "leave the list. What you have chosen stays" },
-    decide: { tui: "go to what needs a decision" },
-    message: { tui: "write to the planner" },
-    choose_idea: { tui: "choose an idea" },
-    new_idea: { tui: "begin a new idea" },
-    close_board: { tui: "close the board" },
-    files: { tui: "list the changed files, to jump to one" },
-    answer_yourself: { tui: "answer the question yourself" },
-    comment_on_line: { tui: "comment on the line of a file" },
-    cancel: { tui: "cancel the work, after a question" },
-    other_file: { tui: "go to the previous or next file" },
-    review: { tui: "show the changes that wait for your review" },
-    show_task: { tui: "show the selected task" },
-    open_task: { tui: "open the task" },
-    more_or_fewer: { tui: "show more or fewer of these tasks" },
-    open_image: { tui: "open the image" },
-    remove_image: { tui: "remove the image from the task, after a question" },
-    leave_list: { tui: "leave the list of linked tasks and images" },
-    put_aside: { tui: "put it aside. It still waits, and o shows it again" },
-    back: { tui: "go back" },
-    close: { tui: "go back to the activity of the project" },
-    hold: { tui: "put the task on hold, so that it does not start" },
-    release: { tui: "release the task, so that it can start" },
-    pause: { tui: "pause the work on the task" },
-    resume: { tui: "resume the paused work on the task" },
-    message_to_worker: { tui: "write to the worker" },
-    dissolve_group: { tui: "dissolve the group of the task" },
-    model: { tui: "choose the model for the task" },
-    approach_first: { tui: "let the worker show its approach first" },
-    no_approach_first: { tui: "let the worker start without showing its approach" },
-    hide_finished_in_graph: { tui: "hide the finished tasks in the graph" },
-    show_finished_in_graph: { tui: "show the finished tasks in the graph, too" },
-    show_panes_by_graph: { tui: "show the tasks and the conversation beside the graph" },
-    fill_window: { tui: "give the graph the whole window" },
-    zoom: { tui: "zoom in or out" },
-    show_all: { tui: "show the whole graph again" },
-    next_image: { tui: "open the next image that is visible" },
-    all_images: { tui: "show all images" },
-    fewer_images: { tui: "show only the first row of images" },
-    open_all: { tui: "open all long results and diffs" },
-    close_all: { tui: "close all long results and diffs" },
-    to_linked_task: { tui: "go through the linked tasks and images" },
-    next_view: { tui: "show the next view" },
-    show_card: { tui: "show the card in the panes, where you can decide" },
-    move_on_board: { tui: "move between the cards and columns" },
-    move_card: { tui: "change when the card starts, by one place" },
-    open_used: { tui: "show what is behind the selected row" },
-    close_usage: { tui: "close the usage" },
-    exact_numbers: { tui: "choose a column of the chart to see its numbers" },
-    other_session: { tui: "show the session before, or the next one" },
-    by_milestones: { tui: "show milestones instead of tasks" },
-    by_tasks: { tui: "show tasks instead of milestones" },
-    as_map: { tui: "show a map instead of the list" },
-    as_list: { tui: "show the list instead of the map" },
-    in_dollars: { tui: "show dollars instead of tokens" },
-    in_tokens: { tui: "show tokens instead of dollars" },
-    fills_context: { tui: "show what fills the context of the agent" },
-    try_again: { tui: "try again to open the directory" },
-    start_daemon: { tui: "start the daemon again" },
-    themes: { tui: "choose the colors of the screen" },
-    title_directory: { tui: "This directory" },
-    title_answers: { tui: "Answers" },
-    title_board: { tui: "Board" },
-    title_context: { tui: "Context" },
-    title_runs: { tui: "Runs" },
-    title_usage: { tui: "Usage" },
-    title_ideas: { tui: "Ideas" },
-    allow_commands: { tui: "allow the commands of the project, once you have seen them" },
-    title_tasks: { tui: "Tasks" },
-    title_planner: { tui: "Planner" },
-    find: { tui: "find a task or a text" },
-    permissions: { tui: "see what connected agents ask for" },
-    decisions: { tui: "see what connected agents decided" },
-    end_focus_mode: { tui: "end the focus mode" },
-    focus_mode: { tui: "dim the panes without the focus" },
-    leave: { tui: "leave. Running work goes on in the background" },
-    leave_review: { tui: "leave the review" },
-    show_needing_task: { tui: "show the task that needs you" },
-    accept: { tui: "accept the proposal, after a question" },
-    reject: { tui: "reject the proposal. You can say why" },
-    answer: { tui: "answer the question" },
-    dismiss: { tui: "dismiss the question without an answer" },
-    approve_approach: { tui: "approve the approach" },
-    comment_on_approach: { tui: "comment on the approach" },
-    retry: { tui: "try the failed work again" },
-    approve: { tui: "approve and merge the work, after a question" },
-    request_changes: { tui: "request changes, with all your comments" },
-    reject_work: { tui: "reject the work. You can say why" },
-    next_link: { tui: "go to the next link that is visible here" },
-    stop_architect: { tui: "stop the architect, after a question" },
-    hide_finished: { tui: "hide the finished tasks" },
-    show_finished: { tui: "show the finished tasks" },
-    select_task: { tui: "select a task" },
-    go_to_task: { tui: "go to the selected task" },
-    scroll_details: { tui: "scroll the details" },
-    show_graph: { tui: "show the graph of the tasks" },
-    new_task: { tui: "add a task yourself" },
-    next_pane: { tui: "go to the next pane" },
-    board: { tui: "show all tasks as a board" },
-    hide_tasks: { tui: "hide the tasks" },
-    move_in_changes: { tui: "move by line, or by page" },
-    show_panes_by_review: { tui: "show the tasks and the conversation beside the review" },
-    fill_width: { tui: "give the review the whole width" },
-    scroll: { tui: "scroll" },
-    way_back: { tui: "go back to the task from which you came" },
-    close_graph: { tui: "close the graph" },
-    scroll_conversation: { tui: "scroll the conversation" },
-    newest_messages: { tui: "go to the first new message, or to the end" },
-    copy_code: { tui: "copy the newest code of the conversation" },
-    start_fresh: { tui: "let the planner start fresh with short notes" },
-    discuss_idea: { tui: "discuss an idea before it becomes tasks" },
-    hide_conversation: { tui: "hide the conversation" },
-    move_to_answer: { tui: "move to an answer" },
-    choose_answer: { tui: "choose an answer by its number" },
-    switch_answer: { tui: "switch an answer on or off" },
-    back_to_question: { tui: "go back to a question by its number" },
-    approve_with_answer: { tui: "approve the approach with your answer" },
-    send_answer: { tui: "send your answer" },
-    next_question_in_list: { tui: "go on to the next question" },
-    open_question: { tui: "go to the question that has no answer yet" },
-    other_question: { tui: "go to the question before, or to the next" },
-    scroll_question: { tui: "scroll the question" },
-    panes: { tui: "go to the tasks, the details or the planner" },
-    usage: { tui: "show what tokens were used for" },
-    choose_part: { tui: "choose a part of the map" },
-    choose_row: { tui: "choose a row" },
-    days: { tui: "show today, the last 7 days, or everything" },
-    cached: { tui: "show or hide cached tokens in the charts" },
-    open_idea: { tui: "open the conversation of the idea" },
-    message_to_idea: { tui: "write to the agent of the idea" },
-    describe_idea: { tui: "describe a new idea" },
-    answer_in_idea: { tui: "answer the open question" },
-    plan_idea: { tui: "put the draft into the plan, after a question" },
-    decide_rest: { tui: "let the agent decide the rest, after a question" },
-    close_idea: { tui: "close the idea without tasks, after a question" },
-    open_idea_again: { tui: "open the idea again" },
-    switch_in_idea: { tui: "switch between the conversation and the decisions" },
-    next_question: { tui: "go to the next question" },
-    scroll_settled: { tui: "scroll the questions and decisions" },
-    back_to_panes: { tui: "go back to the panes" },
-    back_to_ideas: { tui: "go back to the list of ideas" },
-    take_back: { tui: "take the decision back from the architect" },
-    hand_over: { tui: "let the architect decide" }
-  },
-  help_usage: {
-    title: { tui: "Usage" },
-    amount: { tui: "what the agents report, not what you pay by subscription" },
-    at_least: { tui: "at least this, because some runs reported nothing" }
-  },
-  help_limits: {
-    title: { tui: "Limits of your subscription" },
-    label_five_hours: { tui: "5h: 61% left" },
-    five_hours: { tui: "what is left of the limit for five hours" },
-    label_seven_days: { tui: "7d: 63% left" },
-    seven_days: { tui: "the same for seven days" },
-    label_reset: { tui: "was reset" },
-    reset: { tui: "the limit is new, and no agent has reported it yet" },
-    label_age: { tui: "2 h ago" },
-    age: { tui: "the last report from Claude. Your other programs use the same limits, so less can be left by now" }
-  },
-  help_states: {
-    needs_answer: { tui: "an agent asked you something" },
-    needs_approval: { tui: "the worker says what it will do, and waits for you" },
-    needs_review: { tui: "finished, and you decide about it" },
-    failed: { tui: "it goes on when you press r, or ends with c" },
-    working: { tui: "a worker is on it" },
-    prepares_approach: { tui: "the worker reads, and then shows you what it will do" },
-    resolves_conflicts: { tui: "other merged work changed the same places, so its worker adapts it" },
-    fixes_checks_after_merge: { tui: "a check fails together with other merged work" },
-    fixes_check: { tui: "a check fails on the finished work itself" },
-    asks_planner: { tui: "the planner looks at a question first, but you can answer too" },
-    architect_decides: { tui: "you left a question to the architect. J takes it back, and you can answer, too" },
-    agent_reviews: { tui: "another agent reads the changes" },
-    merging: { tui: "it becomes part of choreographer/integration" },
-    on_hold: { tui: "it starts only after somebody releases it with H" },
-    work_paused: { tui: "the worker goes on only after you press H" },
-    work_pausing: { tui: "the worker stops in a moment" },
-    behind_hold: { tui: "it cannot start before that one is released and done" },
-    blocked: { tui: "it needs their results" },
-    held_back: { tui: "both would change the same files" },
-    needs_instructions: { tui: "the planner writes them shortly before the task starts" },
-    planner_prepares: { tui: "the planner writes the instructions now" },
-    waits_for_worker: { tui: "it starts when a worker is free" },
-    waits_for_reviewer: { tui: "an agent reviews it when one is free" },
-    waits_for_merge: { tui: "approved. Work is merged one after the other" },
-    paused: { tui: "nothing new starts until you press p" },
-    cannot_start: { tui: "a problem or commands of the project need you first" },
-    limit_reached: { tui: "it goes on by itself then. R tries it now" },
-    done: { tui: "merged, or finished without changes" },
-    cancelled: { tui: "you or the planner stopped it" },
-    title: { tui: "States of a task" },
-    symbols: { tui: "? ◆ ✗ need you, ● goes on by itself, ○ waits, ■ is on hold or paused" }
-  },
-  help_everywhere: {
-    title: { tui: "Everywhere" },
-    help: { tui: "show the keys that work where you are now. ? again shows this help, and esc closes either one" },
-    board: { tui: "show all tasks as a board, or go back to the panes" },
-    usage: { tui: "show what tokens were used for, or go back to the panes" },
-    ideas: { tui: "discuss ideas, or go back to the panes" },
-    find: { tui: "find a task by its number, words of its title or description, or a state such as running, next, on hold, paused, review, failed or merged. Below the tasks are all other texts with these words: the conversation, instructions, questions, reviews, summaries and the log. ↑ ↓ and the wheel move, enter or a click goes there, and esc closes it" },
-    promote: { tui: "list the merged work that is not in your main branch yet. P again promotes it, after a question. Nothing is pushed. `choreographer promote` does the same in a shell" },
-    agents_md: { tui: "while the top says that there is no AGENTS.md: A asks the planner to propose a task that writes one, and D never shows this again for the project" },
-    links: { tui: "go to the next link that is visible in the pane with the focus: an address, a task such as #85, an image, or a button that copies code. enter opens it, and esc leaves" },
-    images: { tui: "open the next image that is visible in the pane with the focus, in your default program. Agents open some while they work: the output, the conversation and the review show them, and a click opens one, too" },
-    new_task: { tui: "add a task yourself, without the planner" },
-    hold: { tui: "put the selected task on hold, or release it. If its work has begun, pause it, or let it go on. It asks for a reason, which may stay empty. A pause of more than about an hour costs more tokens" },
-    message_to_worker: { tui: "write to the worker of the selected task. A running worker stops what it is doing, reads the message and goes on. If its work waits, is paused or has failed, it reads the message when it goes on. The output and the review show all messages" },
-    model: { tui: "choose the model for a task that has not started, if your settings offer several" },
-    approach_first: { tui: "choose whether the worker of a task that has not started shows its approach first. The instructions of the task say what applies and why" },
-    dissolve_group: { tui: "dissolve the group of the selected task. One worker does all tasks of a group together; without it, each starts on its own" },
-    themes: { tui: "choose the colors of the screen. It shows each theme while you move through the list. enter or a click uses one until you quit, and esc goes back. With a, one light and one dark theme follow the background of the terminal. y copies the line that keeps the choice, for config.toml or choreographer.toml. Your own themes are in themes.toml, next to config.toml" },
-    permissions: { tui: "see what connected agents, your own Claude Code or Codex sessions, may do in this project. choreographer.toml can only ask for a permission. It counts after you confirm it with enter and y, and until you revoke it with enter. It counts for every connected agent of the project. tab switches to what these agents have decided and why, where r marks one as read and a all of them" },
-    pause: { tui: "pause or resume the project. While it is paused, running work is finished, nothing new starts, and the planner and the agents of ideas answer no new messages. A line at the top says so, and its button resumes, too" },
-    leave: { tui: "leave: running work finishes in the background. It asks first if text is unsent" },
-    try_now: { tui: "while a usage limit is reached and work waits for it: try now, because the limit can be lifted earlier. If it is still reached, the work waits again" },
-    stop: { tui: "stop all work at once and leave. The work is kept, and goes on when you open the project again" },
-    try_again: { tui: "while the screen says that the directory cannot be opened: try again, after you did in another terminal what it says. If the daemon was stopped, start it again" },
-    allow_commands: { tui: "allow the commands of the project, after you have seen all of them. The button does the same, but asks once more" }
-  },
-  help_text_boxes: {
-    title: { tui: "Text boxes" },
-    send: { tui: "send" },
-    new_line: { tui: "new line. shift+enter and alt+enter do the same, if the terminal reports them" },
-    own_editor: { tui: "write the text in your own editor, from VISUAL or EDITOR in your shell. Save and close it, and the text is in the box. Only enter sends it" },
-    leave: { tui: "leave the box and keep the text. A click on something else does the same" },
-    label_unsent: { tui: "✎ unsent" },
-    unsent: { tui: "the key that opened the box, or a click, continues the text" },
-    empty: { tui: "empty the box, which also discards the draft" },
-    undo: { tui: "undo and redo. ctrl+shift+z is redo, too" },
-    move: { tui: "move. With alt or ctrl by word, and with shift they select" },
-    line_ends: { tui: "start and end of the line. With ctrl, of the text" },
-    remove_word: { tui: "remove a word" },
-    label_drag_file: { tui: "drag a file" },
-    drag_file: { tui: "add an image to a message, as PNG, JPEG, GIF or WebP, up to 10 MB each and 10 for a message" },
-    paste_image: { tui: "add the image from the clipboard. Text is pasted with the key of the terminal" },
-    label_image: { tui: "[image 1: … ✗]" },
-    image: { tui: "an image of the message. A click removes it, and so does backspace at the start of the text, the last one first" },
-    scroll: { tui: "scroll the text beside the box" },
-    label_mouse: { tui: "mouse" },
-    mouse: { tui: "click to set the cursor, drag to select" }
-  },
-  help_ideas: {
-    title: { tui: "Ideas: discuss something before it becomes tasks" },
-    plan_command: { tui: "at the start of a message to the planner, begins an idea with the rest of the text. It has an agent and a conversation of its own, and changes nothing in the plan" },
-    write: { tui: "write to it. In a small window, enter first opens its conversation" },
-    close: { tui: "close the idea without tasks, after a question, and open it again" },
-    answer: { tui: "answer its open question with the same list as for the planner, go to the next question, or dismiss one without an answer" },
-    hand_over: { tui: "let the architect decide the open question, or take it back. It works as for a proposal" },
-    decide_rest: { tui: "let the agent decide the rest, after a question: it decides what is open and drafts the tasks. Nothing is in the plan yet" },
-    label_decision: { tui: "✓ ... (you)" },
-    decision: { tui: "a decision, and who made it: you or the agent. [ and ] scroll the questions, the decisions and the draft" },
-    plan: { tui: "put the draft of the idea into the plan, after a question. In a draft, 1 is one of its own tasks and #12 one of the plan. (new), (changed) and (removed) say what is different since you wrote last" },
-    stop_architect: { tui: "stop the architect while it is asked, after a question" },
-    ask_architect: { tui: "begins a message to the architect, and the agent waits. It also works in the first message of a new idea" },
-    tasks: { tui: "select one of the tasks that came from the idea, and open it" },
-    switch: { tui: "in a small window, switch between the conversation and the questions, decisions and draft" },
-    scroll: { tui: "scroll the conversation. G goes to its newest messages" },
-    waiting: { tui: "at the bottom of the screen: the agent of an idea answered, asks something, has a draft for you or failed" },
-    back: { tui: "go back. A text that you have not sent stays with its idea" }
-  },
-  help_board: {
-    title: { tui: "Board: every task as a card in the column of its stage" },
-    on_hold: { tui: "does not start until it is released with H. Below are the tasks that wait for it" },
-    next: { tui: "all coming tasks in the order in which they will probably start, and what each one waits for. Work that was interrupted comes first" },
-    label_order: { tui: "1st, 2nd" },
-    order: { tui: "the place of a task in this order. The number after it is that of the task" },
-    working: { tui: "agents work on it, review it or merge it" },
-    needs_you: { tui: "a question, an approach, a review or a failure" },
-    done: { tui: "the highest number is at the top" },
-    move: { tui: "move between cards and columns. h j k l do the same" },
-    open: { tui: "show the card in the panes, where you can decide about it" },
-    label_drag_card: { tui: "drag a card" },
-    drag_card: { tui: "in Next or On hold, change when its task starts. A line shows where it will be, and below the board is why it cannot go further. esc cancels" },
-    move_card: { tui: "the same with the selected card, by one place" },
-    graph: { tui: "close the board and show the graph" },
-    panes: { tui: "close the board and go to that pane" }
-  },
-  help_used: {
-    title: { tui: "What tokens and dollars were used for" },
-    label_new_context: { tui: "new context" },
-    new_context: { tui: "what the agents read for the first time. Together with the output, it decides about the bars and the order" },
-    label_output: { tui: "output" },
-    output: { tui: "what the agents wrote, including their thoughts" },
-    label_cached: { tui: "cached" },
-    cached: { tui: "what they read again, which costs much less but is much more. c adds it to the charts" },
-    label_steps: { tui: "steps" },
-    steps: { tui: "how often the agent called its model. It reads everything again each time, so many steps mean many cached tokens. Codex does not report them" },
-    at_least: { tui: "at least this, because some runs were cut off, go on or reported nothing" },
-    move: { tui: "move in the list or in the map" },
-    days: { tui: "today, the last 7 days, or everything" },
-    dollars: { tui: "switch between tokens and dollars. These are list prices reported by Claude, and with a subscription not your bill. The cost of Codex is unknown" },
-    milestones: { tui: "switch between tasks and milestones" },
-    map: { tui: "switch between the list and the map, in which each task is as large as its share" },
-    chart: { tui: "choose a column of the chart to see its exact numbers. In the list, ← → do the same. A click does, too" },
-    open: { tui: "show the tasks of a milestone, the runs of a task or of the planner, and from there the task itself. A click does the same" },
-    context: { tui: "in the runs of a task or of the planner: show what fills the context of the agent, and the largest files and results in it" },
-    other_session: { tui: "there: the session before, or the next one. A session goes on over several runs" },
-    estimated: { tui: "estimated from the length of the text. The size of the whole context is measured, but Codex does not report it" },
-    back: { tui: "back, and at last close the view" },
-    close: { tui: "close the view" }
-  },
-  help_panes: {
-    title: { tui: "Panes" },
-    focus: { tui: "focus the tasks, the details or the planner" },
-    select: { tui: "select a task, or scroll the other panes" },
-    label_finished: { tui: "▸ 12 finished" },
-    finished: { tui: "the finished tasks of a milestone. A click shows and hides them" },
-    open: { tui: "in the tasks, open the selected one. On a line of finished tasks, both keys show and hide them" },
-    scroll: { tui: "scroll the details, or the conversation" },
-    hide: { tui: "hide or show the tasks, or the conversation" },
-    focus_mode: { tui: "switch the focus mode on or off: the pane with the focus keeps its colors, and the others are dimmed, the one under the mouse less. It needs 24-bit colors and lasts until you quit. `focus_mode = true` in config.toml turns it on at the start" },
-    width: { tui: "make the pane with the focus wider or narrower. The middle takes from both sides. In the picture of the graph, they zoom" },
-    normal_width: { tui: "back to the normal widths. Widths and hidden panes are kept for the next start" }
-  },
-  help_conversation: {
-    title: { tui: "The conversation with the planner" },
-    write: { tui: "write to the planner, like m" },
-    message: { tui: "a message. Yours are on the right. The planner, the architect and connected agents are on the left. The name and the time are above the first of several in a row" },
-    ask_architect: { tui: "begins a message that the architect answers instead of the planner, if config.toml or choreographer.toml has [roles.architect]. The planner stays quiet until you write to it, and then gets everything that you and the architect said" },
-    label_sending: { tui: "○ Sending" },
-    sending: { tui: "your message is on its way" },
-    label_sent: { tui: "✓ Sent" },
-    sent: { tui: "it is stored, and the planner reads it next" },
-    label_read: { tui: "✓✓ Read" },
-    read: { tui: "the planner works with it" },
-    label_not_sent: { tui: "✗ Not sent" },
-    not_sent: { tui: "it did not arrive. m, or a click, opens the text again" },
-    events: { tui: "something happened: merged, failed, it needs you, cancelled, or something else. Click the number of a task to open it" },
-    newest: { tui: "go to the first new message, or to the end. The button below the messages does the same, and is there while you read further up" },
-    stop_architect: { tui: "while the architect is asked: stop it, after a question. Its answer is lost, and if the planner asked, it goes on without the advice. In an idea, it does the same" },
-    start_fresh: { tui: "start fresh, after a question: the planner writes short notes and goes on with them, which costs less than a long session. Good before a long break. The conversation stays visible" }
-  },
-  help_details: {
-    title: { tui: "Details: the selected task, in the middle" },
-    next_view: { tui: "next view: output, changes so far, progress, approach, instructions, review, graph" },
-    open_all: { tui: "in the output, open all long results and diffs, or close them" },
-    graph: { tui: "graph of the open tasks, or back to the details" },
-    finished: { tui: "in the graph, show the finished tasks, too, or hide them" },
-    picture: { tui: "in the graph, switch between the picture and the text, if the terminal can show pictures" },
-    fill_window: { tui: "in the graph, give it the whole window, or bring back the panes. esc does that, too" },
-    zoom: { tui: "in the picture of the graph, zoom in, zoom out, or show everything again. The wheel zooms to the pointer, dragging moves the picture, and shift with the wheel moves it sideways" },
-    select: { tui: "in the graph, select a task" },
-    open: { tui: "answer the question, or review finished work. In the graph, show the task" },
-    links: { tui: "move through the tasks under Needs, Waits for and Needed by. enter opens the selected one, and esc leaves the list" },
-    way_back: { tui: "back to the task from which you opened this one, also over several steps" },
-    label_images: { tui: "Images" },
-    images: { tui: "what a task shows its worker and reviewers. While you see the instructions of a task, a dragged file or ctrl+v adds an image. A click opens one, and so do [ or ] and enter. Its ✗, or x after [ or ], removes it, after a question. Without a selected image, x rejects finished work" },
-    cancel: { tui: "cancel the work as long as it is not finished" },
-    reject: { tui: "reject finished work, from every view. With a selected image, remove that image" },
-    label_long_title: { tui: "long title" },
-    long_title: { tui: "in a low pane, the instructions start with the whole title" },
-    back: { tui: "back, and at last to the activity of the project" }
-  },
-  help_proposal: {
-    title: { tui: "Proposal to change the plan" },
-    decide: { tui: "accept or reject it" },
-    hand_over: { tui: "let the architect decide, if there is one. It works at once, and also for a question. J again takes it back. If the architect leaves it to you, its advice is above the answers" },
-    put_aside: { tui: "put it aside. o shows it again" }
-  },
-  help_approach: {
-    title: { tui: "Approach: what a worker will do, before it changes anything" },
-    approve: { tui: "approve it, and the worker starts. If it has questions, you answer them first in a list, whose last step approves" },
-    comment: { tui: "comment on it. The worker gets the comment with the answers that you have chosen so far, and writes a new version. You cannot approve while a comment is unsent" },
-    scroll: { tui: "scroll it, also below the list of its questions" },
-    cancel: { tui: "cancel the work" }
-  },
-  help_so_far: {
-    title: { tui: "Changes so far: everything that unfinished work has changed" },
-    move: { tui: "move by line or by file, like in a review. You can comment when it is finished" },
-    new: { tui: "new since you last looked. It goes away when you leave the view and come back" }
-  },
-  help_review: {
-    title: { tui: "Review of finished work" },
-    width: { tui: "show the tasks and the conversation beside the review, or give it the whole width again. It has the whole width when you open it, and the panes come back when you leave it" },
-    move: { tui: "move by line, when the details have the focus. page up/down moves faster" },
-    files: { tui: "previous or next file, when the details have the focus" },
-    files_everywhere: { tui: "the same, from every pane" },
-    outline: { tui: "list the changed files, with the functions and types that were added (+), changed (~) or removed (-) in Rust, Ruby, Python, JavaScript and TypeScript. enter or a click jumps there, and esc goes back" },
-    label_images: { tui: "Images" },
-    images: { tui: "what the workers and reviewers of this work opened, such as screenshots, the newest first. e shows all of them, or only the first row again, and I opens one" },
-    advised: { tui: "what a connected agent recommends, at the top of the review. It is no decision: you decide" },
-    comment: { tui: "comment on the line" },
-    request_changes: { tui: "send your comments and request changes, from every view" },
-    approve: { tui: "approve and merge. This is not possible while there are comments" },
-    reject: { tui: "reject the work, from every view. You can say why. Its branch is kept, comments are not sent, and the task is on hold until you release it with H" },
-    leave: { tui: "leave. Comments are only kept if you do something else" }
-  },
-  help_copy: {
-    title: { tui: "Copy text" },
-    label_button: { tui: "Copy" },
-    button: { tui: "the button above a block of code copies all of it, exactly as it was written" },
-    newest_code: { tui: "copy the newest code of the conversation. For other code, go to its button with L" },
-    label_drag: { tui: "drag" },
-    drag: { tui: "select text in the conversation, the details or a review. It is copied when you release the button. Go beyond the edge of the pane to scroll" },
-    label_double_click: { tui: "double click" },
-    double_click: { tui: "copy a word, a path or an option. A third click copies the whole line" },
-    remove_selection: { tui: "remove the selection" },
-    text_box: { tui: "copy what is selected in a text box. Without a selection, it leaves" },
-    label_nothing_arrives: { tui: "nothing arrives" },
-    nothing_arrives: { tui: "the terminal must allow programs to write to the clipboard, see the README. Otherwise select with the terminal, see below" }
-  },
-  help_mouse: {
-    title: { tui: "Mouse" },
-    label_move: { tui: "move" },
-    move: { tui: "what a click would press is a little brighter, and the pointer changes its shape if the terminal can do that" },
-    label_click: { tui: "click" },
-    click: { tui: "panes, tasks, cards, lines of a review, boxes of the graph, and every button. ▸ marks what is open" },
-    label_click_again: { tui: "click again" },
-    click_again: { tui: "open what is selected. In a review, wait a moment, because a double click selects a word" },
-    label_click_lines: { tui: "click + 34 lines" },
-    click_lines: { tui: "in the output, open this result. A click on its title or on show less closes it" },
-    label_click_row: { tui: "click a row →" },
-    click_row: { tui: "in the details, open a task that this one needs or that needs it. The button Back to leads back, until you select another task elsewhere" },
-    label_click_link: { tui: "click a link" },
-    click_link: { tui: "open it in the browser. If its text is not the address, you see the address first and are asked" },
-    label_with_terminal: { tui: "with the terminal" },
-    link_with_terminal: { tui: "its own key and click open a link, too. You may have to hold shift as well" },
-    label_wheel: { tui: "wheel" },
-    wheel: { tui: "scroll what is under the mouse, or move in a list, also while you write" },
-    label_drag_bar: { tui: "drag ▐" },
-    drag_bar: { tui: "scroll with the bar at the right edge. A click on the bar beside the handle moves it there. At the end, the conversation and the output follow new lines again" },
-    long_line: { tui: "at the left edge of a review, a long line goes on there. The arrows, page up/down and the wheel show the rest. Shift and the wheel stay in this line" },
-    label_drag: { tui: "drag" },
-    drag: { tui: "move the graph. Shift and the wheel move it sideways" },
-    label_drag_border: { tui: "drag ┃" },
-    drag_border: { tui: "move the border between two panes. A double click brings back the normal width" },
-    hide_pane: { tui: "in the title of a pane, hide it. At the edge of the screen, show it again" },
-    select_with_terminal: { tui: "hold shift, or option or fn in some terminals, to select whole lines of the screen" }
-  },
-  questions: {
-    stop_with_unsent: { tui: "Stop all work, leave, and drop your unsent text?" },
-    yes_stop_all: { tui: "Yes, stop everything" },
-    no: { tui: "No" },
-    stop: { tui: "Stop all work in this project and leave?" },
-    leave: { tui: "Leave and drop your unsent text?" },
-    yes_leave: { tui: "Yes, leave" },
-    no_stay: { tui: "No, stay" },
-    yes_cancel: { tui: "Yes, cancel it" },
-    no_keep: { tui: "No, keep it" },
-    dismiss: { tui: "Dismiss this question without an answer? The planner is told." },
-    yes_dismiss: { tui: "Yes, dismiss it" },
-    leave_review: { tui: "Leave the review and drop your comments?" },
-    yes_drop_comments: { tui: "Yes, drop them" },
-    yes_accept: { tui: "Yes, accept" },
-    yes_approve: { tui: "Yes, approve" },
-    yes_start_fresh: { tui: "Yes, start fresh" },
-    no_go_on: { tui: "No, go on" },
-    yes_stop_architect: { tui: "Yes, stop it" },
-    no_wait: { tui: "No, wait for it" },
-    take_back: { tui: "Take this back? The architect also has something else to decide or to answer here, and that stops, too." },
-    yes_take_back: { tui: "Yes, stop all of it" },
-    yes_open: { tui: "Yes, open it" },
-    close_idea: { tui: "Close this idea without tasks? You can open it again." },
-    yes_close_idea: { tui: "Yes, close it" },
-    no_keep_open: { tui: "No, keep it open" },
-    dismiss_in_idea: { tui: "Dismiss this question without an answer? The agent is told." },
-    decide_rest: { tui: "Let the agent decide the rest? This ends the discussion: the agent withdraws its questions, decides what is open and drafts the tasks. Nothing is in the plan yet." },
-    yes_decide_rest: { tui: "Yes, decide the rest" },
-    yes_plan_idea: { tui: "Yes, put it into the plan" },
-    yes_remove: { tui: "Yes, remove it" },
-    allow_command: { tui: "Allow this command of choreographer.toml?" },
-    yes_allow: { tui: "Yes, allow" },
-    yes_promote: { tui: "Yes, promote" },
-    title: { tui: "Please answer first" }
-  },
-  deciding: {
-    write_answer: { tui: "Write your answer in the box below." },
-    write_answer_short: { tui: "Write your answer below." },
-    write_changes: { tui: "Write in the box below what the worker has to change." },
-    write_changes_short: { tui: "Write below what has to change." },
-    write_approach_short: { tui: "Write below what has to be different." },
-    write_pause: { tui: "Write in the box below why you pause this work. It may stay empty." },
-    write_pause_short: { tui: "Write below why you pause this." },
-    write_work_rejection: { tui: "Write in the box below why you reject this work. It may stay empty." },
-    write_rejection_short: { tui: "Write below why you reject this." },
-    write_rejection: { tui: "Write in the box below why you reject this. It may stay empty." },
-    accepted: { tui: "Accepted. The tasks start as soon as they can." },
-    rejected: { tui: "Rejected. The plan stays as it is." },
-    planner_answered: { tui: "Answered. The planner reads it." },
-    answered_while_paused: { tui: "Answered. The work is paused, and goes on after you resume it with H." },
-    approach_approved_while_paused: { tui: "Approved. The work is paused, and goes on after you resume it with H." },
-    approach_commented_while_paused: { tui: "Sent. The work is paused, and goes on after you resume it with H." },
-    answered: { tui: "Answered. The worker goes on." },
-    approach_approved: { tui: "Approved. The worker starts the work when it is its turn." },
-    approach_commented: { tui: "Sent. The worker writes a new version of its approach." },
-    dismissed: { tui: "Dismissed. The planner is told." },
-    approved_and_done: { tui: "Approved. It is done." },
-    approved_but_misfit: { tui: "It does not fit the merged work any more. Its worker adapts it." },
-    approved: { tui: "Approved. It is being merged." },
-    changes_requested: { tui: "Sent. The worker makes the changes." },
-    retried: { tui: "It is tried again when a worker is free." },
-    cancelled: { tui: "Cancelled. Its branch is kept." },
-    work_rejected: { tui: "Rejected. Its branch is kept." },
-    work_rejected_1_task: { tui: "Rejected. The task is on hold until you release it with H." },
-    work_rejected_many_tasks: { tui: "Rejected. Its tasks are on hold until you release each of them with H." },
-    nothing_else: { tui: "Nothing else needs you now." },
-    nothing_else_short: { tui: "Nothing else needs you." },
-    project_needs_you: { tui: "The project still needs you. See the top of the screen." },
-    project_needs_you_short: { tui: "See the top of the screen." },
-    planner_question: { tui: "The planner waits for your answer. Read the question below, then answer it." },
-    question_short: { tui: "Read the question, then answer it." },
-    work_paused: { tui: "This work is paused. The worker goes on only after you resume it with H." },
-    not_connected: { tui: "There is no connection to the daemon, so you cannot decide now." },
-    architect_decides: { tui: "You can wait for it, take it back, or decide yourself." },
-    architect_decides_short: { tui: "You can still decide yourself." },
-    proposal_short: { tui: "Read it, then accept or reject it." },
-    misfit_short: { tui: "The reason is below." },
-    only_reject: { tui: "It cannot be accepted, only rejected." },
-    unsent_comment_short: { tui: "Send your comment." },
-    unsent_comment: { tui: "You cannot approve while you have an unsent comment." },
-    failure_short: { tui: "Try again, or cancel this work." },
-    changes_being_read: { tui: "The changes are still being read." },
-    changes_not_seen: { tui: "Before you have seen them, you can only reject the work." },
-    comments_short: { tui: "Send your comments." },
-    has_comments: { tui: "You cannot approve while there are comments. Rejecting does not send them." },
-    has_unsent_text: { tui: "You cannot approve while you have unsent text. Rejecting does not send it." },
-    review_short: { tui: "Approve, ask for changes, or reject." }
-  },
-  notifications: {
-    proposal: { tui: "New plan" },
-    question: { tui: "Question" },
-    approach: { tui: "Approach" },
-    planner_question: { tui: "Planner asks" },
-    idea_question: { tui: "Idea asks" },
-    idea_draft: { tui: "Draft" },
-    review: { tui: "Review" },
-    failure: { tui: "Failed" },
-    commands: { tui: "Commands: choreographer.toml needs your consent" }
-  },
-  task_links: {
-    on_hold: { tui: "Waits for what is on hold" },
-    together: { tui: "One worker, together with" },
-    needs: { tui: "Needs" },
-    waits_for: { tui: "Waits for" },
-    needed_by: { tui: "Needed by" }
-  },
-  theme_list: {
-    replace_in_project: { tui: "replace the theme in choreographer.toml, which counts before config.toml:" },
-    replace_global: { tui: "replace the theme in config.toml for all projects, or add a line to choreographer.toml for this one, above the first [table]:" },
-    add: { tui: "add a line to config.toml for all projects, or to choreographer.toml for this one, above the first [table]:" },
-    copied_replace_in_project: { tui: "Copied. Replace the theme in choreographer.toml with it" },
-    copied_replace_global: { tui: "Copied. Replace the one in config.toml, or put it on top of choreographer.toml" },
-    copied_add: { tui: "Copied. Add it to config.toml or choreographer.toml, above the first [table]" }
-  }
-};
 
 // src/decisions.ts
 function joined2(list9, portion) {
@@ -6745,8 +8555,7 @@ var before2 = "settled_before";
 var short2 = "settled_short";
 
 // src/settled.tsx
-var NO_ANSWER3 = "The server did not answer.";
-var NOTHING2 = "Connected agents have decided nothing yet. If you allow them to answer questions, to approve approaches or to review finished work, you see here what they decided and why.";
+var NO_ANSWER3 = texts_default.connection.no_answer.web;
 function NewDecisions({ place: place9, unread: unread2 }) {
   return /* @__PURE__ */ a3(PageLink, { class: new2, to: { ...place9, decisions: true }, children: [
     /* @__PURE__ */ a3(AgentIcon, {}),
@@ -6756,7 +8565,7 @@ function NewDecisions({ place: place9, unread: unread2 }) {
 function AllDecisions({ place: place9 }) {
   return /* @__PURE__ */ a3(PageLink, { class: all3, to: { ...place9, decisions: true }, children: [
     /* @__PURE__ */ a3(AgentIcon, {}),
-    "Decisions of connected agents"
+    texts_default.decisions.window.web
   ] });
 }
 var left4;
@@ -6822,11 +8631,11 @@ function DecisionsSheet({ frame: frame2, project: project2, place: place9, isSto
     content6.current?.focus({ preventScroll: true });
   };
   const inPlan = new Set(sections?.flatMap(({ open: open9, finished: finished3 }) => [...open9, ...finished3].map(({ task: task3 }) => task3)));
-  const notice5 = isStopped ? "The project is stopped. Start it to see the decisions." : "";
+  const notice5 = isStopped ? texts_default.decisions.stopped.web : "";
   const actions2 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem9 }, "problem"),
     /* @__PURE__ */ a3("p", { class: COLORS.quiet, role: "status", children: notice5 }, "notice"),
-    problem9 && canRead && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setAttempt((last3) => last3 + 1), children: "Try again" }, "again"),
+    problem9 && canRead && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setAttempt((last3) => last3 + 1), children: texts_default.buttons.try_again }, "again"),
     waiting3 > 0 && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: showNewer, children: [
       "Show ",
       waiting3,
@@ -6844,10 +8653,10 @@ function DecisionsSheet({ frame: frame2, project: project2, place: place9, isSto
       "all"
     )
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "decisions", name: "Decisions", actions: actions2, content: content6, isPlaceKept: true, children: [
-    /* @__PURE__ */ a3("h1", { class: title2, children: "Decisions of connected agents" }),
-    !list9 && canRead && !problem9 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Reading the decisions..." }),
-    list9 && !first5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: NOTHING2 }),
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "decisions", name: texts_default.decisions.tab, actions: actions2, content: content6, isPlaceKept: true, children: [
+    /* @__PURE__ */ a3("h1", { class: title2, children: texts_default.decisions.window.web }),
+    !list9 && canRead && !problem9 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.decisions.reading }),
+    list9 && !first5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.decisions.empty }),
     /* @__PURE__ */ a3("ul", { children: entries.map((one) => /* @__PURE__ */ a3(
       Entry,
       {
@@ -6867,9 +8676,8 @@ function Entry({ project: project2, decision: decision2, place: place9, inPlan, 
   const { who: who2, at: at5, tasks: tasks2, idea, about: about9, decided: decided3, comment: comment3, changes: changes2, question: question2, answer: answer3, has_several, reason, is_read } = decision2;
   const [task3] = tasks2;
   const isSingle = tasks2.length === 1 && task3 !== void 0 && inPlan.has(task3);
-  const s3 = has_several ? "s" : "";
   return /* @__PURE__ */ a3("li", { class: box4, children: [
-    /* @__PURE__ */ a3(Who, { words: who2, at: at5, children: !is_read && /* @__PURE__ */ a3("span", { class: unread, children: "● New" }) }),
+    /* @__PURE__ */ a3(Who, { words: who2, at: at5, children: !is_read && /* @__PURE__ */ a3("span", { class: unread, children: texts_default.decisions.new.web }) }),
     isSingle || idea !== null ? /* @__PURE__ */ a3(
       PageLink,
       {
@@ -6889,16 +8697,16 @@ function Entry({ project: project2, decision: decision2, place: place9, inPlan, 
     /* @__PURE__ */ a3(
       Texts,
       {
-        texts: [
-          ["Comment", comment3],
-          ["Changes", changes2],
-          [`Question${s3}`, question2],
-          [`Answer${s3}`, answer3],
-          ["Reason", reason]
+        named: [
+          [texts_default.decisions.comment, comment3],
+          [texts_default.decisions.changes, changes2],
+          [has_several ? texts_default.decisions.questions : texts_default.decisions.question, question2],
+          [has_several ? texts_default.decisions.answers : texts_default.decisions.answer, answer3],
+          [texts_default.decisions.reason, reason]
         ]
       }
     ),
-    !is_read && /* @__PURE__ */ a3("button", { class: `${key} ${read2}`, type: "button", disabled: !canMark, onClick: onRead, children: "Mark as read" })
+    !is_read && /* @__PURE__ */ a3("button", { class: `${key} ${read2}`, type: "button", disabled: !canMark, onClick: onRead, children: texts_default.decisions.mark_as_read })
   ] });
 }
 function Who({ words: words2, at: at5, children }) {
@@ -6914,8 +8722,8 @@ function Who({ words: words2, at: at5, children }) {
     children
   ] });
 }
-function Texts({ texts }) {
-  return texts.map(([name8, blocks]) => blocks.length > 0 && /* @__PURE__ */ a3("div", { class: text7, children: [
+function Texts({ named: named2 }) {
+  return named2.map(([name8, blocks]) => blocks.length > 0 && /* @__PURE__ */ a3("div", { class: text7, children: [
     /* @__PURE__ */ a3("h2", { class: label, children: name8 }),
     /* @__PURE__ */ a3(Markdown, { blocks })
   ] }, name8));
@@ -6938,25 +8746,25 @@ function Older({ project: project2, canRead, before: before4, onRead }) {
     if (!isWanted) return;
     return ask({ type: "read_settled", project: project2, before: before4 }, (answer3) => answer3?.type === "settled" ? onRead(answer3) : setFailed(true));
   }, [isWanted]);
-  return /* @__PURE__ */ a3("div", { ref: place9, class: older, children: hasFailed ? /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !canRead, onClick: () => setFailed(false), children: "Show older ones" }) : /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Reading older ones..." }) });
+  return /* @__PURE__ */ a3("div", { ref: place9, class: older, children: hasFailed ? /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !canRead, onClick: () => setFailed(false), children: texts_default.decisions.show_older_button.web }) : /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.decisions.loading_older }) });
 }
 function DecidedByAgents({ details: { approach, answered: answered2, reviewed: reviewed2 } }) {
   if (!approach && answered2.length === 0 && reviewed2.length === 0) return null;
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    /* @__PURE__ */ a3("h2", { class: section, children: "Decisions of connected agents" }),
+    /* @__PURE__ */ a3("h2", { class: section, children: texts_default.decisions.window.web }),
     /* @__PURE__ */ a3("ul", { children: [
       approach && /* @__PURE__ */ a3("li", { class: box4, children: [
         /* @__PURE__ */ a3(Who, { words: approach.words }),
-        /* @__PURE__ */ a3(Texts, { texts: [["Comment", approach.comment], ["Answers", approach.answers]] }),
+        /* @__PURE__ */ a3(Texts, { named: [[texts_default.decisions.comment, approach.comment], [texts_default.decisions.answers, approach.answers]] }),
         /* @__PURE__ */ a3(Fold, { title: `The approach, version ${approach.version}`, blocks: approach.text })
       ] }, "approach"),
       answered2.map(({ words: words2, at: at5, question: question2, answer: answer3, reason }, index) => /* @__PURE__ */ a3("li", { class: box4, children: [
         /* @__PURE__ */ a3(Who, { words: words2, at: at5 }),
-        /* @__PURE__ */ a3(Texts, { texts: [["Question", question2], ["Answer", answer3], ["Reason", reason]] })
+        /* @__PURE__ */ a3(Texts, { named: [[texts_default.decisions.question, question2], [texts_default.decisions.answer, answer3], [texts_default.decisions.reason, reason]] })
       ] }, index)),
       reviewed2.map(({ words: words2, at: at5, changes: changes2, reason }, index) => /* @__PURE__ */ a3("li", { class: box4, children: [
         /* @__PURE__ */ a3(Who, { words: words2, at: at5 }),
-        /* @__PURE__ */ a3(Texts, { texts: [["Changes", changes2], ["Reason", reason]] })
+        /* @__PURE__ */ a3(Texts, { named: [[texts_default.decisions.changes, changes2], [texts_default.decisions.reason, reason]] })
       ] }, `review ${index}`))
     ] })
   ] });
@@ -7128,7 +8936,7 @@ function Panel({ name: name8, given, id, tab: tab2, isCurrent, children }) {
 }
 
 // src/details.tsx
-var NO_ANSWER4 = "The server did not answer.";
+var NO_ANSWER4 = texts_default.connection.no_answer.web;
 function TaskSheet({ frame: frame2, project: project2, place: place9, view, isCurrent, task: task3, sections, overview, cards: cards2 }) {
   const isStopped = project2.state === "stopped";
   const items2 = new Map(sections?.flatMap(({ open: open9, finished: finished3 }) => [...open9, ...finished3]).map((item5) => [item5.task, item5]));
@@ -7156,17 +8964,17 @@ function TaskSheet({ frame: frame2, project: project2, place: place9, view, isCu
   const isHere = (need2) => !!need2.about && need2.tasks.includes(task3);
   const handed2 = overview?.with_architect.find(isHere);
   const need = handed2 ?? cards2.find(({ need: need2, result: result3 }) => !result3 && isHere(need2))?.need;
-  const notice5 = isGone ? `This task is not in the plan any more.${item4 ? " You see what was known last." : ""}` : isStopped ? "The project is stopped. Start it to see how this task goes." : isNewer ? "This task was changed while you were reading. You see its newest text." : "";
+  const notice5 = isGone ? `This task is not in the plan any more.${item4 ? " You see what was known last." : ""}` : isStopped ? texts_default.details.stopped.web : isNewer ? texts_default.details.task_changed.web : "";
   const actions2 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "alert", children: problem9 && `The details could not be read. ${problem9}` }, "problem"),
     /* @__PURE__ */ a3("p", { class: COLORS.quiet, role: "status", children: notice5 }, "notice"),
-    problem9 && canRead && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" }, "again"),
+    problem9 && canRead && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: texts_default.buttons.try_again }, "again"),
     !isGone && need && /* @__PURE__ */ a3(Decide, { project: project2.id, view, need, isHanded: !!handed2 })
   ] });
   if (!item4) {
-    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "needs_instructions", name: "Task", actions: actions2, content: content6, children: [
+    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "needs_instructions", name: texts_default.details.title.web, actions: actions2, content: content6, children: [
       /* @__PURE__ */ a3("h1", { class: title2, children: /* @__PURE__ */ a3(TaskNumber, { task: task3 }) }),
-      !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The task is not here yet." })
+      !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.details.not_here.web })
     ] });
   }
   const [, StateIcon] = SIGNS[item4.icon];
@@ -7186,13 +8994,13 @@ function TaskSheet({ frame: frame2, project: project2, place: place9, view, isCu
   const tabsOf = (details2) => {
     const tabs = [{
       key: "overview",
-      name: "Overview",
+      name: texts_default.details.overview_tab.web,
       content: /* @__PURE__ */ a3($, { children: [
-        /* @__PURE__ */ a3(Text, { name: "Decision of the worker", blocks: details2.decision }),
+        /* @__PURE__ */ a3(Text, { name: texts_default.details.decision_of_worker, blocks: details2.decision }),
         /* @__PURE__ */ a3(
           Text,
           {
-            name: details2.has_failed ? "Why it failed" : "Summary",
+            name: details2.has_failed ? texts_default.details.why_it_failed.web : texts_default.details.summary.web,
             blocks: details2.summary,
             note: details2.result
           }
@@ -7200,23 +9008,23 @@ function TaskSheet({ frame: frame2, project: project2, place: place9, view, isCu
         /* @__PURE__ */ a3(Suggestions, { of: details2.suggestions }),
         /* @__PURE__ */ a3(DecidedByAgents, { details: details2 }),
         isCut && /* @__PURE__ */ a3("section", { class: part, children: [
-          /* @__PURE__ */ a3("h2", { class: section, children: "Title" }),
+          /* @__PURE__ */ a3("h2", { class: section, children: texts_default.details.task_title.web }),
           /* @__PURE__ */ a3("p", { class: "can-select", children: item4.title })
         ] }),
-        /* @__PURE__ */ a3(Text, { name: "Description", blocks: details2.description }),
-        list9("Needs", details2.waits_for),
-        list9("Needed by", details2.needed_by),
-        /* @__PURE__ */ a3(More, { details: details2, children: details2.group && list9("One worker does these together", details2.group.tasks) })
+        /* @__PURE__ */ a3(Text, { name: texts_default.task.description, blocks: details2.description }),
+        list9(texts_default.task_links.needs, details2.waits_for),
+        list9(texts_default.task_links.needed_by, details2.needed_by),
+        /* @__PURE__ */ a3(More, { details: details2, children: details2.group && list9(texts_default.task_links.together.web, details2.group.tasks) })
       ] })
     }];
     if (reading) {
       tabs.push({
         key: "work",
-        name: "Work",
+        name: texts_default.details.work_tab.web,
         panel: output4,
         content: /* @__PURE__ */ a3($, { children: [
           details2.steps.length > 0 && /* @__PURE__ */ a3("section", { class: part, children: [
-            /* @__PURE__ */ a3("h2", { class: section, children: "Steps" }),
+            /* @__PURE__ */ a3("h2", { class: section, children: texts_default.output.steps }),
             /* @__PURE__ */ a3(
               Steps,
               {
@@ -7240,19 +9048,19 @@ function TaskSheet({ frame: frame2, project: project2, place: place9, view, isCu
     if (details2.specification.length > 0) {
       tabs.push({
         key: "instructions",
-        name: "Instructions",
+        name: texts_default.task.instructions,
         content: /* @__PURE__ */ a3(Markdown, { blocks: details2.specification })
       });
     }
     return tabs;
   };
-  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: item4.icon, name: "Task", actions: actions2, top: top5, isFilled: !!details, content: content6, children: [
-    !details && !problem9 && canRead && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Reading the details..." }),
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: item4.icon, name: texts_default.details.title.web, actions: actions2, top: top5, isFilled: !!details, content: content6, children: [
+    !details && !problem9 && canRead && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.details.reading.web }),
     details && // Another task begins with its own tab, at the top, and its output at the end.
     /* @__PURE__ */ a3(
       Tabs,
       {
-        label: "Details of the task",
+        label: texts_default.details.label.web,
         name: `task ${project2.id} ${task3}`,
         tabs: tabsOf(details),
         first: details.is_running ? "work" : "overview"
@@ -7263,19 +9071,19 @@ function TaskSheet({ frame: frame2, project: project2, place: place9, view, isCu
 }
 var stateOf2 = (index, done2) => index < done2 ? "done" : index === done2 ? "now" : "open";
 var DECIDE = {
-  question: "Answer",
-  approach: "Look at the approach",
-  review: "Review",
-  work: "Try again or cancel"
+  question: texts_default.buttons.answer,
+  approach: texts_default.details.look_at_approach_button.web,
+  review: texts_default.details.review_button.web,
+  work: texts_default.details.try_again_or_cancel_button.web
 };
 function Decide({ project: project2, view, need, isHanded }) {
   const to = sheetOf(project2, need);
   const name8 = need.about && DECIDE[need.about.type];
-  if (!to || !name8) return /* @__PURE__ */ a3("p", { class: COLORS.warning, children: "You decide about this in the TUI." });
+  if (!to || !name8) return /* @__PURE__ */ a3("p", { class: COLORS.warning, children: texts_default.details.decide_in_tui.web });
   const [, KindIcon] = SIGNS[need.icon];
   return /* @__PURE__ */ a3("button", { class: `${key} ${isHanded ? "" : decide}`, type: "button", onClick: () => goOver({ ...to, view }), children: [
     /* @__PURE__ */ a3(KindIcon, {}),
-    isHanded ? "The architect decides" : name8
+    isHanded ? texts_default.architect.decides_button.web : name8
   ] });
 }
 function Tasks({ name: name8, tasks: tasks2, items: items2, canShow, onShow }) {
@@ -7307,7 +9115,7 @@ function Text({ name: name8, blocks, note: note6 }) {
 function Suggestions({ of }) {
   if (of.length === 0) return null;
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    /* @__PURE__ */ a3("h2", { class: section, children: "Suggestions for the documentation" }),
+    /* @__PURE__ */ a3("h2", { class: section, children: texts_default.details.suggestions }),
     of.map(({ title: title12, details }, index) => /* @__PURE__ */ a3("div", { class: box4, children: [
       /* @__PURE__ */ a3("h3", { class: `can-select ${item}`, children: title12 }),
       /* @__PURE__ */ a3(Markdown, { blocks: details })
@@ -7317,11 +9125,11 @@ function Suggestions({ of }) {
 function More({ details: { images: images4, model, group }, children }) {
   return /* @__PURE__ */ a3($, { children: [
     images4.length > 0 && /* @__PURE__ */ a3("section", { class: part, children: [
-      /* @__PURE__ */ a3("h2", { class: section, children: images4.length === 1 ? "Image" : "Images" }),
+      /* @__PURE__ */ a3("h2", { class: section, children: images4.length === 1 ? texts_default.task.image.web : texts_default.task.images }),
       /* @__PURE__ */ a3("ul", { children: images4.map((name8, index) => /* @__PURE__ */ a3("li", { class: "can-select", children: name8 }, index)) })
     ] }),
     model && /* @__PURE__ */ a3("section", { class: part, children: [
-      /* @__PURE__ */ a3("h2", { class: section, children: "Model" }),
+      /* @__PURE__ */ a3("h2", { class: section, children: texts_default.details.model.web }),
       /* @__PURE__ */ a3("p", { class: "can-select", children: model })
     ] }),
     children,
@@ -7370,12 +9178,12 @@ function FailedSheet(props) {
   const failure = last2.current;
   const now2 = wordsOf(work2, sections);
   const { isSending, isOver: isOver2, canSend, notice: notice5, problem: problem9, send: send4 } = useDecision(props, !!open9, {
-    stopped: "The project is stopped. Start it to decide about this work.",
+    stopped: texts_default.deciding.stopped_work.web,
     over: `This work does not wait for your decision any more.${now2 ? ` Its state now: ${now2}.` : ""}`,
-    noAnswer: "The server did not answer. Try again."
+    noAnswer: texts_default.connection.no_answer_try_again.web
   });
   if (!failure) {
-    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "failed", name: "Failed", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The failed work is not here yet." }) });
+    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "failed", name: texts_default.failed.title.web, actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.failed.not_here.web }) });
   }
   const about9 = { type: "work", id: work2 };
   const target = { project: project2.id, work: work2 };
@@ -7384,24 +9192,24 @@ function FailedSheet(props) {
   const cancel = () => send4(about9, "Cancelled", { type: "cancel_work", ...target }, () => {
   });
   const isAsking = isCurrent && !notice5 && isCancelling;
-  const why2 = !isCurrent ? "You can decide when the page is connected." : notice5 || (isCancelling ? `Cancel the work on ${nameOf4(failure)}? Its branch is kept.` : "");
+  const why2 = !isCurrent ? texts_default.deciding.not_connected.web : notice5 || (isCancelling ? `Cancel the work on ${nameOf4(failure)}? Its branch is kept.` : "");
   const buttons2 = isCancelling ? /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setCancelling(false), children: "No, keep it" }, "no"),
-    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: cancel, children: isSending ? "Sending..." : "Yes, cancel it" }, "yes")
+    /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setCancelling(false), children: texts_default.questions.no_keep }, "no"),
+    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: cancel, children: isSending ? texts_default.buttons.sending.web : texts_default.questions.yes_cancel }, "yes")
   ] }) : /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: () => setCancelling(true), children: "Cancel the work" }, "cancel"),
-    /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend, onClick: retry, children: isSending ? "Sending..." : "Try again" }, "retry")
+    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: () => setCancelling(true), children: texts_default.buttons.cancel_work }, "cancel"),
+    /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend, onClick: retry, children: isSending ? texts_default.buttons.sending.web : texts_default.buttons.try_again }, "retry")
   ] });
   const actions2 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem9 }, "problem"),
     /* @__PURE__ */ a3("p", { class: isAsking ? COLORS.bad : COLORS.quiet, role: "status", children: why2 }, "why"),
     !isOver2 && buttons2
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "failed", name: "Failed", actions: actions2, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "failed", name: texts_default.failed.title.web, actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { class: title2, children: /* @__PURE__ */ a3(WorkTitle, { title: failure.from, tasks: failure.tasks }) }),
-    failure.reason.length > 0 ? /* @__PURE__ */ a3(Text, { name: "Why it failed", blocks: failure.reason }) : /* @__PURE__ */ a3("section", { class: part, children: [
-      /* @__PURE__ */ a3("h2", { class: section, children: "Why it failed" }),
-      /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The reason is not known." })
+    failure.reason.length > 0 ? /* @__PURE__ */ a3(Text, { name: texts_default.details.why_it_failed.web, blocks: failure.reason }) : /* @__PURE__ */ a3("section", { class: part, children: [
+      /* @__PURE__ */ a3("h2", { class: section, children: texts_default.details.why_it_failed.web }),
+      /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.failed.no_reason.web })
     ] }),
     /* @__PURE__ */ a3(
       LastOutput,
@@ -7626,7 +9434,7 @@ function FileTree({ project: project2, root, scroller: scroller3, folder: folder
       ref: all7,
       class: tree,
       role: "tree",
-      "aria-label": "Files",
+      "aria-label": texts_default.places.files.web,
       style: { height: `${rows5.length * height}px` },
       onKeyDown,
       onFocusIn: ({ target }) => {
@@ -7860,7 +9668,7 @@ function ColumnPart(props) {
             ref: all7,
             class: rows,
             role: "tree",
-            "aria-label": name8 || "Files",
+            "aria-label": name8 || texts_default.places.files.web,
             style: { height: `${rows5.length * height}px` },
             onKeyDown,
             onFocusIn: ({ target }) => {
@@ -7947,9 +9755,9 @@ function FileContent({ project: project2, path: path3, view, line: line9, lastLi
       }
     );
     return /* @__PURE__ */ a3($, { children: [
-      /* @__PURE__ */ a3("div", { class: `${switch2} ${choice}`, role: "group", "aria-label": "How to show this file", children: [
-        isMarkdown ? button8("Formatted", false) : button8("Picture", false),
-        button8("Source", true)
+      /* @__PURE__ */ a3("div", { class: `${switch2} ${choice}`, role: "group", "aria-label": texts_default.files.how_to_show.web, children: [
+        isMarkdown ? button8(texts_default.files.formatted_button.web, false) : button8(texts_default.files.picture_button.web, false),
+        button8(texts_default.files.source_button.web, true)
       ] }),
       isSource ? source : drawn.type === "markdown" ? /* @__PURE__ */ a3("div", { class: document2, children: /* @__PURE__ */ a3(Markdown, { blocks: drawn.blocks, file: here2 }) }) : /* @__PURE__ */ a3(WholePicture, { here: here2, size: size2 })
     ] });
@@ -7958,7 +9766,7 @@ function FileContent({ project: project2, path: path3, view, line: line9, lastLi
   return /* @__PURE__ */ a3("div", { class: about4, children: [
     /* @__PURE__ */ a3("p", { children: sentenceOf(content6) }),
     size2 !== null && content6.type !== "text" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: sizeOf(size2) }),
-    content6.type === "missing" && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onBack, children: "Show all files" })
+    content6.type === "missing" && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onBack, children: texts_default.files.show_all_button.web })
   ] });
 }
 function WholePicture({ here: here2, size: size2 }) {
@@ -7970,11 +9778,11 @@ function WholePicture({ here: here2, size: size2 }) {
 function sentenceOf(content6) {
   switch (content6.type) {
     case "text":
-      return "This file is empty.";
+      return texts_default.files.empty_file.web;
     case "too_large":
-      return "This file is too large to show.";
+      return texts_default.files.too_large.web;
     case "binary":
-      return "This file is neither text nor an image.";
+      return texts_default.files.binary.web;
     case "link":
       return /* @__PURE__ */ a3($, { children: [
         "This is a symbolic link to ",
@@ -7988,7 +9796,7 @@ function sentenceOf(content6) {
         "."
       ] });
     case "missing":
-      return "This file is not on the branch choreographer/integration, or not any more.";
+      return texts_default.files.missing.web;
   }
 }
 var FRAMES = 5;
@@ -8054,7 +9862,7 @@ function CodeLines({ lines: lines5, first: first5 = NaN, last: last2 = NaN, onAs
             },
             start2
           )),
-          !isComplete && /* @__PURE__ */ a3("div", { ref: end3, class: end, children: "More lines follow..." })
+          !isComplete && /* @__PURE__ */ a3("div", { ref: end3, class: end, children: texts_default.files.more_lines.web })
         ]
       }
     ),
@@ -8135,8 +9943,8 @@ function SearchField({ field: field3, text: text15, onChange, onDown, onEnter })
         class: input,
         type: "text",
         role: "searchbox",
-        "aria-label": "Find files",
-        placeholder: "Find files",
+        "aria-label": texts_default.files.find_button.web,
+        placeholder: texts_default.files.find_button.web,
         value: text15,
         autocomplete: "off",
         autocapitalize: "none",
@@ -8152,7 +9960,7 @@ function SearchField({ field: field3, text: text15, onChange, onDown, onEnter })
       {
         class: clear,
         type: "button",
-        "aria-label": "Clear",
+        "aria-label": texts_default.files.clear_button.web,
         onMouseDown: (event) => event.preventDefault(),
         onClick: (event) => {
           onChange("");
@@ -8215,7 +10023,7 @@ function FoundFiles({ files: files4, leftOut, text: text15, field: field3, scrol
         ref: all7,
         class: found,
         role: "list",
-        "aria-label": "Found files",
+        "aria-label": texts_default.files.found.web,
         style: { height: `${found2.length * height}px` },
         onKeyDown,
         children: near2.map(({ row: row13, at: at5 }) => /* @__PURE__ */ a3("div", { role: "listitem", "aria-posinset": at5 + 1, "aria-setsize": found2.length, children: /* @__PURE__ */ a3(
@@ -8234,7 +10042,7 @@ function FoundFiles({ files: files4, leftOut, text: text15, field: field3, scrol
       }
     ),
     /* @__PURE__ */ a3("div", { role: "status", children: [
-      found2.length === 0 && /* @__PURE__ */ a3("p", { class: hint2, children: "No file has this in its path." }),
+      found2.length === 0 && /* @__PURE__ */ a3("p", { class: hint2, children: texts_default.files.nothing_found.web }),
       leftOut > 0 && /* @__PURE__ */ a3("p", { class: hint2, children: [
         "The list of files is incomplete: ",
         leftOut.toLocaleString("en"),
@@ -8418,7 +10226,7 @@ var Outbox = class extends Store {
     this.told = draft.told.map(({ images: images4 = [], ...one }) => {
       if (one.phase === "sending") return { ...one, images: images4, phase: "unknown" };
       if (one.phase !== "waiting") return { ...one, images: images4 };
-      return { ...one, images: images4, phase: "failed", problem: "The page was closed before that." };
+      return { ...one, images: images4, phase: "failed", problem: texts_default2.conversation.closed_before_sending.web };
     });
     void this.restore();
   }
@@ -8589,7 +10397,7 @@ var Outbox = class extends Store {
       if (!blob) return failed9(`${image5.name} is not there any more.`);
       try {
         const answer3 = await sendImage(this.project, image5.name, blob);
-        if (answer3.type !== "uploaded") return failed9(problemIn(answer3)?.[1] ?? "The server gave an unexpected answer.");
+        if (answer3.type !== "uploaded") return failed9(problemIn(answer3)?.[1] ?? texts_default2.connection.unexpected_answer.web);
         tokens.push(answer3.token);
         named2.push({ ...image5, name: answer3.name });
       } catch {
@@ -8626,7 +10434,7 @@ function outboxOf(project2, to = "planner") {
 var outboxAt = (project2, { isIdeas, idea }) => outboxOf(project2, isIdeas ? idea : void 0);
 
 // src/reading-files.ts
-var whyNot = (answer3) => (answer3 && problemIn(answer3)?.[1]) ?? "The server did not answer.";
+var whyNot = (answer3) => (answer3 && problemIn(answer3)?.[1]) ?? texts_default2.connection.no_answer.web;
 function useFileList(project2, sections, canRead) {
   const [read4, setRead] = s2({});
   const [attempt, setAttempt] = s2(0);
@@ -8794,13 +10602,13 @@ function FilesPage(props) {
   ] });
   const fileName = path3 === void 0 ? "" : read4.file?.name ?? path3.replace(/\p{C}/gu, "�");
   const [name8, above5] = [nameIn(fileName), parentOf(fileName)];
-  const back2 = { label: from ? `Back to the ${from}` : "Back to all files", onBack: () => goUpTo(itsFolder) };
+  const back2 = { label: from ? `Back to the ${from}` : texts_default.files.back_button.web, onBack: () => goUpTo(itsFolder) };
   const onAsk = hasNoBranch || read4.file?.content.type === "missing" ? void 0 : () => askAbout();
-  const note6 = isFromReview && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Only merged work, without the changes under review." });
+  const note6 = isFromReview && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.files.only_merged.web });
   const filePart = hasFile && /* @__PURE__ */ a3(FilePart, { name: `file ${id} ${path3}`, line: line9, ...{ content: content6, isActive, isBeside }, old: isBeside ? "" : old4, children: [
     !isBeside && listProblem,
     !list9.problem && read4.problem && isCurrent && /* @__PURE__ */ a3(Problem2, { text: `This file could not be read. ${read4.problem}`, onAgain: readAgain }),
-    hasNoBranch ? /* @__PURE__ */ a3("p", { class: hint, children: "The files appear here after the first merged work." }) : read4.file ? /* @__PURE__ */ a3(
+    hasNoBranch ? /* @__PURE__ */ a3("p", { class: hint, children: texts_default.files.no_branch.web }) : read4.file ? /* @__PURE__ */ a3(
       FileContent,
       {
         ...{ path: path3, line: line9, lastLine, isFromReview, view },
@@ -8838,7 +10646,7 @@ function FilesPage(props) {
         state: above5 ? /* @__PURE__ */ a3(ShortName, { name: above5 }) : project2 ? nameOf2(project2) : status2[1],
         status: status2,
         back: back2,
-        own: onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : void 0,
+        own: onAsk ? { label: texts_default.files.ask_planner_button.web, Icon: CommentIcon, onPress: onAsk } : void 0,
         runs: project2?.state === "paused" ? project2 : void 0,
         limits: /* @__PURE__ */ a3(LimitsButton, { windows: limits2, place: { ...here2, ...place9 }, isOld: areLimitsOld }),
         children: note6
@@ -8878,9 +10686,9 @@ function FilesPage(props) {
           filePart
         ] })
       ] }) : /* @__PURE__ */ a3("div", { ref: tree2, class: `${list3} ${old4}`, inert: hasFile || isSearching, children: [
-        isStopped && /* @__PURE__ */ a3("p", { class: hint, children: "This project is stopped. Start it to see its files." }),
+        isStopped && /* @__PURE__ */ a3("p", { class: hint, children: texts_default.files.stopped.web }),
         !isStopped && listProblem,
-        !isStopped && hasNoBranch && /* @__PURE__ */ a3("p", { class: hint, children: "The files appear here after the first merged work." }),
+        !isStopped && hasNoBranch && /* @__PURE__ */ a3("p", { class: hint, children: texts_default.files.no_branch.web }),
         !isStopped && files4 && /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3(
             FileTree,
@@ -8905,9 +10713,12 @@ function FilesPage(props) {
     ] })
   ] });
 }
-var VIEWS2 = [["tree", "Tree", TreeIcon], ["columns", "Columns", ColumnsIcon]];
+var VIEWS2 = [
+  ["tree", texts_default.files.tree_button.web, TreeIcon],
+  ["columns", texts_default.files.columns_button.web, ColumnsIcon]
+];
 function FilesSwitch({ view, onChoose }) {
-  return /* @__PURE__ */ a3("div", { class: switch2, role: "group", "aria-label": "Views", children: VIEWS2.map(([one, name8, ViewIcon]) => /* @__PURE__ */ a3("button", { class: link5, type: "button", "aria-pressed": one === view, "aria-label": name8, title: name8, onClick: () => onChoose(one), children: [
+  return /* @__PURE__ */ a3("div", { class: switch2, role: "group", "aria-label": texts_default.views.label.web, children: VIEWS2.map(([one, name8, ViewIcon]) => /* @__PURE__ */ a3("button", { class: link5, type: "button", "aria-pressed": one === view, "aria-label": name8, title: name8, onClick: () => onChoose(one), children: [
     /* @__PURE__ */ a3(ViewIcon, {}),
     /* @__PURE__ */ a3("span", { class: word2, children: name8 })
   ] }, one)) });
@@ -8920,13 +10731,13 @@ function FileTitle({ name: name8, above: above5, label: label3, onBack, onAsk, c
       above5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: /* @__PURE__ */ a3(ShortName, { name: above5 }) }),
       children
     ] }),
-    onAsk && /* @__PURE__ */ a3("button", { class: `${small} ${ask3}`, type: "button", onClick: onAsk, children: "Ask the planner" })
+    onAsk && /* @__PURE__ */ a3("button", { class: `${small} ${ask3}`, type: "button", onClick: onAsk, children: texts_default.files.ask_planner_button.web })
   ] });
 }
 function Problem2({ text: text15, onAgain }) {
   return /* @__PURE__ */ a3("div", { class: problem4, children: [
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: text15 }),
-    /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onAgain, children: "Try again" })
+    /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onAgain, children: texts_default.buttons.try_again })
   ] });
 }
 function FilePart({ name: name8, line: line9, content: content6, isActive, isBeside, old: old4, children }) {
@@ -8949,27 +10760,27 @@ function FreshSheet(props) {
   if (question2) last2.current = question2;
   const canStart = !!question2 && project2.state !== "paused";
   const { isSending, isOver: isOver2, canSend, notice: notice5, problem: problem9, send: send4 } = useDecision({ ...props, isCurrent }, canStart, {
-    stopped: "The project is stopped. Start it to let the planner start fresh.",
+    stopped: texts_default.start_fresh.stopped.web,
     over: whyNot2(project2, session),
-    noAnswer: "The server did not answer. Look at the conversation, and try again."
+    noAnswer: texts_default.start_fresh.no_answer.web
   });
   const start2 = () => send4(void 0, "", { type: "start_fresh", project: project2.id }, () => {
   });
   const actions2 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem9 }, "problem"),
-    /* @__PURE__ */ a3("p", { class: COLORS.quiet, role: "status", children: isCurrent ? notice5 : "You can decide when the page is connected." }, "why"),
+    /* @__PURE__ */ a3("p", { class: COLORS.quiet, role: "status", children: isCurrent ? notice5 : texts_default.deciding.not_connected.web }, "why"),
     !isOver2 && /* @__PURE__ */ a3($, { children: [
-      /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: frame2.onLeave, children: "No, go on" }, "no"),
-      /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend, onClick: start2, children: isSending ? "Sending..." : "Yes, start fresh" }, "yes")
+      /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: frame2.onLeave, children: texts_default.questions.no_go_on }, "no"),
+      /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend, onClick: start2, children: isSending ? texts_default.buttons.sending.web : texts_default.questions.yes_start_fresh }, "yes")
     ] })
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "fresh", name: "Start fresh", actions: actions2, children: /* @__PURE__ */ a3("p", { children: last2.current }) });
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "fresh", name: texts_default.start_fresh.title.web, actions: actions2, children: /* @__PURE__ */ a3("p", { children: last2.current }) });
 }
 function whyNot2({ state: state9 }, session) {
-  if (state9 === "paused") return "The project is paused. Resume it to let the planner start fresh.";
+  if (state9 === "paused") return texts_default.start_fresh.paused.web;
   if (session?.type === "waits") return `${session.words}.`;
-  if (session?.type === "starts_fresh") return "The planner starts fresh now.";
-  return "The planner cannot start fresh now.";
+  if (session?.type === "starts_fresh") return texts_default.start_fresh.starts.web;
+  return texts_default.start_fresh.impossible.web;
 }
 
 // src/view.ts
@@ -9767,7 +11578,7 @@ function GraphPage({ isOpen: isOpen2, hasKeys, isReplaced: isReplaced2, project:
     ViewPart,
     {
       ...{ isOpen: isOpen2, hasKeys, isReplaced: isReplaced2, project: project2 },
-      name: "Graph",
+      name: texts_default.views.graph.web,
       canSwipe: mode === "rows",
       onKey: (event) => onKey.current?.(event),
       children: /* @__PURE__ */ a3(Graph, { ...props, ...{ project: project2, onKey, mode }, onMode: choose })
@@ -9786,7 +11597,7 @@ function useArrangement(project2, mark6, finished3, canRead) {
   const [attempt, setAttempt] = s2(0);
   y2(() => {
     if (!canRead || mark6 === void 0) return;
-    return ask({ type: "read_graph", project: project2, finished: finished3 }, (answer3) => setRead((last2) => answer3?.type === "graph" ? { graph: answer3.graph, hasFinished: finished3 } : { ...last2, problem: (answer3 && problemIn(answer3)?.[1]) ?? "The server did not answer." }));
+    return ask({ type: "read_graph", project: project2, finished: finished3 }, (answer3) => setRead((last2) => answer3?.type === "graph" ? { graph: answer3.graph, hasFinished: finished3 } : { ...last2, problem: (answer3 && problemIn(answer3)?.[1]) ?? texts_default.connection.no_answer.web }));
   }, [project2, mark6, finished3, canRead, attempt]);
   return [read4, () => setAttempt((last2) => last2 + 1)];
 }
@@ -9828,7 +11639,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
   };
   const count7 = heard.sections?.reduce((sum2, one) => sum2 + one.finished.filter(({ task: task3 }) => task3 !== null).length, 0);
   const isReading = finished3 !== read4.hasFinished;
-  const text15 = isStopped ? "The project is stopped. Start it to see its tasks." : graph ? graph.boxes.length === 0 && (read4.hasFinished || !count7 ? "There are no tasks yet." : "All tasks are finished.") : !isCurrent ? "The graph is here as soon as the page is connected." : !read4.problem && "Reading the graph...";
+  const text15 = isStopped ? texts_default.plan.stopped.web : graph ? graph.boxes.length === 0 && (read4.hasFinished || !count7 ? texts_default.plan.empty.web : texts_default.graph.all_finished.web) : !isCurrent ? texts_default.graph.not_connected.web : !read4.problem && texts_default.graph.reading.web;
   const chosenOne = selected3 === void 0 ? void 0 : shown.get(keyOf4(selected3, null));
   const around = { behind: behind3, top: top5, low: low2 };
   const modeProps = {
@@ -9860,7 +11671,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
         /* @__PURE__ */ a3(
           Round,
           {
-            name: other2 === "rows" ? "Show one task per row" : "Show from left to right",
+            name: other2 === "rows" ? texts_default.graph.as_rows_button.web : texts_default.graph.as_boxes_button.web,
             onClick: () => onMode(other2),
             children: other2 === "rows" ? /* @__PURE__ */ a3(RowsIcon, {}) : /* @__PURE__ */ a3(GraphIcon, {})
           }
@@ -9871,15 +11682,15 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
           "The graph could not be read. ",
           read4.problem
         ] }),
-        /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" })
+        /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: texts_default.buttons.try_again })
       ] })
     ] }),
     text15 && /* @__PURE__ */ a3("p", { class: `${empty2} ${COLORS.quiet}`, role: "status", children: text15 }),
     /* @__PURE__ */ a3("div", { ref: low2, class: low, children: [
       mode === "boxes" && graph && graph.boxes.length > 0 && /* @__PURE__ */ a3("div", { ref: buttons2, class: zoom2, children: [
-        /* @__PURE__ */ a3(Round, { name: "Zoom in", onClick: () => handle.current?.zoomBy?.(STEP2), children: /* @__PURE__ */ a3(PlusIcon, {}) }),
-        /* @__PURE__ */ a3(Round, { name: "Zoom out", onClick: () => handle.current?.zoomBy?.(1 / STEP2), children: /* @__PURE__ */ a3(MinusIcon, {}) }),
-        /* @__PURE__ */ a3(Round, { name: "Show all", onClick: () => handle.current?.showAll?.(), children: /* @__PURE__ */ a3(AllIcon, {}) })
+        /* @__PURE__ */ a3(Round, { name: texts_default.graph.zoom_in_button, onClick: () => handle.current?.zoomBy?.(STEP2), children: /* @__PURE__ */ a3(PlusIcon, {}) }),
+        /* @__PURE__ */ a3(Round, { name: texts_default.graph.zoom_out_button, onClick: () => handle.current?.zoomBy?.(1 / STEP2), children: /* @__PURE__ */ a3(MinusIcon, {}) }),
+        /* @__PURE__ */ a3(Round, { name: texts_default.graph.show_all_button, onClick: () => handle.current?.showAll?.(), children: /* @__PURE__ */ a3(AllIcon, {}) })
       ] }),
       /* @__PURE__ */ a3("div", { ref: bottom2, class: bottom, "aria-live": "polite", children: chosenOne && /* @__PURE__ */ a3(Chosen, { project: project2, task: selected3, ...chosenOne, related }) })
     ] })
@@ -10168,7 +11979,7 @@ function Chosen({ project: project2, task: task3, item: item4, section: section3
       milestone5 && /* @__PURE__ */ a3("span", { class: COLORS.quiet, children: milestone5 }),
       /* @__PURE__ */ a3("span", { class: `${does} ${colorOf(icon2)}`, children: state9 }),
       /* @__PURE__ */ a3(Legend, { related }),
-      /* @__PURE__ */ a3("span", { class: more3, children: "Details ›" })
+      /* @__PURE__ */ a3("span", { class: more3, children: texts_default.graph.details_button.web })
     ] })
   ] });
 }
@@ -10416,7 +12227,7 @@ var report2 = "message_report";
 // src/handed-over.tsx
 var TOO_SOON = 500;
 var decidingSince = (state9) => state9?.type === "deciding" ? state9.since : void 0;
-var decidingWords = (project2) => project2 && startsRuns(project2) ? "The architect decides this" : "Waiting for the architect";
+var decidingWords = (project2) => project2 && startsRuns(project2) ? texts_default.architect.decides : texts_default.architect.waiting;
 function useArchitect({ project: project2, state: state9, what: what2, about: about9, isThere, decision: decision2 }) {
   const { canSend, isStaying, stay } = decision2;
   const since = decidingSince(state9);
@@ -10428,8 +12239,8 @@ function useArchitect({ project: project2, state: state9, what: what2, about: ab
   };
   const isAsking = asked !== void 0 && asked.since === since;
   const question2 = isAsking && /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "alert", children: "Take this back? The architect also has something else to decide or to answer here, and that stops, too." }, "ask"),
-    /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setAsked(void 0), children: "No, wait for it" }, "wait"),
+    /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "alert", children: texts_default.questions.take_back }, "ask"),
+    /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setAsked(void 0), children: texts_default.questions.no_wait }, "wait"),
     /* @__PURE__ */ a3(
       "button",
       {
@@ -10437,7 +12248,7 @@ function useArchitect({ project: project2, state: state9, what: what2, about: ab
         type: "button",
         disabled: !canSend,
         onClick: () => Date.now() - asked.at > TOO_SOON && takeBack(),
-        children: "Yes, stop all of it"
+        children: texts_default.questions.yes_take_back
       },
       "stop"
     )
@@ -10450,7 +12261,7 @@ function useArchitect({ project: project2, state: state9, what: what2, about: ab
         type: "button",
         disabled: !canSend,
         onClick: () => void stay(about9, { type: "hand_over", project: project2.id, what: what2 }),
-        children: isStaying ? "Sending..." : "Let the architect decide"
+        children: isStaying ? texts_default.buttons.sending.web : texts_default.buttons.hand_over
       },
       "architect"
     );
@@ -10466,7 +12277,7 @@ function useArchitect({ project: project2, state: state9, what: what2, about: ab
         type: "button",
         disabled: !canSend,
         onClick: () => stopsMore ? setAsked({ since, at: Date.now() }) : takeBack(),
-        children: isStaying ? "Sending..." : "Take it back"
+        children: isStaying ? texts_default.buttons.sending.web : texts_default.buttons.take_back
       }
     )
   ] }, "architect");
@@ -10486,7 +12297,7 @@ function Outcome({ state: state9 }) {
   switch (state9?.type) {
     case "left_to_user":
       return /* @__PURE__ */ a3("section", { class: advice2, children: [
-        /* @__PURE__ */ a3("h2", { class: label, children: "The architect leaves this to you" }),
+        /* @__PURE__ */ a3("h2", { class: label, children: texts_default.question_pane.left_to_you }),
         /* @__PURE__ */ a3(Markdown, { blocks: state9.advice })
       ] });
     case "failed":
@@ -10497,11 +12308,11 @@ function Outcome({ state: state9 }) {
 }
 function WhereDecided({ state: state9, chat: chat2 }) {
   if (decidingSince(state9) === void 0) return null;
-  return /* @__PURE__ */ a3(PageLink, { class: `${key} ${chat}`, to: chat2, children: "Read what was decided" });
+  return /* @__PURE__ */ a3(PageLink, { class: `${key} ${chat}`, to: chat2, children: texts_default.architect.read_decision_button.web });
 }
 function AnswerLink({ to, question: question2 }) {
   const isDeciding = decidingSince(question2?.architect) !== void 0;
-  return /* @__PURE__ */ a3(PageLink, { class: `${answer} ${isDeciding ? deciding2 : ""}`, to, children: isDeciding ? "The architect decides" : "Answer" });
+  return /* @__PURE__ */ a3(PageLink, { class: `${answer} ${isDeciding ? deciding2 : ""}`, to, children: isDeciding ? texts_default.architect.decides_button.web : texts_default.conversation.answer_button });
 }
 
 // src/idea-sheet.module.css
@@ -10533,7 +12344,7 @@ function PartLinks({ place: place9, talk: talk3 }) {
   const [first5] = questions2;
   const { draft, planned: planned3 = [] } = drafted ?? {};
   const all7 = { ...place9, part: "all" };
-  return /* @__PURE__ */ a3("nav", { class: parts2, "aria-label": "Parts of the idea", children: [
+  return /* @__PURE__ */ a3("nav", { class: parts2, "aria-label": texts_default.ideas.parts.web, children: [
     first5 && /* @__PURE__ */ a3(
       PageLink,
       {
@@ -10566,9 +12377,9 @@ function IdeaSheet(props) {
   const isCurrent = props.isCurrent && !!drafted;
   const isOpen2 = !!idea && idea.status !== "closed" && idea.status !== "planned";
   const { isSending, isOver: isOver2, canSend, notice: notice5, problem: problem9, send: send4 } = useDecision({ ...props, isCurrent }, isOpen2, {
-    stopped: "The project is stopped. Start it to decide about its ideas.",
-    over: !idea ? "This idea is not in the project." : idea.status === "planned" ? "Its tasks are in the plan." : "This idea is closed.",
-    noAnswer: "The server did not answer. Look at the idea, and try again."
+    stopped: texts_default.ideas.stopped_deciding.web,
+    over: !idea ? texts_default.ideas.not_in_project.web : idea.status === "planned" ? texts_default.ideas.is_planned : texts_default.ideas.is_closed,
+    noAnswer: texts_default.ideas.no_answer.web
   });
   const draft = drafted?.draft;
   const [read4, setRead] = s2(draft?.mark);
@@ -10609,19 +12420,19 @@ function IdeaSheet(props) {
   };
   const questionsOf = {
     rest: [
-      "Let the agent decide the rest? This ends the discussion: the agent withdraws its questions, decides what is open and drafts the tasks. Nothing is in the plan yet.",
-      "No, go on",
-      "Yes, decide the rest"
+      texts_default.questions.decide_rest,
+      texts_default.questions.no_go_on,
+      texts_default.questions.yes_decide_rest
     ],
     plan: [
       `Put this draft into the plan? This ends the discussion: it adds ${tasksIn(countIn(draft?.parts ?? []))} to the plan and closes questions that are still open. Then the planner prepares the tasks.`,
-      "No, go on",
-      "Yes, put it into the plan"
+      texts_default.questions.no_go_on,
+      texts_default.questions.yes_plan_idea
     ],
-    close: ["Close this idea without tasks? You can open it again.", "No, keep it open", "Yes, close it"]
+    close: [texts_default.questions.close_idea, texts_default.questions.no_keep_open, texts_default.questions.yes_close_idea]
   };
   const [text15, no, yes] = asking ? questionsOf[asking] : [];
-  const why2 = !isCurrent ? "You can decide when the page is connected." : notice5 || (hasChanged ? "The draft has changed. Read it again before you put it into the plan." : "");
+  const why2 = !isCurrent ? texts_default.deciding.not_connected.web : notice5 || (hasChanged ? texts_default.notices.draft_changed.web : "");
   const buttons2 = asked && asking ? /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { role: "alert", children: text15 }, "ask"),
     /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setAsked(void 0), children: no }, "no"),
@@ -10646,23 +12457,23 @@ function IdeaSheet(props) {
           setRead(draft?.mark);
           start2.current?.scrollIntoView();
         },
-        children: "Read it again"
+        children: texts_default.buttons.read_again.web
       },
       "again"
-    ) : /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !canSend, onClick: () => ask5("rest"), children: isSending ? "Sending..." : "Decide the rest" }, "rest"),
-    fits && /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend || !canPlan, onClick: () => ask5("plan"), children: "Put into the plan" }, "plan")
+    ) : /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !canSend, onClick: () => ask5("rest"), children: isSending ? texts_default.buttons.sending.web : texts_default.ideas.decide_rest_button.web }, "rest"),
+    fits && /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend || !canPlan, onClick: () => ask5("plan"), children: texts_default.ideas.accept_button }, "plan")
   ] });
   const actions2 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem9 }, "problem"),
     /* @__PURE__ */ a3("p", { class: hasChanged && isCurrent ? COLORS.warning : COLORS.quiet, role: "status", children: why2 }, "why"),
     !isOver2 && buttons2
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "idea", name: "Decisions and draft", actions: actions2, content: content6, isPlaceKept: true, children: [
-    /* @__PURE__ */ a3("h1", { class: title2, children: idea?.title ?? "Idea" }),
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "idea", name: texts_default.ideas.sheet_title.web, actions: actions2, content: content6, isPlaceKept: true, children: [
+    /* @__PURE__ */ a3("h1", { class: title2, children: idea?.title ?? texts_default.ideas.unnamed.web }),
     questions2.length > 0 && /* @__PURE__ */ a3(Questions, { ...{ project: project2, place: place9, questions: questions2 } }),
-    drafted ? /* @__PURE__ */ a3(Decisions, { decisions }) : /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: talk3.problem ?? "The idea is not here yet." }),
+    drafted ? /* @__PURE__ */ a3(Decisions, { decisions }) : /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: talk3.problem ?? texts_default.ideas.not_here.web }),
     drafted && /* @__PURE__ */ a3(Draft, { place: place9, drafted, seen: seen2, start: start2 }),
-    isOpen2 && /* @__PURE__ */ a3("button", { class: `${key} ${close2}`, type: "button", disabled: !canSend, onClick: () => ask5("close"), children: "Close this idea" })
+    isOpen2 && /* @__PURE__ */ a3("button", { class: `${key} ${close2}`, type: "button", disabled: !canSend, onClick: () => ask5("close"), children: texts_default.ideas.close_button.web })
   ] });
 }
 function Questions({ project: project2, place: place9, questions: questions2 }) {
@@ -10678,7 +12489,7 @@ function Questions({ project: project2, place: place9, questions: questions2 }) 
         {
           class: `${answer2} ${needsAnswer(question2) ? "" : deciding3}`,
           to: { ...place9, question: { work: null, id: question2.id } },
-          children: needsAnswer(question2) ? "Answer" : decidingWords(project2)
+          children: needsAnswer(question2) ? texts_default.ideas.answer_button : decidingWords(project2)
         }
       )
     ] }, question2.id))
@@ -10690,7 +12501,7 @@ function Decisions({ decisions }) {
       "Decisions ",
       decisions.length > 0 && decisions.length
     ] }),
-    decisions.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Nothing is decided yet." }),
+    decisions.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.ideas.no_decisions.web }),
     /* @__PURE__ */ a3("ul", { children: decisions.map(({ text: text15, who: who2 }, index) => /* @__PURE__ */ a3("li", { class: decision, children: [
       /* @__PURE__ */ a3("span", { class: `${tick} ${COLORS.good}`, children: "✓" }),
       /* @__PURE__ */ a3(Markdown, { blocks: text15 }),
@@ -10716,7 +12527,7 @@ function Draft({ place: place9, drafted: { draft, planned: planned3 }, seen: see
           draft.misfit,
           "."
         ] }),
-        /* @__PURE__ */ a3("p", { children: "Ask the agent for a new draft." })
+        /* @__PURE__ */ a3("p", { children: texts_default.ideas.ask_for_new_draft })
       ] }) }),
       /* @__PURE__ */ a3("ul", { children: [
         draft.parts.map((part6) => /* @__PURE__ */ a3(Part3, { place: place9, part: part6, change: seen2 && changeOf(part6, seen2) }, part6.key)),
@@ -10833,7 +12644,7 @@ var question = "architect_question";
 var ended2 = "architect_ended";
 
 // src/stopping.ts
-var ENDED = "The architect has ended already, so nothing was stopped";
+var ENDED = texts_default2.notices.architect_ended;
 function stepOf2(stopping, since) {
   if (!stopping || stopping.since === since) return stopping?.step;
   if (stopping.step === "sends" || stopping.step === "stops") return void 0;
@@ -10861,7 +12672,7 @@ function ArchitectLine({ place: place9, who: who2, architectSince: since, thinks
     setStopping(sent2);
     const idea = typeof place9.idea === "number" ? place9.idea : null;
     const request2 = { type: "stop_architect", project: place9.project, idea, since: asked.since };
-    const problem9 = await carryOut(request2, "The server did not answer. Try again.");
+    const problem9 = await carryOut(request2, texts_default.connection.no_answer_try_again.web);
     setStopping((now2) => {
       if (now2 !== sent2) return now2;
       return problem9 === void 0 ? { ...sent2, step: "stops" } : { ...sent2, step: "failed", problem: problem9 };
@@ -10872,7 +12683,7 @@ function ArchitectLine({ place: place9, who: who2, architectSince: since, thinks
     since !== null && /* @__PURE__ */ a3("div", { class: `${line7} ${thinks ? `${working4} ${architect}` : ""}`, children: [
       thinks ? /* @__PURE__ */ a3(Dots, {}) : /* @__PURE__ */ a3("span", { "aria-hidden": "true", children: "○" }),
       /* @__PURE__ */ a3("p", { children: [
-        /* @__PURE__ */ a3("span", { class: text, role: "status", children: thinks ? "The architect is thinking" : "Waiting for the architect" }),
+        /* @__PURE__ */ a3("span", { class: text, role: "status", children: thinks ? texts_default.architect.thinking : texts_default.architect.waiting }),
         /* @__PURE__ */ a3(Time, { since }, since)
       ] }),
       step2 !== "asks" && /* @__PURE__ */ a3(
@@ -10880,10 +12691,10 @@ function ArchitectLine({ place: place9, who: who2, architectSince: since, thinks
         {
           class: stop4,
           type: "button",
-          "aria-label": "Stop the architect",
+          "aria-label": texts_default.architect.stop_label.web,
           disabled: isBusy,
           onClick: () => setStopping({ since, step: "asks", at: Date.now() }),
-          children: isBusy ? "Stopping..." : "Stop"
+          children: isBusy ? texts_default.architect.stopping.web : texts_default.conversation.stop_button
         }
       )
     ] }),
@@ -10893,14 +12704,14 @@ function ArchitectLine({ place: place9, who: who2, architectSince: since, thinks
         who2 && `, and ${who2} goes on without the advice`,
         "."
       ] }),
-      /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setStopping(void 0), children: "No, wait for it" }),
+      /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setStopping(void 0), children: texts_default.questions.no_wait }),
       /* @__PURE__ */ a3(
         "button",
         {
           class: bad2,
           type: "button",
           onClick: () => Date.now() - (stopping.at ?? 0) > TOO_SOON3 && void stop5(stopping),
-          children: "Yes, stop it"
+          children: texts_default.questions.yes_stop_architect
         }
       )
     ] }),
@@ -10928,8 +12739,13 @@ function placeImages(messages, images4) {
 }
 
 // src/message.tsx
-var NAMES = { user: "You", planner: "Planner", agent: "Connected agent", architect: "Architect" };
-var TO_ARCHITECT = "You ask the architect";
+var NAMES = {
+  user: texts_default.conversation.you,
+  planner: texts_default.conversation.planner,
+  agent: texts_default.conversation.connected_agent,
+  architect: texts_default.conversation.architect
+};
+var TO_ARCHITECT = texts_default.conversation.to_architect;
 var LOOKS6 = {
   user: you5,
   agent: connected,
@@ -10980,18 +12796,18 @@ function Said({ place: place9, agent: agent2, message: message3, isFirst: isFirs
       /* @__PURE__ */ a3(Markdown, { blocks: part6.text }),
       /* @__PURE__ */ a3("ol", { class: options, children: part6.options.map((option3, index2) => /* @__PURE__ */ a3("li", { children: [
         /* @__PURE__ */ a3(Markdown, { blocks: option3.title }),
-        option3.is_recommended && /* @__PURE__ */ a3("span", { class: star, children: "★ Recommended" })
+        option3.is_recommended && /* @__PURE__ */ a3("span", { class: star, children: texts_default.conversation.recommended.web })
       ] }, index2)) })
     ] }, index)),
-    message3.is_unfinished && /* @__PURE__ */ a3("p", { class: unfinished2, children: "○ Not finished" }),
+    message3.is_unfinished && /* @__PURE__ */ a3("p", { class: unfinished2, children: texts_default.conversation.unfinished.web }),
     answer3
   ] });
 }
-var UNKNOWN = "Nobody knows whether it has arrived. If it has, it shows up here as sent.";
+var UNKNOWN = texts_default.conversation.maybe_arrived.web;
 function OnItsWay({ told, isFirst: isFirst2, unknown: unknown2 = UNKNOWN, onTakeBack }) {
   const { phase, text: text15, images: images4, at: at5, problem: problem9 } = told;
   const blocks = A2(() => blocksOf(saidIn(text15)), [text15]);
-  const again2 = /* @__PURE__ */ a3("button", { class: again, type: "button", onClick: onTakeBack, children: "Write again" });
+  const again2 = /* @__PURE__ */ a3("button", { class: again, type: "button", onClick: onTakeBack, children: texts_default.conversation.write_again_button });
   const foot2 = {
     waiting: "○ Sending",
     sending: "○ Sending",
@@ -11078,7 +12894,7 @@ function AttachButton({ onAdd }) {
     currentTarget.value = "";
     onAdd(files4);
   };
-  const name8 = "Add images";
+  const name8 = texts_default.attaching.add_button.web;
   return /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(
       "button",
@@ -11096,11 +12912,11 @@ function AttachButton({ onAdd }) {
     /* @__PURE__ */ a3("div", { ref: menu2, class: menu, popover: "auto", role: "group", "aria-label": name8, children: [
       /* @__PURE__ */ a3("button", { type: "button", onMouseDown: keepFocus, onClick: () => choose(photos.current), children: [
         /* @__PURE__ */ a3(ImageIcon, {}),
-        "Photos"
+        texts_default.attaching.photos_button.web
       ] }),
       /* @__PURE__ */ a3("button", { type: "button", onMouseDown: keepFocus, onClick: () => choose(camera.current), children: [
         /* @__PURE__ */ a3(CameraIcon, {}),
-        "Camera"
+        texts_default.attaching.camera_button.web
       ] })
     ] }),
     /* @__PURE__ */ a3("input", { ref: photos, class: input2, type: "file", accept: "image/*", multiple: true, onChange: take2 }),
@@ -11115,7 +12931,7 @@ function Previews({ images: images4, onOpen, onRemove }) {
     count7.current = images4.length;
   }, [images4.length]);
   if (images4.length === 0) return null;
-  return /* @__PURE__ */ a3("ul", { ref: row13, class: row10, "data-sideways": true, "aria-label": "Images of this message", children: images4.map(({ key: key2, name: name8 }) => {
+  return /* @__PURE__ */ a3("ul", { ref: row13, class: row10, "data-sideways": true, "aria-label": texts_default.attaching.images.web, children: images4.map(({ key: key2, name: name8 }) => {
     const url = urlOf(key2);
     return /* @__PURE__ */ a3("li", { class: preview, children: [
       /* @__PURE__ */ a3(
@@ -11135,7 +12951,7 @@ function Previews({ images: images4, onOpen, onRemove }) {
           class: remove,
           type: "button",
           "aria-label": `Remove ${name8}`,
-          title: "Remove",
+          title: texts_default.buttons.remove.web,
           onMouseDown: keepFocus,
           onClick: () => onRemove(key2),
           children: /* @__PURE__ */ a3("span", { children: /* @__PURE__ */ a3(CrossIcon, {}) })
@@ -11194,18 +13010,18 @@ var toArchitect = "write_toArchitect";
 var gone4 = "write_gone";
 
 // src/write.tsx
-var TO_ARCHITECT2 = "Ask the architect";
+var TO_ARCHITECT2 = texts_default.text_boxes.title_for_architect;
 function Write({ place: place9, outbox, field: field3, page: page11, isCurrent, label: label3, architect: architect7, isAsked, why: why2, onSend }) {
   const { text: text15, images: images4, isReady } = outbox;
   const isEmpty2 = !text15.trim() && images4.length === 0;
   const isLong = outbox.isTooLong;
-  const problem9 = isLong ? "This is too long to send at once. Send it in parts." : outbox.problem;
+  const problem9 = isLong ? texts_default.text_boxes.too_long.web : outbox.problem;
   const isForArchitect = questionIn(text15) !== void 0;
   const refusal = isCurrent ? refusalOf(text15, architect7, isAsked) : void 0;
   const canSend = isCurrent && !isEmpty2 && !isLong && isReady && !refusal;
   const add3 = (files4) => outbox.add(files4);
   useGiven(page11, add3);
-  const notice5 = !isReady ? "Preparing the images." : isEmpty2 || isCurrent ? refusal ?? why2(isForArchitect) : "You can send it when the page is connected.";
+  const notice5 = !isReady ? texts_default.text_boxes.preparing_images.web : isEmpty2 || isCurrent ? refusal ?? why2(isForArchitect) : texts_default.connection.cannot_send.web;
   return /* @__PURE__ */ a3(
     "form",
     {
@@ -11245,8 +13061,8 @@ function Write({ place: place9, outbox, field: field3, page: page11, isCurrent, 
                 "button",
                 {
                   class: `${send2} ${isEmpty2 ? gone4 : ""} ${isForArchitect ? toArchitect : ""}`,
-                  "aria-label": "Send",
-                  title: "Send (Ctrl+Enter)",
+                  "aria-label": texts_default.buttons.send.web,
+                  title: texts_default.text_boxes.send_button.web,
                   "aria-keyshortcuts": "Control+Enter Meta+Enter",
                   disabled: !canSend,
                   onMouseDown: (event) => event.preventDefault(),
@@ -11369,13 +13185,13 @@ function Talk(props) {
         isShown && isCurrent && /* @__PURE__ */ a3(ArchitectLine, { ...{ place: place9, architectSince }, who: isByUser ? void 0 : speaker.who, thinks: props.thinks }),
         isShown && isCurrent && props.end
       ] }) }),
-      hasNew2 && /* @__PURE__ */ a3("button", { class: newest2, type: "button", onClick: toEnd, children: "↓ New messages" })
+      hasNew2 && /* @__PURE__ */ a3("button", { class: newest2, type: "button", onClick: toEnd, children: texts_default.conversation.to_new_button.web })
     ] }),
     isShown && (closed2 ?? /* @__PURE__ */ a3(
       Write,
       {
         ...{ place: place9, outbox, field: field3, page: page11 },
-        label: props.architect?.is_there ? props.invitation : isBegun ? "Describe your idea" : `Write to ${speaker.who}`,
+        label: props.architect?.is_there ? props.invitation : props.shortInvitation,
         architect: props.architect,
         isAsked: architectSince !== null || !isBegun && told.some((one) => isOnItsWay(one) && isQuestion(one)),
         why: props.why,
@@ -11427,8 +13243,8 @@ function Messages({ place: place9, speaker, messages, images: images4, open: ope
 }
 
 // src/ideas.tsx
-var AGENT = { name: "Agent", who: "the agent" };
-var STOPPED = "This project is stopped. Start it to see its ideas.";
+var AGENT = { name: texts_default.conversation.agent_of_idea, who: "the agent" };
+var STOPPED = texts_default.ideas.stopped.web;
 function useSeenIdeas(project2, ideas, shown) {
   const [seen2, setSeen] = s2(() => knownSeen(project2));
   const [isVisible2, setVisible] = s2(() => document.visibilityState === "visible");
@@ -11489,17 +13305,19 @@ function IdeasPage(props) {
       /* @__PURE__ */ a3(BarRow, { bar: title12 }),
       /* @__PURE__ */ a3("div", { class: middle2, children: /* @__PURE__ */ a3("div", { ref: list9, class: `${list5} ${isOld ? old : ""}`, children: [
         ideas && /* @__PURE__ */ a3("div", { class: top4, children: [
-          /* @__PURE__ */ a3("h2", { class: heading3, children: "IDEAS" }),
+          /* @__PURE__ */ a3("h2", { class: heading3, children: texts_default.ideas.open_ideas.web }),
           /* @__PURE__ */ a3(PageLink, { class: new3, to: { ...here2, idea: "new" }, onOpen: () => fresh.wantsFocus = true, children: [
             /* @__PURE__ */ a3(PlusIcon, {}),
-            " New idea ",
+            " ",
+            texts_default.ideas.new_button,
+            " ",
             /* @__PURE__ */ a3(Unsent, { outbox: fresh })
           ] })
         ] }),
         !ideas && isStopped && /* @__PURE__ */ a3("p", { class: hint3, children: STOPPED }),
-        ideas?.length === 0 && /* @__PURE__ */ a3("p", { class: hint3, children: "Discuss an idea with an agent before there are any tasks. Nothing changes in the plan." }),
+        ideas?.length === 0 && /* @__PURE__ */ a3("p", { class: hint3, children: texts_default.ideas.no_ideas.web }),
         open9.length > 0 && rows5(open9),
-        others2.length > 0 && /* @__PURE__ */ a3("h2", { class: `${heading3} ${others}`, children: "PLANNED AND CLOSED" }),
+        others2.length > 0 && /* @__PURE__ */ a3("h2", { class: `${heading3} ${others}`, children: texts_default.ideas.planned_and_closed }),
         others2.length > 0 && rows5(others2)
       ] }) })
     ] }),
@@ -11516,7 +13334,7 @@ function IdeasPage(props) {
 }
 function Unsent({ outbox }) {
   useStore(outbox);
-  return outbox.hasUnsent ? /* @__PURE__ */ a3("span", { class: `${unsent2} ${COLORS.warning}`, children: "✎ Not sent" }) : null;
+  return outbox.hasUnsent ? /* @__PURE__ */ a3("span", { class: `${unsent2} ${COLORS.warning}`, children: texts_default.ideas.unsent.web }) : null;
 }
 function stateOf3({ status: status2 }, isNew, words2 = "works") {
   switch (status2) {
@@ -11583,9 +13401,9 @@ function IdeaPage(props) {
   const { messages } = talk3.conversation;
   useStore(talk3.conversation);
   const isStopped = project2?.state === "stopped";
-  const missing = !ideas ? isStopped && STOPPED : !isNew && !one && !isBegunHere && "This idea is not in the project.";
+  const missing = !ideas ? isStopped && STOPPED : !isNew && !one && !isBegunHere && texts_default.ideas.not_in_project.web;
   const isUnread = !!talk3.problem && !messages;
-  const closed2 = one?.status === "closed" ? "This idea is closed." : one?.status === "planned" && "Its tasks are in the plan.";
+  const closed2 = one?.status === "closed" ? texts_default.ideas.is_closed : one?.status === "planned" && texts_default.ideas.is_planned;
   const { questions: questions2 } = talk3;
   const open9 = A2(() => new Set(questions2?.map(({ id: id2 }) => id2)), [questions2]);
   const isWorking = one?.status === "works";
@@ -11604,11 +13422,11 @@ function IdeaPage(props) {
         Bar,
         {
           bar: bar6,
-          title: isNew ? "New idea" : one?.title ?? "Idea",
+          title: isNew ? texts_default.ideas.new_title : one?.title ?? texts_default.ideas.unnamed.web,
           canSelect: !!one,
           state: project2 ? nameOf2(project2) : status2[1],
           status: status2,
-          back: { label: isFromInbox() ? "Back to the Inbox" : "Back to all ideas", onBack: () => goUpTo({ project: id, isIdeas: true, view }) },
+          back: { label: isFromInbox() ? texts_default.ideas.back_to_inbox_button.web : texts_default.ideas.back_to_ideas_button.web, onBack: () => goUpTo({ project: id, isIdeas: true, view }) },
           runs: isStopped || project2?.state === "paused" ? project2 : void 0,
           limits: /* @__PURE__ */ a3(
             LimitsButton,
@@ -11634,15 +13452,16 @@ function IdeaPage(props) {
       ),
       onTell,
       isReadUnknown: true,
-      unknown: isNew ? "Nobody knows whether it has arrived. If it has, the idea is in the list." : void 0,
+      unknown: isNew ? texts_default.ideas.maybe_arrived.web : void 0,
       end: one?.problem && one.status === "failed" && /* @__PURE__ */ a3("div", { class: failed6, children: [
         /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: [
           "✗ The agent failed: ",
           one.problem
         ] }),
-        /* @__PURE__ */ a3("p", { children: "Write a message, and it tries once more." })
+        /* @__PURE__ */ a3("p", { children: texts_default.conversation.after_failure })
       ] }),
-      invitation: isNew ? "Describe your idea or ask @architect" : "Write about this idea or to @architect",
+      shortInvitation: isNew ? texts_default.text_boxes.invite_idea : texts_default.text_boxes.invite_about_idea,
+      invitation: isNew ? texts_default.text_boxes.invite_idea_or_architect : texts_default.text_boxes.invite_about_idea_or_architect,
       why: (isForArchitect) => project2 ? waitingFor(project2, isForArchitect ? "architect" : { id: one?.id, isWorking }) : "",
       closed: closed2 && one ? /* @__PURE__ */ a3(Reopen, { project: id, idea: one.id, text: closed2, isCurrent: status2[0] === "good" && !isStopped }) : void 0,
       newest: isNew ? Math.max(0, ...(ideas ?? []).map(({ id: id2 }) => id2)) : void 0
@@ -11655,13 +13474,13 @@ function Reopen({ project: project2, idea, text: text15, isCurrent }) {
   const open9 = async () => {
     setSending(true);
     setProblem(void 0);
-    const noAnswer = "The server did not answer. Try again.";
+    const noAnswer = texts_default.connection.no_answer_try_again.web;
     setProblem(await carryOut({ type: "reopen_idea", project: project2, idea }, noAnswer));
     setSending(false);
   };
   return /* @__PURE__ */ a3("div", { class: closed, children: [
     /* @__PURE__ */ a3("p", { children: text15 }),
-    /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !isCurrent || isSending, onClick: open9, children: isSending ? "Sending..." : "Open again" }),
+    /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: !isCurrent || isSending, onClick: open9, children: isSending ? texts_default.buttons.sending.web : texts_default.ideas.open_again_button }),
     problem9 && /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem9 })
   ] });
 }
@@ -12315,7 +14134,7 @@ function useChanges(map, sections, isCurrent) {
 }
 
 // src/map.tsx
-var NEW = "New in a plan";
+var NEW = texts_default.plan.proposed.web;
 function PlanMap({ of, agents: known3, handed: handed2 = [], sections, isCurrent, isOld, onShow }) {
   const project2 = of.id;
   const agents = known3 ?? [];
@@ -12326,7 +14145,7 @@ function PlanMap({ of, agents: known3, handed: handed2 = [], sections, isCurrent
   const others2 = agents.filter(({ task: task3 }) => task3 === null || !stops2.has(task3));
   const link7 = (proposal) => ({ project: project2, proposal });
   return /* @__PURE__ */ a3("div", { ref: map, class: isOld ? old3 : "", children: [
-    known3?.length === 0 && /* @__PURE__ */ a3("p", { class: `${above4} ${nothing}`, children: "Nothing runs." }),
+    known3?.length === 0 && /* @__PURE__ */ a3("p", { class: `${above4} ${nothing}`, children: texts_default.idle.nothing_runs }),
     others2.length > 0 && /* @__PURE__ */ a3("ul", { class: above4, children: others2.map((agent2) => /* @__PURE__ */ a3("li", { class: agent, children: [
       /* @__PURE__ */ a3(Disc, { icon: agent2.icon }),
       /* @__PURE__ */ a3("p", { children: [
@@ -12350,7 +14169,7 @@ function PlanMap({ of, agents: known3, handed: handed2 = [], sections, isCurrent
         ] })
       ] })
     ] }) }, `${need.about?.type} ${need.about?.id}`)) }),
-    sections?.length === 0 && /* @__PURE__ */ a3("p", { class: `${above4} ${nothing}`, children: "There are no tasks yet." }),
+    sections?.length === 0 && /* @__PURE__ */ a3("p", { class: `${above4} ${nothing}`, children: texts_default.plan.empty.web }),
     sections?.map((section3) => {
       const { key: key2, title: title12, open: open9, finished: finished3, sketches, proposal } = section3;
       const count7 = finished3.length + open9.length;
@@ -12429,7 +14248,7 @@ function Row3({ project: project2, item: item4, agent: agent2, isCurrent, canSho
         /* @__PURE__ */ a3(Title, { task: task3, title: title12, project: project2 }),
         agent2 && isFirst2 ? /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3("p", { class: `${state7} ${colorOf(agent2.icon)}`, children: [
-            /* @__PURE__ */ a3("span", { class: now, children: "NOW" }),
+            /* @__PURE__ */ a3("span", { class: now, children: texts_default.status.now }),
             " ",
             agent2.does,
             /* @__PURE__ */ a3(ElapsedTime, { time: agent2.time, after: afterOf(agent2) })
@@ -12519,8 +14338,8 @@ var text11 = "plan_text";
 
 // src/plan.tsx
 var WORDS3 = {
-  stopped: "The project is stopped. Start it to decide about its plan.",
-  over: "This proposal does not wait for you any more."
+  stopped: texts_default.proposal.stopped.web,
+  over: texts_default.notices.proposal_decided.web
 };
 function PlanSheet(props) {
   const { project: project2, id, proposals, isCurrent } = props;
@@ -12549,9 +14368,9 @@ function PlanSheet(props) {
   const hasChanged = read4 !== void 0 && read4 !== shown;
   const top5 = _2(null);
   if (!proposal) {
-    return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "plan", name: "New plan", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: [
+    return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "plan", name: texts_default.proposal.title.web, actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: [
       isOver2 && /* @__PURE__ */ a3(UnsentComment, { text: comment3 }),
-      !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The plan is not here yet." })
+      !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.proposal.not_here.web })
     ] });
   }
   const write3 = (text15) => {
@@ -12577,12 +14396,12 @@ function PlanSheet(props) {
     top5.current?.scrollIntoView();
   };
   const fits = proposal.problem === null;
-  const why2 = !isCurrent ? "You can decide when the page is connected." : notice5 || (!fits ? "It cannot be accepted, only rejected." : hasChanged ? "The plan has changed meanwhile. Above is the new state. Read it before you accept." : "");
+  const why2 = !isCurrent ? texts_default.deciding.not_connected.web : notice5 || (!fits ? texts_default.deciding.only_reject : hasChanged ? texts_default.proposal.plan_changed.web : "");
   const buttons2 = architect7.question || (isRejecting ? /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(
       CommentBox,
       {
-        label: "Why not? The planner reads your comment. It may stay empty.",
+        label: texts_default.text_boxes.title_rejection.web,
         value: comment3,
         isFixed: isSending,
         onChange: write3
@@ -12596,21 +14415,21 @@ function PlanSheet(props) {
         type: "button",
         disabled: isSending,
         onClick: () => setRejecting(false),
-        children: "Back"
+        children: texts_default.buttons.back.web
       },
       "back"
     ),
-    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: reject2, children: isSending && !isStaying ? "Sending..." : "Reject" }, "no")
+    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: reject2, children: isSending && !isStaying ? texts_default.buttons.sending.web : texts_default.buttons.reject }, "no")
   ] }) : /* @__PURE__ */ a3($, { children: [
     architect7.line,
-    hasChanged && fits ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Read it again" }, "again") : /* @__PURE__ */ a3(
+    hasChanged && fits ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: texts_default.buttons.read_again.web }, "again") : /* @__PURE__ */ a3(
       "button",
       {
         class: bad2,
         type: "button",
         disabled: !canSend,
         onClick: () => setRejecting(true),
-        children: "Reject"
+        children: texts_default.buttons.reject
       },
       "reject"
     ),
@@ -12621,7 +14440,7 @@ function PlanSheet(props) {
         type: "button",
         disabled: !canSend || !fits || hasChanged,
         onClick: accept,
-        children: isSending && !isStaying ? "Sending..." : "Accept"
+        children: isSending && !isStaying ? texts_default.buttons.sending.web : texts_default.buttons.accept
       },
       "accept"
     )
@@ -12632,7 +14451,7 @@ function PlanSheet(props) {
     isOver2 ? /* @__PURE__ */ a3(UnsentComment, { text: comment3 }, "unsent") : buttons2,
     isOver2 && /* @__PURE__ */ a3(WhereDecided, { state: proposal.architect, chat: props.chat }, "decided")
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "plan", name: "New plan", actions: actions2, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "plan", name: texts_default.proposal.title.web, actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { ref: top5, class: title2, children: [
       proposal.who,
       " a change"
@@ -12648,9 +14467,9 @@ function PlanSheet(props) {
 }
 var contentOf3 = ({ reason, causes, problem: problem9, changes: changes2 }) => JSON.stringify([reason, causes, problem9, changes2]);
 var KINDS = {
-  added: ["Added", added2],
-  changed: ["Changed", changed3],
-  removed: ["Removed", removed2]
+  added: [texts_default.proposal.added.web, added2],
+  changed: [texts_default.proposal.changed.web, changed3],
+  removed: [texts_default.proposal.removed.web, removed2]
 };
 function Changes({ changes: changes2 }) {
   const counts2 = Object.keys(KINDS).flatMap((kind3) => {
@@ -12658,7 +14477,7 @@ function Changes({ changes: changes2 }) {
     return count7 > 0 ? [`${count7} ${kind3}`] : [];
   });
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    /* @__PURE__ */ a3("h2", { class: section, children: counts2.join(", ") || "No changes to show" }),
+    /* @__PURE__ */ a3("h2", { class: section, children: counts2.join(", ") || texts_default.proposal.no_changes.web }),
     /* @__PURE__ */ a3("ul", { children: changes2.map((change2, index) => (
       // With its name, so that an open text closes if something else takes its place.
       /* @__PURE__ */ a3(ChangeCard, { change: change2 }, `${index} ${change2.task} ${change2.title}`)
@@ -12677,14 +14496,14 @@ function ChangeCard({ change: { kind: kind3, task: task3, title: title12, detail
       title12
     ] }),
     details.map((detail, index) => /* @__PURE__ */ a3(Detail, { kind: kind3, detail }, index)),
-    kind3 === "changed" && details.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Something was taken out of it. Nothing is new." })
+    kind3 === "changed" && details.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.proposal.only_removed })
   ] });
 }
 function Detail({ kind: kind3, detail }) {
   if (detail.type === "line") return /* @__PURE__ */ a3("p", { class: `can-select ${line8}`, children: detail.text });
   const { name: name8, text: text15, old: old4 } = detail;
   const isNew = kind3 === "changed" && old4.length === 0;
-  const title12 = name8 ?? "Description";
+  const title12 = name8 ?? texts_default.task.description;
   return /* @__PURE__ */ a3("div", { class: text11, children: [
     name8 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text15 }) : /* @__PURE__ */ a3(Fold, { title: old4.length > 0 ? `${title12}, changed` : isNew ? `${title12}, new` : title12, blocks: text15 }),
     old4.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title12} until now`, blocks: old4 })
@@ -12692,7 +14511,7 @@ function Detail({ kind: kind3, detail }) {
 }
 
 // src/planner.tsx
-var PLANNER = { name: "Planner", who: "the planner" };
+var PLANNER = { name: texts_default.conversation.planner, who: "the planner" };
 function PlannerPage({ id, project: project2, isActive, conversation, questions: questions2, architect: architect7, status: status2, isOld }) {
   useStore(conversation);
   const { session } = conversation;
@@ -12702,7 +14521,7 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
   const canStartFresh = !!project2 && !isStopped && project2.state !== "paused" && session?.type === "goes_on";
   d2(() => {
     setPlannerButton(canStartFresh ? {
-      label: "Start fresh",
+      label: texts_default.start_fresh.title.web,
       Icon: FreshIcon,
       onPress: () => goTo({ ...place9, fresh: true }),
       isDisabled: !isCurrent
@@ -12722,8 +14541,8 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
       thinks: !!project2 && startsRuns(project2),
       outbox: outboxOf(id),
       bar: (bar6) => /* @__PURE__ */ a3(BarRow, { bar: bar6 }),
-      missing: isStopped && /* @__PURE__ */ a3("p", { class: hint4, children: "This project is stopped. Start it to talk to the planner." }),
-      hint: "Tell the planner what you want to build or change, and it plans the tasks for it.",
+      missing: isStopped && /* @__PURE__ */ a3("p", { class: hint4, children: texts_default.conversation.stopped.web }),
+      hint: texts_default.conversation.empty.web,
       answer: (question2) => /* @__PURE__ */ a3(
         AnswerLink,
         {
@@ -12735,7 +14554,8 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
         "○ ",
         session.words
       ] }),
-      invitation: "Write to planner or @architect",
+      shortInvitation: texts_default.text_boxes.invite_planner,
+      invitation: texts_default.text_boxes.invite_planner_or_architect,
       why: (isForArchitect) => project2 ? waitingFor(project2, isForArchitect ? "architect" : void 0) : "",
       closed: project2 ? void 0 : /* @__PURE__ */ a3($, {})
     }
@@ -12744,8 +14564,8 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
 
 // src/question.tsx
 var WORDS4 = {
-  stopped: "The project is stopped. Start it to answer its questions.",
-  over: "This question does not wait for an answer any more."
+  stopped: texts_default.question_pane.stopped.web,
+  over: texts_default.notices.question_over.web
 };
 function QuestionSheet(props) {
   const { frame: frame2, project: project2, place: place9, questions: questions2, isCurrent, idea, onAnswer } = props;
@@ -12770,7 +14590,7 @@ function QuestionSheet(props) {
   });
   const icon2 = place9.work === null ? "planner" : "answer";
   if (!question2) {
-    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: icon2, name: "Question", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The question is not here yet." }) });
+    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: icon2, name: texts_default.question_pane.title.web, actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.question_pane.not_here.web }) });
   }
   const parts3 = drafts ?? question2.parts.map(() => EMPTY);
   const change2 = (index, draft) => {
@@ -12782,7 +14602,7 @@ function QuestionSheet(props) {
   const answers = question2.parts.map((part6, index) => answerOf(parts3[index] ?? EMPTY, part6, index + 1));
   const given = answers.filter((answer4) => answer4 !== void 0);
   const missing = missingIn(question2.parts, answers.map((answer4) => answer4 !== void 0));
-  const why2 = isCurrent ? notice5 || missing : "You can send it when the page is connected.";
+  const why2 = isCurrent ? notice5 || missing : texts_default.connection.cannot_send.web;
   const isSeveral = question2.parts.length > 1;
   const asked = { project: project2.id, question: place9.id };
   const answer3 = () => {
@@ -12800,13 +14620,9 @@ function QuestionSheet(props) {
     void send4(about9, "Dismissed", request2, forget2);
   };
   const buttons2 = architect7.question || (isDismissing ? /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("p", { role: "alert", children: [
-      "Dismiss this question without an answer? ",
-      idea === void 0 ? "The planner" : "The agent",
-      " is told."
-    ] }, "ask"),
-    /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setDismissing(false), children: "No, keep it" }, "no"),
-    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: dismiss, children: "Yes, dismiss it" }, "yes")
+    /* @__PURE__ */ a3("p", { role: "alert", children: idea === void 0 ? texts_default.questions.dismiss : texts_default.questions.dismiss_in_idea }, "ask"),
+    /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setDismissing(false), children: texts_default.questions.no_keep }, "no"),
+    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: dismiss, children: texts_default.questions.yes_dismiss }, "yes")
   ] }) : /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { class: COLORS.quiet, role: "status", children: why2 }, "why"),
     architect7.line,
@@ -12817,7 +14633,7 @@ function QuestionSheet(props) {
         type: "button",
         disabled: !canSend,
         onClick: () => setDismissing(true),
-        children: "Dismiss"
+        children: texts_default.buttons.dismiss
       },
       "dismiss"
     ),
@@ -12828,7 +14644,7 @@ function QuestionSheet(props) {
         type: "button",
         disabled: !canSend || missing !== "",
         onClick: answer3,
-        children: isSending && !isStaying ? "Sending..." : "Send"
+        children: isSending && !isStaying ? texts_default.buttons.sending.web : texts_default.answering.send_button
       },
       "send"
     )
@@ -12838,7 +14654,7 @@ function QuestionSheet(props) {
     isOver2 ? /* @__PURE__ */ a3("p", { role: "status", children: notice5 }, "over") : buttons2,
     isOver2 && /* @__PURE__ */ a3(WhereDecided, { state: question2.architect, chat: props.chat }, "decided")
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: icon2, name: "Question", actions: actions2, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: icon2, name: texts_default.question_pane.title.web, actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { class: title2, children: /* @__PURE__ */ a3(WorkTitle, { title: question2.from, tasks: question2.tasks }) }),
     isSeveral && /* @__PURE__ */ a3(Outcome, { state: question2.architect }),
     question2.parts.map((part6, index) => /* @__PURE__ */ a3(
@@ -12858,7 +14674,7 @@ function QuestionSheet(props) {
 
 // src/reading.ts
 var PATIENCE4 = 3e4;
-var NO_ANSWER5 = "The server did not answer.";
+var NO_ANSWER5 = texts_default2.connection.no_answer.web;
 function useReading(project2, work2, open9) {
   const [reading, setReading] = s2({ state: "reading", problem: "" });
   const [attempt, setAttempt] = s2(0);
@@ -12971,8 +14787,8 @@ var text12 = "since_text";
 var failed8 = "since_failed";
 
 // src/since.tsx
-var ALL = "All changes";
-var NEW2 = "New since your review";
+var ALL = texts_default.review.all_changes.web;
+var NEW2 = texts_default.review.new_changes.web;
 var countOf2 = (files4) => `${files4} ${files4 === 1 ? "file" : "files"}`;
 function sizeOf3({ state: state9, changes: changes2 }) {
   if (state9 === "failed") return "not read";
@@ -12994,7 +14810,7 @@ function Choice({ isNew, files: files4, since, onChoose }) {
       ]
     }
   );
-  return /* @__PURE__ */ a3("div", { class: choice2, role: "group", "aria-label": "Which changes to show", children: [
+  return /* @__PURE__ */ a3("div", { class: choice2, role: "group", "aria-label": texts_default.review.which_changes.web, children: [
     button8(ALL, countOf2(files4), false),
     button8(NEW2, sizeOf3(since), true)
   ] });
@@ -13007,12 +14823,12 @@ function NewPart({ since, onRetry, children }) {
         "The new changes could not be read. ",
         problem9
       ] }),
-      /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: "Try again" })
+      /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: texts_default.buttons.try_again })
     ] });
   }
-  if (!changes2) return /* @__PURE__ */ a3("p", { class: `${text12} ${COLORS.quiet}`, role: "status", children: "Reading the new changes..." });
+  if (!changes2) return /* @__PURE__ */ a3("p", { class: `${text12} ${COLORS.quiet}`, role: "status", children: texts_default.review.reading_new_changes.web });
   if (changes2.files.length === 0) {
-    return /* @__PURE__ */ a3("p", { class: text12, role: "status", children: "Nothing has changed since your review." });
+    return /* @__PURE__ */ a3("p", { class: text12, role: "status", children: texts_default.review.no_new_changes.web });
   }
   const { conflicts: conflicts2 } = changes2;
   return /* @__PURE__ */ a3($, { children: [
@@ -13048,7 +14864,7 @@ function ReviewSheet(props) {
   if (open9) last2.current = open9;
   const now2 = wordsOf(work2, sections);
   const decision2 = useDecision(props, !!open9, {
-    stopped: "The project is stopped. Start it to decide about this work.",
+    stopped: texts_default.deciding.stopped_work.web,
     over: `This work does not wait for your review any more.${now2 ? ` Its state now: ${now2}.` : ""}`
   });
   const { isSending, isOver: isOver2, canSend, notice: notice5, problem: problem9, send: send4 } = decision2;
@@ -13128,27 +14944,27 @@ function ReviewSheet(props) {
     [changes2, fresh, inNew, markedInNew, hasSeenNew]
   );
   const all7 = writing ? put(placed2, writing) : placed2;
-  const texts = [
+  const unsentTexts = [
     comment3.trim(),
     ...sorted(all7).map((one) => `${nameOf3(one)}
 ${one.text}`),
     reason.trim()
   ].filter(Boolean);
-  const unsent3 = /* @__PURE__ */ a3(UnsentComment, { text: texts.join("\n\n"), count: texts.length }, "unsent");
+  const unsent3 = /* @__PURE__ */ a3(UnsentComment, { text: unsentTexts.join("\n\n"), count: unsentTexts.length }, "unsent");
   if (!about9) {
     return /* @__PURE__ */ a3(
       Sheet,
       {
         frame: props.frame,
         icon: "review",
-        name: "Review",
+        name: texts_default.review.title.web,
         actions: /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3("p", { role: "status", children: notice5 }),
           isOver2 && unsent3
         ] }),
         children: [
           draft && /* @__PURE__ */ a3("h1", { class: title2, children: /* @__PURE__ */ a3(WorkTitle, { title: draft.from, tasks: draft.tasks }) }),
-          !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The review is not here yet." })
+          !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.review.not_here.web })
         ]
       }
     );
@@ -13157,8 +14973,8 @@ ${one.text}`),
     if (next3.comment || next3.reason || next3.placed?.length) keepDraft(route, next3);
     else removeDraft(route);
   };
-  const write3 = (texts2) => {
-    const next3 = { from: about9.from, tasks: about9.tasks, commit: draft?.commit, comment: comment3, reason, placed: placed2, ...texts2 };
+  const write3 = (changed4) => {
+    const next3 = { from: about9.from, tasks: about9.tasks, commit: draft?.commit, comment: comment3, reason, placed: placed2, ...changed4 };
     setDraft(next3);
     keep2(next3);
     return next3;
@@ -13223,7 +15039,7 @@ ${one.text}`),
   const isWriting2 = step2 === "comment" || step2 === "reject" || step2 === "place";
   const isOlder = hasGeneral && !!draft?.commit && !!changes2 && draft.commit !== changes2.commit;
   const [kind3, why2] = (() => {
-    if (!isCurrent) return ["quiet", "You can decide when the page is connected."];
+    if (!isCurrent) return ["quiet", texts_default.deciding.not_connected.web];
     if (notice5) return ["quiet", notice5];
     if (isNewer) {
       return ["warning", `There is a new version of this work.${isWriting2 ? " Go back to read it." : ""}`];
@@ -13233,22 +15049,22 @@ ${one.text}`),
       if (tooLong > 0) {
         return ["bad", `Your comments are too long to be sent together, by about ${tooLong.toLocaleString("en")} characters. Make them shorter.`];
       }
-      const older2 = isOlder ? "You wrote this for an earlier version. Read it again." : "";
+      const older2 = isOlder ? texts_default.review.older_comment.web : "";
       if (placed2.length === 0) return ["warning", older2];
       const others2 = `Your ${count2(placed2.length)} on lines and files ${placed2.length === 1 ? "is" : "are"} sent, too.`;
       return [isOlder ? "warning" : "quiet", `${older2} ${others2}`.trim()];
     }
     if (step2 === "place" || step2 === "reject") return ["quiet", ""];
     if (!changes2) {
-      return reading.state === "failed" ? ["bad", `The changes could not be read. ${reading.problem} Until you have seen them, you can only reject the work.`] : ["quiet", "The changes are still being read. Until then, you can only reject the work."];
+      return reading.state === "failed" ? ["bad", `The changes could not be read. ${reading.problem} ${texts_default.deciding.changes_not_seen}`] : ["quiet", `${texts_default.deciding.changes_being_read} ${texts_default.deciding.changes_not_seen}`];
     }
     if (hasComment) {
-      return ["warning", comments === 1 ? "You have an unsent comment. Send it, or remove it to approve." : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
+      return ["warning", comments === 1 ? texts_default.review.unsent_comment.web : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
     }
-    const whole5 = isNew ? "Approve means all changes, also those that are not shown here." : "";
+    const whole5 = isNew ? texts_default.review.approve_all.web : "";
     return failed9 > 0 ? ["bad", `${failure} ${whole5}`.trim()] : ["quiet", whole5];
   })();
-  const back2 = /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setStep("look"), children: "Back" }, "back");
+  const back2 = /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setStep("look"), children: texts_default.buttons.back.web }, "back");
   const buttons2 = () => {
     switch (step2) {
       case "comment":
@@ -13271,7 +15087,7 @@ ${one.text}`),
               type: "button",
               disabled: !canDecide || !hasComment || tooLong > 0,
               onClick: requestChanges,
-              children: isSending ? "Sending..." : "Send"
+              children: isSending ? texts_default.buttons.sending.web : texts_default.buttons.send.web
             },
             "send"
           )
@@ -13292,9 +15108,9 @@ ${one.text}`),
             },
             `place ${marked}`
           ),
-          /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => leave(written), children: "Back" }, "leave"),
-          !isNew2 && /* @__PURE__ */ a3("button", { class: bad2, type: "button", onClick: () => add3({ ...written, text: "" }), children: "Remove" }, "remove"),
-          /* @__PURE__ */ a3("button", { class: go, type: "button", onClick: () => add3(written), children: isNew2 ? "Add" : "Change" }, "add")
+          /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => leave(written), children: texts_default.buttons.back.web }, "leave"),
+          !isNew2 && /* @__PURE__ */ a3("button", { class: bad2, type: "button", onClick: () => add3({ ...written, text: "" }), children: texts_default.buttons.remove.web }, "remove"),
+          /* @__PURE__ */ a3("button", { class: go, type: "button", onClick: () => add3(written), children: isNew2 ? texts_default.review.add_comment_button.web : texts_default.review.change_comment_button.web }, "add")
         ] });
       }
       case "reject":
@@ -13310,7 +15126,7 @@ ${one.text}`),
             "reason"
           ),
           back2,
-          /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend || isNewer, onClick: reject2, children: isSending ? "Sending..." : "Reject" }, "no")
+          /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend || isNewer, onClick: reject2, children: isSending ? texts_default.buttons.sending.web : texts_default.buttons.reject }, "no")
         ] });
       case "sure":
         return /* @__PURE__ */ a3($, { children: [
@@ -13321,7 +15137,7 @@ ${one.text}`),
               type: "button",
               disabled: !canDecide || hasComment,
               onClick: approve,
-              children: isSending ? "Sending..." : "Approve anyway"
+              children: isSending ? texts_default.buttons.sending.web : texts_default.buttons.approve_anyway
             },
             "anyway"
           ),
@@ -13336,18 +15152,18 @@ ${one.text}`),
               type: "button",
               disabled: !canSend || isNewer,
               onClick: () => setStep("reject"),
-              children: "Reject"
+              children: texts_default.buttons.reject
             },
             "reject"
           ),
-          isNewer ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: showNewest, children: "Read the new version" }, "newer") : !changes2 && reading.state === "failed" ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" }, "again") : /* @__PURE__ */ a3(
+          isNewer ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: showNewest, children: texts_default.review.read_new_version_button.web }, "newer") : !changes2 && reading.state === "failed" ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: texts_default.buttons.try_again }, "again") : /* @__PURE__ */ a3(
             "button",
             {
               class: failed9 > 0 || hasComment ? go : key,
               type: "button",
               disabled: !canDecide,
               onClick: () => setStep("comment"),
-              children: "Request changes"
+              children: texts_default.buttons.request_changes
             },
             "request"
           ),
@@ -13358,7 +15174,7 @@ ${one.text}`),
               type: "button",
               disabled: !canDecide || hasComment,
               onClick: failed9 > 0 ? () => setStep("sure") : approve,
-              children: isSending ? "Sending..." : failed9 > 0 ? "Approve anyway" : "Approve"
+              children: isSending ? texts_default.buttons.sending.web : failed9 > 0 ? texts_default.buttons.approve_anyway : texts_default.buttons.approve
             },
             "approve"
           )
@@ -13371,7 +15187,7 @@ ${one.text}`),
     /* @__PURE__ */ a3("p", { class: COLORS[kind3], role: "status", children: why2 }, "why"),
     isOver2 ? unsent3 : buttons2()
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "review", name: "Review", actions: actions2, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "review", name: texts_default.review.title.web, actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { ref: top5, class: title2, children: /* @__PURE__ */ a3(WorkTitle, { title: about9.from, tasks: about9.tasks }) }),
     /* @__PURE__ */ a3(
       Reviewed,
@@ -13390,8 +15206,8 @@ ${one.text}`),
     /* @__PURE__ */ a3(
       OtherComments,
       {
-        title: "Comments on the version before",
-        about: "They are sent with the others.",
+        title: texts_default.review.comments_on_last_version.web,
+        about: texts_default.review.comments_are_sent.web,
         where: " in the version before",
         comments: changes2 ? placed2.filter((one) => one.commit !== changes2.commit) : NONE3,
         marked,
@@ -13402,15 +15218,15 @@ ${one.text}`),
       OtherComments,
       {
         title: `Comments in "${isNew ? ALL : NEW2}"`,
-        about: "Their lines are not shown here. They are sent with the others.",
+        about: texts_default.review.comments_not_shown.web,
         comments: unseen,
         marked,
         onOpen: (place9) => onComment.current(place9)
       }
     ),
-    /* @__PURE__ */ a3("div", { role: "group", "aria-label": "Changes", "aria-disabled": isOver2, hidden: isNew, children: files4 }),
+    /* @__PURE__ */ a3("div", { role: "group", "aria-label": texts_default.review.changes.web, "aria-disabled": isOver2, hidden: isNew, children: files4 }),
     hasSeenNew && /* @__PURE__ */ a3("div", { role: "group", "aria-label": NEW2, "aria-disabled": isOver2, hidden: !isNew, children: /* @__PURE__ */ a3(NewPart, { since, onRetry: readSinceAgain, children: newFiles }) }),
-    !changes2 && !isOver2 && reading.state === "reading" && /* @__PURE__ */ a3("p", { class: `${part} ${COLORS.quiet}`, children: "Reading the changes..." })
+    !changes2 && !isOver2 && reading.state === "reading" && /* @__PURE__ */ a3("p", { class: `${part} ${COLORS.quiet}`, children: texts_default.details.reading_changes.web })
   ] });
 }
 function useInView(inside2, marked) {
@@ -13440,11 +15256,11 @@ function onHold(tasks2) {
 function Summary({ about: { why: why2, decision: decision2, summary: summary2, suggestions, results: results2, told } }) {
   return /* @__PURE__ */ a3($, { children: [
     why2 && (why2.weight === "note" ? /* @__PURE__ */ a3("p", { class: `can-select ${why} ${COLORS.quiet}`, children: why2.text }) : /* @__PURE__ */ a3("div", { class: why, children: /* @__PURE__ */ a3(Problem, { isWarning: why2.weight === "warning", children: why2.text }) })),
-    /* @__PURE__ */ a3(Text, { name: "Decision of the worker", blocks: decision2 }),
-    decision2.length > 0 ? /* @__PURE__ */ a3(Text, { name: "Summary", blocks: summary2 }) : /* @__PURE__ */ a3(Markdown, { blocks: summary2 }),
+    /* @__PURE__ */ a3(Text, { name: texts_default.details.decision_of_worker, blocks: decision2 }),
+    decision2.length > 0 ? /* @__PURE__ */ a3(Text, { name: texts_default.details.summary.web, blocks: summary2 }) : /* @__PURE__ */ a3(Markdown, { blocks: summary2 }),
     /* @__PURE__ */ a3(Suggestions, { of: suggestions }),
     results2.length > 0 && /* @__PURE__ */ a3("section", { class: part, children: [
-      /* @__PURE__ */ a3("h2", { class: section, children: "Tasks" }),
+      /* @__PURE__ */ a3("h2", { class: section, children: texts_default.review.tasks.web }),
       /* @__PURE__ */ a3("ul", { children: results2.map(({ task: task3, title: title12, icon: icon2, words: words2, reason }) => /* @__PURE__ */ a3("li", { class: `${box4} ${result2}`, children: [
         /* @__PURE__ */ a3(Disc, { icon: icon2 }),
         /* @__PURE__ */ a3("div", { children: [
@@ -13458,7 +15274,7 @@ function Summary({ about: { why: why2, decision: decision2, summary: summary2, s
       ] }, task3)) })
     ] }),
     told.length > 0 && /* @__PURE__ */ a3("section", { class: part, children: [
-      /* @__PURE__ */ a3("h2", { class: section, children: "Messages that the worker has read" }),
+      /* @__PURE__ */ a3("h2", { class: section, children: texts_default.review.messages_to_worker.web }),
       told.map(({ who: who2, text: text15 }, index) => /* @__PURE__ */ a3(Fold, { title: who2, blocks: text15 }, index))
     ] })
   ] });
@@ -13466,7 +15282,7 @@ function Summary({ about: { why: why2, decision: decision2, summary: summary2, s
 function Checks({ checks: checks3 }) {
   if (checks3.length === 0) return null;
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    /* @__PURE__ */ a3("h2", { class: section, children: "Checks" }),
+    /* @__PURE__ */ a3("h2", { class: section, children: texts_default.review.checks.web }),
     checks3.map(({ command, passed, output: output4 }, index) => {
       const color = passed ? COLORS.good : COLORS.bad;
       const name8 = /* @__PURE__ */ a3($, { children: [
@@ -13510,8 +15326,8 @@ function Images({ above: above5, files: files4 }) {
   const shown = showsAll ? files4 : files4.slice(0, fitting);
   return /* @__PURE__ */ a3("section", { class: part, children: [
     /* @__PURE__ */ a3("div", { class: row2, children: [
-      /* @__PURE__ */ a3("h2", { class: section, children: "Images" }),
-      files4.length > fitting && /* @__PURE__ */ a3("button", { class: more4, type: "button", onClick: () => setShowsAll(!showsAll), children: showsAll ? "Show fewer" : `Show all ${files4.length}` })
+      /* @__PURE__ */ a3("h2", { class: section, children: texts_default.output.images }),
+      files4.length > fitting && /* @__PURE__ */ a3("button", { class: more4, type: "button", onClick: () => setShowsAll(!showsAll), children: showsAll ? texts_default.review.fewer_images_button.web : `Show all ${files4.length}` })
     ] }),
     /* @__PURE__ */ a3("div", { ref: row13, children: /* @__PURE__ */ a3(SeenPictures, { above: above5, images: shown.map((file3) => ({ key: file3, file: file3 })), all: files4, by: "the agents" }) })
   ] });
@@ -13649,7 +15465,7 @@ function useSpent({ id, usage, runs, planning: planning2 }, canRead) {
           setSpent(answer3.spent);
           setProblem(void 0);
         } else {
-          setProblem((answer3 && problemIn(answer3)?.[1]) ?? "The server did not answer.");
+          setProblem((answer3 && problemIn(answer3)?.[1]) ?? texts_default.connection.no_answer.web);
         }
         if (isOld) read4();
       });
@@ -13667,7 +15483,7 @@ function useSpent({ id, usage, runs, planning: planning2 }, canRead) {
   y2(() => newest3.current(), [id, canRead, JSON.stringify(usage), runs, planning2]);
   return [spent, problem9, () => newest3.current()];
 }
-var PERIODS = [["today", "Today"], ["week", "7 days"], ["all", "All"]];
+var PERIODS = [["today", texts_default.usage.today_tab], ["week", texts_default.usage.week_tab], ["all", texts_default.usage.all_tab]];
 function Graphs({ project: project2, place: place9, isCurrent, isOld, sections }) {
   const [spent, problem9, readAgain] = useSpent(project2, isCurrent);
   const [choices, setChoices] = useKeptState(
@@ -13686,18 +15502,18 @@ function Graphs({ project: project2, place: place9, isCurrent, isOld, sections }
     ] }),
     problem9 && isCurrent && /* @__PURE__ */ a3("div", { class: problem6, children: [
       /* @__PURE__ */ a3(Problem, { role: "alert", children: [
-        spent ? "The newest numbers could not be read, so these are older." : "The numbers could not be read.",
+        spent ? texts_default.usage.older_numbers.web : texts_default.usage.not_read.web,
         " ",
         problem9
       ] }),
-      /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" })
+      /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: texts_default.buttons.try_again })
     ] }),
-    spent?.is_empty ? /* @__PURE__ */ a3("p", { children: "No agent has run yet. This shows what tokens were used for after the first run." }) : (spent || !problem9) && /* @__PURE__ */ a3($, { children: [
+    spent?.is_empty ? /* @__PURE__ */ a3("p", { children: texts_default.usage.empty }) : (spent || !problem9) && /* @__PURE__ */ a3($, { children: [
       /* @__PURE__ */ a3("div", { class: switches, children: [
         /* @__PURE__ */ a3(
           Switch,
           {
-            label: "Period",
+            label: texts_default.usage.period.web,
             options: PERIODS,
             chosen: period,
             onChoose: (period2) => choose({ period: period2, column: void 0 })
@@ -13706,16 +15522,16 @@ function Graphs({ project: project2, place: place9, isCurrent, isOld, sections }
         /* @__PURE__ */ a3(
           Switch,
           {
-            label: "Unit",
-            options: [[false, "Tokens"], [true, "Dollars"]],
+            label: texts_default.usage.unit.web,
+            options: [[false, texts_default.usage.tokens_button], [true, texts_default.usage.dollars_button]],
             chosen: inDollars,
             onChoose: (inDollars2) => choose({ inDollars: inDollars2 })
           }
         )
       ] }),
-      !spent || !shown || !measured ? /* @__PURE__ */ a3(GraphsShape, {}) : !shown.runs ? /* @__PURE__ */ a3("p", { class: none, children: "No agent ran in this time." }) : /* @__PURE__ */ a3("div", { class: isOld ? old : "", children: [
+      !spent || !shown || !measured ? /* @__PURE__ */ a3(GraphsShape, {}) : !shown.runs ? /* @__PURE__ */ a3("p", { class: none, children: texts_default.usage.empty_period }) : /* @__PURE__ */ a3("div", { class: isOld ? old : "", children: [
         /* @__PURE__ */ a3(Sum, { measured, runs: shown.runs }),
-        /* @__PURE__ */ a3("p", { class: about8, children: inDollars ? spent.prices : "The graphs are about new context and output. Cached tokens are not in them." }),
+        /* @__PURE__ */ a3("p", { class: about8, children: inDollars ? spent.prices : texts_default.usage.about_graphs.web }),
         /* @__PURE__ */ a3(
           Chart,
           {
@@ -13728,12 +15544,12 @@ function Graphs({ project: project2, place: place9, isCurrent, isOld, sections }
         measured.notes.map((note6) => /* @__PURE__ */ a3("p", { class: note5, children: note6 }, note6)),
         /* @__PURE__ */ a3(Kinds, { measured }),
         /* @__PURE__ */ a3("div", { class: `${part} ${row2} ${most}`, children: [
-          /* @__PURE__ */ a3("h3", { class: section, children: "What used most" }),
+          /* @__PURE__ */ a3("h3", { class: section, children: texts_default.usage.most.web }),
           /* @__PURE__ */ a3(
             Switch,
             {
-              label: "Rows",
-              options: [[false, "Tasks"], [true, "Milestones"]],
+              label: texts_default.usage.rows.web,
+              options: [[false, texts_default.usage.tasks_tab], [true, texts_default.usage.milestones_tab]],
               chosen: isMilestones,
               onChoose: (isMilestones2) => choose({ isMilestones: isMilestones2 })
             }
@@ -13836,7 +15652,7 @@ function Chart({ measured: { columns: columns3, top: top5, marks }, isHours, cho
   };
   const [first5, last2] = [columns3[0], columns3.at(-1)];
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    /* @__PURE__ */ a3("h3", { class: section, children: "Over time" }),
+    /* @__PURE__ */ a3("h3", { class: section, children: texts_default.usage.over_time }),
     /* @__PURE__ */ a3("div", { class: chart2, children: [
       /* @__PURE__ */ a3("div", { class: axis, "aria-hidden": "true", children: marks.map((mark6, at5) => /* @__PURE__ */ a3("span", { children: mark6 }, at5)) }),
       /* @__PURE__ */ a3(
@@ -13850,7 +15666,7 @@ function Chart({ measured: { columns: columns3, top: top5, marks }, isHours, cho
           "aria-valuemin": 0,
           "aria-valuemax": columns3.length,
           "aria-valuenow": found2 + 1,
-          "aria-valuetext": column4 ? `${column4.name}: ${column4.numbers}` : "No column is chosen",
+          "aria-valuetext": column4 ? `${column4.name}: ${column4.numbers}` : texts_default.usage.no_column.web,
           onKeyDown,
           onClick: ({ clientX }) => {
             if (hasSlid.current) return;
@@ -13866,7 +15682,7 @@ function Chart({ measured: { columns: columns3, top: top5, marks }, isHours, cho
       /* @__PURE__ */ a3("b", { children: column4.name }),
       /* @__PURE__ */ a3("br", {}),
       column4.numbers.replaceAll("≥ ", "≥ ")
-    ] }) : "Tap a column for its exact numbers." })
+    ] }) : texts_default.usage.choose_column.web })
   ] });
 }
 function Column({ column: { parts: parts3, is_unknown }, top: top5, isChosen }) {
@@ -13898,7 +15714,7 @@ function Labels({ columns: columns3, isHours, chosen: chosen3 }) {
 function Kinds({ measured: { kinds: kinds3 } }) {
   const all7 = kinds3.reduce((sum2, { size: size2 }) => sum2 + size2, 0);
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    /* @__PURE__ */ a3("h3", { class: section, children: "By kind" }),
+    /* @__PURE__ */ a3("h3", { class: section, children: texts_default.usage.by_kind }),
     /* @__PURE__ */ a3("div", { class: whole4, "aria-hidden": "true", children: kinds3.map(({ kind: kind3, name: name8, size: size2 }) => /* @__PURE__ */ a3("div", { class: `${KINDS2[kind3]} ${size2 > 0 ? some : ""}`, style: { width: percent(size2, all7) } }, name8)) }),
     /* @__PURE__ */ a3("ul", { class: kinds2, children: kinds3.map(({ kind: kind3, name: name8, share }) => /* @__PURE__ */ a3("li", { children: [
       /* @__PURE__ */ a3("i", { class: `${mark5} ${KINDS2[kind3]}` }),
@@ -14040,7 +15856,7 @@ function SentSlide({ slide: slide2, project: project2, image: image5, conversati
     if (isCurrent && found2) setThere(true);
   }, [isCurrent, !!found2]);
   const { url, type: type2, hasFailed, onRetry, onBroken } = usePicture(sentImage(project2, image5), wasThere);
-  const missing = conversation.messages && !found2 && isCurrent ? "This image is not in the conversation any more." : void 0;
+  const missing = conversation.messages && !found2 && isCurrent ? texts_default.images.not_in_conversation.web : void 0;
   return /* @__PURE__ */ a3(Slide, { ...{ ...slide2, url, type: type2, hasFailed, missing, onRetry, onBroken }, name: found2?.name });
 }
 function FileViewer({ frame: frame2, project: project2, path: path3, isCurrent }) {
@@ -14113,7 +15929,7 @@ function UnsentSlide({ slide: slide2, outbox, image: image5 }) {
       hasFailed,
       name: found2?.name,
       url: found2 && !hasFailed ? urlOf(image5) : void 0,
-      missing: found2 ? void 0 : "This image is not in your message any more.",
+      missing: found2 ? void 0 : texts_default.images.not_in_message.web,
       onRetry: () => setFailed(false),
       onBroken: () => setFailed(true)
     }
@@ -14219,7 +16035,7 @@ function Viewer({ frame: frame2, images: images4, image: image5, name: name8, on
     Above,
     {
       ...{ isOpen: isOpen2, onLeave, onGone, onKey },
-      name: [name8 ? `Image: ${name8}` : "Image", place9].filter(Boolean).join(", "),
+      name: [name8 ? `Image: ${name8}` : texts_default.task.image.web, place9].filter(Boolean).join(", "),
       children: /* @__PURE__ */ a3("div", { ref: page11, class: page9, tabIndex: -1, autofocus: true, children: [
         /* @__PURE__ */ a3("div", { ref: surface3, class: surface2, children: /* @__PURE__ */ a3("div", { ref: track3, class: track, children: [
           slide2(image5, "visible"),
@@ -14228,8 +16044,8 @@ function Viewer({ frame: frame2, images: images4, image: image5, name: name8, on
         ] }) }),
         /* @__PURE__ */ a3("p", { class: count6, role: "status", children: place9 }),
         !isAlone && /* @__PURE__ */ a3($, { children: [
-          /* @__PURE__ */ a3(Beside, { look: before3, name: "Previous image", isEnd: before4 === void 0, onOpen: () => show(before4), children: /* @__PURE__ */ a3(BackIcon, {}) }),
-          /* @__PURE__ */ a3(Beside, { look: after, name: "Next image", isEnd: after2 === void 0, onOpen: () => show(after2), children: /* @__PURE__ */ a3(NextIcon, {}) })
+          /* @__PURE__ */ a3(Beside, { look: before3, name: texts_default.images.previous_button.web, isEnd: before4 === void 0, onOpen: () => show(before4), children: /* @__PURE__ */ a3(BackIcon, {}) }),
+          /* @__PURE__ */ a3(Beside, { look: after, name: texts_default.images.next_button.web, isEnd: after2 === void 0, onOpen: () => show(after2), children: /* @__PURE__ */ a3(NextIcon, {}) })
         ] }),
         saved && /* @__PURE__ */ a3(
           "a",
@@ -14237,12 +16053,12 @@ function Viewer({ frame: frame2, images: images4, image: image5, name: name8, on
             class: `${button6} ${download}`,
             href: saved.url,
             download: saved.name,
-            "aria-label": "Download",
-            title: "Download",
+            "aria-label": texts_default.images.download_button.web,
+            title: texts_default.images.download_button.web,
             children: /* @__PURE__ */ a3(DownloadIcon, {})
           }
         ),
-        /* @__PURE__ */ a3("button", { class: `${button6} ${close3}`, type: "button", "aria-label": "Close", title: "Close", onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
+        /* @__PURE__ */ a3("button", { class: `${button6} ${close3}`, type: "button", "aria-label": texts_default.buttons.close.web, title: texts_default.buttons.close.web, onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
       ] })
     }
   );
@@ -14329,7 +16145,7 @@ function Slide(props) {
   d2(() => {
     if (isVisible2) onChanged();
   }, [isVisible2, hasFailed, isSavable]);
-  const text15 = hasFailed ? `${name8 ?? "The image"} could not be loaded.` : url ? "" : missing ?? "Loading the image";
+  const text15 = hasFailed ? `${name8 ?? "The image"} could not be loaded.` : url ? "" : missing ?? texts_default.images.loading.web;
   return /* @__PURE__ */ a3("div", { ref: surface3, class: `${slide} ${LOOKS7[side]}`, inert: !isVisible2, children: [
     url && /* @__PURE__ */ a3(
       "img",
@@ -14347,7 +16163,7 @@ function Slide(props) {
     ),
     text15 && /* @__PURE__ */ a3("div", { class: text13, role: "status", children: [
       /* @__PURE__ */ a3("p", { children: text15 }),
-      hasFailed && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: "Try again" })
+      hasFailed && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: texts_default.buttons.try_again })
     ] })
   ] });
 }
@@ -14599,7 +16415,7 @@ function Content2({ project: project2, heard, isCurrent, isOld, onShow }) {
   const { overview, sections } = heard;
   if (project2.state === "stopped") {
     return /* @__PURE__ */ a3("div", { class: `${stopped} ${isOld ? old : ""}`, children: [
-      /* @__PURE__ */ a3("p", { children: "This project is stopped. Start it to see its tasks." }),
+      /* @__PURE__ */ a3("p", { children: texts_default.plan.stopped.web }),
       project2.problem && /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, children: project2.problem })
     ] });
   }
@@ -14759,29 +16575,29 @@ function Inbox({ isShown, current: current3, cards: cards2, viewOf, opening, pro
   const isListed = !!projects;
   const before4 = A2(() => isListed || current3 === void 0 ? void 0 : known(current3).project, [isListed, current3, isShown]);
   useTop("inbox", {
-    ...current3 === void 0 ? { title: "Projects", state: projects ? countOf3(projects) : now2[1], status: now2 } : topOf(project2 ?? before4, now2),
+    ...current3 === void 0 ? { title: texts_default.projects.title.web, state: projects ? countOf3(projects) : now2[1], status: now2 } : topOf(project2 ?? before4, now2),
     limits: limits2,
     areLimitsOld
   });
-  return /* @__PURE__ */ a3("main", { ref: page11, class: page10, "aria-label": "Inbox", children: [
-    /* @__PURE__ */ a3(BarRow, { bar: title12, children: project2 && /* @__PURE__ */ a3("div", { class: switch2, role: "group", "aria-label": "What the Inbox shows", children: [
-      /* @__PURE__ */ a3(ScopeButton, { name: "All projects", cards: all7, isChosen: scope2 === "all", onChoose: () => choose("all") }),
+  return /* @__PURE__ */ a3("main", { ref: page11, class: page10, "aria-label": texts_default.places.inbox.web, children: [
+    /* @__PURE__ */ a3(BarRow, { bar: title12, children: project2 && /* @__PURE__ */ a3("div", { class: switch2, role: "group", "aria-label": texts_default.inbox.what_it_shows.web, children: [
+      /* @__PURE__ */ a3(ScopeButton, { name: texts_default.inbox.all_projects_button.web, cards: all7, isChosen: scope2 === "all", onChoose: () => choose("all") }),
       /* @__PURE__ */ a3(ScopeButton, { name: nameOf2(project2), cards: own4, isChosen: scope2 === "current", onChoose: () => choose("current") })
     ] }) }),
     /* @__PURE__ */ a3("p", { class: `can-select ${problem7} ${COLORS.bad}`, role: "alert", children: problem9 }),
     /* @__PURE__ */ a3("div", { class: `${content5} ${isOld ? old : ""}`, children: shown.length > 0 ? /* @__PURE__ */ a3(Cards, { cards: shown, projects, viewOf }) : /* @__PURE__ */ a3(Nothing, { ...nothing3() }) })
   ] });
   function nothing3() {
-    if (projects?.length === 0) return { title: "No projects yet.", text: "Open one with Choreographer on your computer." };
+    if (projects?.length === 0) return { title: texts_default.projects.empty.web, text: texts_default.projects.how_to_open.web };
     if (!open9) return isLost ? {} : { isUnknown: true };
     if (opening !== void 0 && opening === current3) return { title: `Opening ${project2 ? nameOf2(project2) : "the project"}...` };
     if (current3 !== void 0 && open9.length > 0) {
-      return { title: "Nothing needs you.", text: scope2 === "all" ? "Nothing waits in your open projects." : `Nothing waits in ${nameOf2(project2)}.`, isGood: true };
+      return { title: texts_default.inbox.empty.web, text: scope2 === "all" ? texts_default.inbox.empty_in_all.web : `Nothing waits in ${nameOf2(project2)}.`, isGood: true };
     }
     const isOnlyOther = scope2 === "current" && waiting2.projects?.length !== 0;
     return {
-      title: isOnlyOther ? `${nameOf2(project2)} is not open.` : open9.length > 0 ? "No project is open on this device." : "No project is open.",
-      text: project2?.state === "stopped" ? `${nameOf2(project2)} is stopped. Start it, or choose another project, to see what needs you.` : "Choose one to see what needs you.",
+      title: isOnlyOther ? `${nameOf2(project2)} is not open.` : open9.length > 0 ? texts_default.inbox.not_open_here.web : texts_default.inbox.none_open.web,
+      text: project2?.state === "stopped" ? `${nameOf2(project2)} is stopped. Start it, or choose another project, to see what needs you.` : texts_default.inbox.choose_project.web,
       hasButton: true
     };
   }
@@ -14806,7 +16622,7 @@ function Nothing({ title: title12, text: text15, isGood, isUnknown, hasButton })
       title12
     ] }),
     text15 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text15 }),
-    hasButton && /* @__PURE__ */ a3(PageLink, { class: key, to: PROJECTS, children: "Show the projects" })
+    hasButton && /* @__PURE__ */ a3(PageLink, { class: key, to: PROJECTS, children: texts_default.inbox.show_projects_button.web })
   ] });
 }
 function Cards({ cards: cards2, projects, viewOf }) {
@@ -14825,7 +16641,7 @@ function Cards({ cards: cards2, projects, viewOf }) {
       },
       card6.key
     )) }),
-    cards2.some((card6) => !routeTo2(card6)) && /* @__PURE__ */ a3("p", { class: hint5, children: "You decide about cards without › in the TUI." })
+    cards2.some((card6) => !routeTo2(card6)) && /* @__PURE__ */ a3("p", { class: hint5, children: texts_default.inbox.decide_in_tui.web })
   ] });
 }
 function NeedCard({ card: card6, to, project: project2 }) {
@@ -14873,19 +16689,19 @@ var PATIENCE5 = 15e3;
 var SUBSCRIBING = 3e4;
 var STARTING = 1e4;
 var LOOK_AGAIN = 3e3;
-var NO_ANSWER6 = "The server did not answer. Try again.";
-var NOT_REACHED = 'Your browser could not reach its push service. In Brave, turn on "Use Google services for push messaging" under Settings, Privacy and security. Then close Brave completely and open it again.';
-var NO_WORKER = "The page is not ready for this yet. Close it, open it again, and try once more.";
-var DENIED = "Notifications are blocked for this page. Allow them in the site settings of your browser, then turn this on again.";
-var NOT_ALLOWED = "Your browser did not get the permission. Turn it on again and choose Allow.";
+var NO_ANSWER6 = texts_default2.connection.no_answer_try_again.web;
+var NOT_REACHED = texts_default2.notification_settings.no_push_service.web;
+var NO_WORKER = texts_default2.notification_settings.not_ready.web;
+var DENIED = texts_default2.notification_settings.blocked.web;
+var NOT_ALLOWED = texts_default2.notification_settings.not_allowed.web;
 var Problem3 = class extends Error {
 };
 function impossible() {
-  if (isLocal) return "Not available at localhost. Open the page through Tailscale.";
+  if (isLocal) return texts_default2.notification_settings.at_localhost.web;
   if ("serviceWorker" in navigator && "PushManager" in window && "Notification" in window) return;
   const isApple = /iPhone|iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
   const isInstalled = matchMedia("(display-mode: standalone)").matches;
-  return isApple && !isInstalled ? "Add this page to your home screen first, and open it from there." : "This browser cannot receive notifications.";
+  return isApple && !isInstalled ? texts_default2.notification_settings.not_installed.web : texts_default2.notification_settings.unsupported.web;
 }
 async function ask4(asked) {
   let answer3;
@@ -15056,7 +16872,7 @@ function NotificationSwitch({ isConnected }) {
   const isOn = !impossible2 && push.isOn;
   const isWaiting = server?.test.type === "waiting";
   const [color, text15] = words2();
-  return /* @__PURE__ */ a3("section", { class: box7, "aria-label": "Notifications", children: [
+  return /* @__PURE__ */ a3("section", { class: box7, "aria-label": texts_default.notification_settings.title.web, children: [
     /* @__PURE__ */ a3(
       "button",
       {
@@ -15067,7 +16883,7 @@ function NotificationSwitch({ isConnected }) {
         disabled: !!impossible2 || !!doing || !isConnected,
         onClick: () => isOn ? push.turnOff() : push.turnOn(),
         children: [
-          /* @__PURE__ */ a3("span", { children: "Notifications" }),
+          /* @__PURE__ */ a3("span", { children: texts_default.notification_settings.title.web }),
           /* @__PURE__ */ a3("span", { class: track2, "aria-hidden": "true", children: /* @__PURE__ */ a3("span", { class: knob }) })
         ]
       }
@@ -15081,35 +16897,35 @@ function NotificationSwitch({ isConnected }) {
           type: "button",
           disabled: !!doing || isWaiting || !isConnected,
           onClick: () => push.testLater(),
-          children: "Send a test in 10 seconds"
+          children: texts_default.notification_settings.test_button.web
         }
       ),
-      /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Lock your phone after you tap." })
+      /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: texts_default.notification_settings.about_test.web })
     ] })
   ] });
   function words2() {
     if (impossible2) return [COLORS.quiet, impossible2];
-    if (doing === "on") return [COLORS.quiet, "Turning on..."];
-    if (doing === "off") return [COLORS.quiet, "Turning off..."];
+    if (doing === "on") return [COLORS.quiet, texts_default.notification_settings.turning_on.web];
+    if (doing === "off") return [COLORS.quiet, texts_default.notification_settings.turning_off.web];
     if (problem9) return [COLORS.bad, problem9];
     if (push.refusal) return [COLORS.bad, push.refusal];
-    if (!server) return [COLORS.quiet, "The page asks the server whether they are on."];
+    if (!server) return [COLORS.quiet, texts_default.notification_settings.asking_server.web];
     switch (server.test.type) {
       case "ended":
-        return [COLORS.bad, "The subscription has ended. Turn it on again."];
+        return [COLORS.bad, texts_default.notification_settings.ended.web];
       case "failed":
         return [COLORS.bad, server.test.message];
       case "waiting":
-        return [COLORS.quiet, "The test is sent in a few seconds. Lock your phone now."];
+        return [COLORS.quiet, texts_default.notification_settings.test_waits.web];
       case "accepted":
         return [
           COLORS.quiet,
-          "The push service accepted the test. If nothing arrives, look at the notification settings of your phone and browser."
+          texts_default.notification_settings.test_accepted.web
         ];
       default:
         return [
           COLORS.quiet,
-          isOn ? "On for this device. Only projects that you opened since `choreographer web` was started send any." : "Get a notification on this device when something needs you. Only projects that you opened since `choreographer web` was started send any."
+          isOn ? texts_default.notification_settings.is_on.web : texts_default.notification_settings.is_off.web
         ];
     }
   }
@@ -15136,7 +16952,11 @@ function ProjectList({ heard, isOld, shown, routeTo: routeTo2, onOpen }) {
   }
   if (!projects) return null;
   if (projects.length === 0) {
-    return /* @__PURE__ */ a3("p", { class: empty3, children: "No projects yet. Open one with Choreographer on your computer." });
+    return /* @__PURE__ */ a3("p", { class: empty3, children: [
+      texts_default.projects.empty.web,
+      " ",
+      texts_default.projects.how_to_open.web
+    ] });
   }
   return /* @__PURE__ */ a3("ul", { class: `${list8} ${isOld ? old : ""}`, children: projects.map((project2) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Card3, { project: project2, isShown: project2.id === shown, to: routeTo2(project2.id), onOpen }) }, project2.id)) });
 }
@@ -15168,7 +16988,7 @@ function ProjectsSheet({ frame: frame2, shown, routeTo: routeTo2, onOpen, onNotP
   const [connection, heard] = useLive(null, true, onNotPaired, "sheet");
   const now2 = status(connection, heard);
   const isOld = useLooksOld(now2, true);
-  return /* @__PURE__ */ a3(Sheet, { frame: { ...frame2, status: now2 }, icon: "projects", name: "Projects", children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: { ...frame2, status: now2 }, icon: "projects", name: texts_default.projects.title.web, children: [
     /* @__PURE__ */ a3(
       ProjectList,
       {
@@ -15284,30 +17104,30 @@ function Unreached() {
   }, [isTrying]);
   return /* @__PURE__ */ a3("main", { class: page, children: [
     /* @__PURE__ */ a3("img", { class: logo, src: "/icon-192.png", alt: "", width: "72", height: "72" }),
-    /* @__PURE__ */ a3("h1", { children: "Your computer cannot be reached" }),
+    /* @__PURE__ */ a3("h1", { children: texts_default.unreached.title.web }),
     /* @__PURE__ */ a3("div", { class: `${box} ${checks2}`, children: [
-      /* @__PURE__ */ a3("p", { children: "Check this:" }),
+      /* @__PURE__ */ a3("p", { children: texts_default.unreached.check.web }),
       /* @__PURE__ */ a3("ul", { children: [
-        /* @__PURE__ */ a3("li", { children: "Tailscale is connected on this phone." }),
-        /* @__PURE__ */ a3("li", { children: "Your computer is awake and online." }),
+        /* @__PURE__ */ a3("li", { children: texts_default.unreached.tailscale.web }),
+        /* @__PURE__ */ a3("li", { children: texts_default.unreached.computer.web }),
         /* @__PURE__ */ a3("li", { children: [
           /* @__PURE__ */ a3("code", { children: "choreographer web --tailscale" }),
           " runs on it."
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ a3("p", { class: trying, children: "This page tries again by itself." }),
-    /* @__PURE__ */ a3("button", { class: go, type: "button", "aria-disabled": isTrying, onClick: () => isTrying || tryAgain(), children: isTrying ? "Trying..." : "Try again" })
+    /* @__PURE__ */ a3("p", { class: trying, children: texts_default.unreached.tries_again.web }),
+    /* @__PURE__ */ a3("button", { class: go, type: "button", "aria-disabled": isTrying, onClick: () => isTrying || tryAgain(), children: isTrying ? texts_default.unreached.trying.web : texts_default.buttons.try_again })
   ] });
 }
 
 // src/app.tsx
 var PLACES = [
-  { name: "Inbox", Icon: InboxIcon, routeIn: () => ({}) },
-  { name: "Plan", Icon: SIGNS.plan[1], routeIn: (project2, view) => ({ project: project2, view }) },
-  { name: "Chat", Icon: CommentIcon, routeIn: (project2, view) => ({ project: project2, isPlanner: true, view }) },
-  { name: "Ideas", Icon: SIGNS.idea[1], routeIn: (project2, view, { idea }) => ({ project: project2, isIdeas: true, idea, view }) },
-  { name: "Files", Icon: FolderIcon, routeIn: (project2, view, { files: files4 }) => ({ project: project2, isFiles: true, ...files4, view }) }
+  { name: texts_default.places.inbox.web, Icon: InboxIcon, routeIn: () => ({}) },
+  { name: texts_default.places.plan.web, Icon: SIGNS.plan[1], routeIn: (project2, view) => ({ project: project2, view }) },
+  { name: texts_default.places.chat.web, Icon: CommentIcon, routeIn: (project2, view) => ({ project: project2, isPlanner: true, view }) },
+  { name: texts_default.ideas.title, Icon: SIGNS.idea[1], routeIn: (project2, view, { idea }) => ({ project: project2, isIdeas: true, idea, view }) },
+  { name: texts_default.places.files.web, Icon: FolderIcon, routeIn: (project2, view, { files: files4 }) => ({ project: project2, isFiles: true, ...files4, view }) }
 ];
 var placeOf4 = ({ project: project2, isInbox, isPlanner, isIdeas, isFiles }) => project2 === void 0 || isInbox ? 0 : isPlanner ? 2 : isIdeas ? 3 : isFiles ? 4 : 1;
 function App() {
@@ -15357,7 +17177,7 @@ function App() {
     setProblem("");
     if (waiting2.known?.some((one) => one.project === project3)) return;
     setOpening(project3);
-    const failed9 = await carryOut({ type: "open_project", project: project3 }, "The server did not answer. Try again.");
+    const failed9 = await carryOut({ type: "open_project", project: project3 }, texts_default.connection.no_answer_try_again.web);
     if (failed9 === void 0) return;
     setProblem(failed9);
     setOpening(void 0);

@@ -5,6 +5,7 @@ use choreographer_client::{Client, ConnectError, Paths};
 use choreographer_core::project::{Project, ProjectId};
 use choreographer_core::protocol::{Command, Reply};
 use choreographer_core::theme::ThemeSetting;
+use choreographer_texts::web as texts;
 
 /// Never starts the daemon, because the user may have stopped it.
 pub fn connect(paths: &Paths) -> Result<Client, ToPage> {
@@ -44,7 +45,7 @@ pub fn project(client: &mut Client, id: ProjectId) -> Result<Project, ToPage> {
 pub fn find(known: Vec<Project>, id: ProjectId) -> Result<Project, ToPage> {
     let found = known.into_iter().find(|project| project.id == id);
     found.ok_or_else(|| ToPage::Failed {
-        message: "Choreographer does not know this project.".into(),
+        message: texts::projects::NOT_KNOWN.into(),
     })
 }
 
@@ -56,6 +57,6 @@ pub fn not_running() -> ToPage {
 
 pub fn unexpected() -> ToPage {
     ToPage::Failed {
-        message: "The daemon gave an unexpected answer.".into(),
+        message: texts::connection::UNEXPECTED_DAEMON_ANSWER.into(),
     }
 }

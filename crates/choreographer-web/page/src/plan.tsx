@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as boxes from "./boxes.module.css";
 import { CommentBox, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
@@ -27,8 +28,8 @@ type Props = SheetProps & {
 };
 
 const WORDS = {
-  stopped: "The project is stopped. Start it to decide about its plan.",
-  over: "This proposal does not wait for you any more.",
+  stopped: texts.proposal.stopped.web,
+  over: texts.notices.proposal_decided.web,
 };
 
 /** A change of the plan, which the user accepts or rejects. */
@@ -66,9 +67,9 @@ export function PlanSheet(props: Props) {
 
   if (!proposal) {
     return (
-      <Sheet frame={props.frame} icon="plan" name="New plan" actions={<p role="status">{notice}</p>}>
+      <Sheet frame={props.frame} icon="plan" name={texts.proposal.title.web} actions={<p role="status">{notice}</p>}>
         {isOver && <UnsentComment text={comment} />}
-        {!notice && <p class={COLORS.quiet}>The plan is not here yet.</p>}
+        {!notice && <p class={COLORS.quiet}>{texts.proposal.not_here.web}</p>}
       </Sheet>
     );
   }
@@ -100,18 +101,18 @@ export function PlanSheet(props: Props) {
 
   const fits = proposal.problem === null;
   const why = !isCurrent
-    ? "You can decide when the page is connected."
+    ? texts.deciding.not_connected.web
     : notice || (!fits
-      ? "It cannot be accepted, only rejected."
+      ? texts.deciding.only_reject
       : hasChanged
-        ? "The plan has changed meanwhile. Above is the new state. Read it before you accept."
+        ? texts.proposal.plan_changed.web
         : "");
   // What a second tap would hit is never what decides: it is in the place of the other button.
   const buttons = architect.question || (isRejecting ? (
     <>
       <CommentBox
         key="comment"
-        label="Why not? The planner reads your comment. It may stay empty."
+        label={texts.text_boxes.title_rejection.web}
         value={comment}
         isFixed={isSending}
         onChange={write}
@@ -123,10 +124,10 @@ export function PlanSheet(props: Props) {
         disabled={isSending}
         onClick={() => setRejecting(false)}
       >
-        Back
+        {texts.buttons.back.web}
       </button>
       <button key="no" class={keys.bad} type="button" disabled={!canSend} onClick={reject}>
-        {isSending && !isStaying ? "Sending..." : "Reject"}
+        {isSending && !isStaying ? texts.buttons.sending.web : texts.buttons.reject}
       </button>
     </>
   ) : (
@@ -134,7 +135,7 @@ export function PlanSheet(props: Props) {
       {architect.line}
       {hasChanged && fits ? (
         <button key="again" class={keys.key} type="button" onClick={readAgain}>
-          Read it again
+          {texts.buttons.read_again.web}
         </button>
       ) : (
         <button
@@ -144,7 +145,7 @@ export function PlanSheet(props: Props) {
           disabled={!canSend}
           onClick={() => setRejecting(true)}
         >
-          Reject
+          {texts.buttons.reject}
         </button>
       )}
       <button
@@ -154,7 +155,7 @@ export function PlanSheet(props: Props) {
         disabled={!canSend || !fits || hasChanged}
         onClick={accept}
       >
-        {isSending && !isStaying ? "Sending..." : "Accept"}
+        {isSending && !isStaying ? texts.buttons.sending.web : texts.buttons.accept}
       </button>
     </>
   ));
@@ -167,7 +168,7 @@ export function PlanSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={props.frame} icon="plan" name="New plan" actions={actions}>
+    <Sheet frame={props.frame} icon="plan" name={texts.proposal.title.web} actions={actions}>
       <h1 ref={top} class={headings.title}>{proposal.who} a change</h1>
       <Markdown blocks={proposal.reason} />
       {proposal.causes.map((cause) => <p key={cause} class={`can-select ${styles.cause} ${COLORS.quiet}`}>{cause}</p>)}
@@ -186,9 +187,9 @@ const contentOf = ({ reason, causes, problem, changes }: OpenProposal) =>
   JSON.stringify([reason, causes, problem, changes]);
 
 const KINDS: Record<ChangeKind, [string, string]> = {
-  added: ["Added", styles.added],
-  changed: ["Changed", styles.changed],
-  removed: ["Removed", styles.removed],
+  added: [texts.proposal.added.web, styles.added],
+  changed: [texts.proposal.changed.web, styles.changed],
+  removed: [texts.proposal.removed.web, styles.removed],
 };
 
 function Changes({ changes }: { changes: Change[] }) {
@@ -198,7 +199,7 @@ function Changes({ changes }: { changes: Change[] }) {
   });
   return (
     <section class={headings.part}>
-      <h2 class={headings.section}>{counts.join(", ") || "No changes to show"}</h2>
+      <h2 class={headings.section}>{counts.join(", ") || texts.proposal.no_changes.web}</h2>
       <ul>
         {changes.map((change, index) => (
           // With its name, so that an open text closes if something else takes its place.
@@ -217,7 +218,7 @@ function ChangeCard({ change: { kind, task, title, details } }: { change: Change
       <h3 class={headings.item}><TaskNumbers tasks={task === null ? [] : [task]} />{title}</h3>
       {details.map((detail, index) => <Detail key={index} kind={kind} detail={detail} />)}
       {kind === "changed" && details.length === 0 && (
-        <p class={COLORS.quiet}>Something was taken out of it. Nothing is new.</p>
+        <p class={COLORS.quiet}>{texts.proposal.only_removed}</p>
       )}
     </li>
   );
@@ -227,7 +228,7 @@ function Detail({ kind, detail }: { kind: ChangeKind; detail: ChangeDetail }) {
   if (detail.type === "line") return <p class={`can-select ${styles.line}`}>{detail.text}</p>;
   const { name, text, old } = detail;
   const isNew = kind === "changed" && old.length === 0;
-  const title = name ?? "Description";
+  const title = name ?? texts.task.description;
   return (
     <div class={styles.text}>
       {name === null

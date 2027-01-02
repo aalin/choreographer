@@ -17,6 +17,7 @@ use choreographer_core::protocol::{ChatMessage, Event, Opened, PlannerNow, Speak
 use choreographer_core::question::{Part, title};
 use choreographer_core::report;
 use choreographer_core::seen::SeenImage;
+use choreographer_texts::web as texts;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -188,7 +189,7 @@ impl Kept {
             read: self.read,
             does: now.map(|now| match &now.running {
                 Some(line) => cut(&doing(line, &self.path), MAX_DOING),
-                None => "Thinking".into(),
+                None => texts::conversation::THINKING.into(),
             }),
             writing: self.writing.clone(),
             session: self.session.clone(),
@@ -286,7 +287,7 @@ impl Kept {
             && message.closes.is_some();
         let answered_by = by_agent.then(|| {
             let words = settled::answered(message.settled_by.as_ref());
-            words.unwrap_or("Answered by a connected agent".into())
+            words.unwrap_or(texts::conversation::ANSWERED_BY_AGENT.into())
         });
         let who = settled::adviser(message).or(answered_by);
         let is_user = message.speaker == Speaker::User;

@@ -2,6 +2,7 @@
 // stop it, which asks first.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./architect.module.css";
 import { Dots } from "./dots";
 import * as keys from "./keys.module.css";
@@ -47,7 +48,7 @@ export function ArchitectLine({ place, who, architectSince: since, thinks }: Pro
     setStopping(sent);
     const idea = typeof place.idea === "number" ? place.idea : null;
     const request = { type: "stop_architect", project: place.project, idea, since: asked.since } as const;
-    const problem = await carryOut(request, "The server did not answer. Try again.");
+    const problem = await carryOut(request, texts.connection.no_answer_try_again.web);
     // The user can have asked about a newer question meanwhile.
     setStopping((now) => {
       if (now !== sent) return now;
@@ -62,7 +63,7 @@ export function ArchitectLine({ place, who, architectSince: since, thinks }: Pro
           {thinks ? <Dots /> : <span aria-hidden="true">○</span>}
           <p>
             <span class={shimmer.text} role="status">
-              {thinks ? "The architect is thinking" : "Waiting for the architect"}
+              {thinks ? texts.architect.thinking : texts.architect.waiting}
             </span>
             <Time key={since} since={since} />
           </p>
@@ -70,11 +71,11 @@ export function ArchitectLine({ place, who, architectSince: since, thinks }: Pro
             <button
               class={styles.stop}
               type="button"
-              aria-label="Stop the architect"
+              aria-label={texts.architect.stop_label.web}
               disabled={isBusy}
               onClick={() => setStopping({ since, step: "asks", at: Date.now() })}
             >
-              {isBusy ? "Stopping..." : "Stop"}
+              {isBusy ? texts.architect.stopping.web : texts.conversation.stop_button}
             </button>
           )}
         </div>
@@ -84,13 +85,13 @@ export function ArchitectLine({ place, who, architectSince: since, thinks }: Pro
           <p class={COLORS.bad} role="alert">
             Stop the architect? Its answer is lost{who && `, and ${who} goes on without the advice`}.
           </p>
-          <button class={keys.key} type="button" onClick={() => setStopping(undefined)}>No, wait for it</button>
+          <button class={keys.key} type="button" onClick={() => setStopping(undefined)}>{texts.questions.no_wait}</button>
           <button
             class={keys.bad}
             type="button"
             onClick={() => Date.now() - (stopping.at ?? 0) > TOO_SOON && void stop(stopping)}
           >
-            Yes, stop it
+            {texts.questions.yes_stop_architect}
           </button>
         </div>
       )}

@@ -3,6 +3,7 @@
 
 import type { RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { ICONS, ShortName, useNearRows, WORDS } from "./file-tree";
 import * as styles from "./found-files.module.css";
 import { CrossIcon, SearchIcon } from "./icons";
@@ -39,8 +40,8 @@ export function SearchField({ field, text, onChange, onDown, onEnter }: FieldPro
         class={styles.input}
         type="text"
         role="searchbox"
-        aria-label="Find files"
-        placeholder="Find files"
+        aria-label={texts.files.find_button.web}
+        placeholder={texts.files.find_button.web}
         value={text}
         autocomplete="off"
         autocapitalize="none"
@@ -54,7 +55,7 @@ export function SearchField({ field, text, onChange, onDown, onEnter }: FieldPro
         <button
           class={styles.clear}
           type="button"
-          aria-label="Clear"
+          aria-label={texts.files.clear_button.web}
           // The keyboard of a phone stays as it is: open or closed.
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => {
@@ -142,7 +143,7 @@ export function FoundFiles({ files, leftOut, text, field, scroller, file, isActi
         ref={all}
         class={styles.found}
         role="list"
-        aria-label="Found files"
+        aria-label={texts.files.found.web}
         style={{ height: `${found.length * height}px` }}
         onKeyDown={onKeyDown}
       >
@@ -162,7 +163,7 @@ export function FoundFiles({ files, leftOut, text, field, scroller, file, isActi
         ))}
       </div>
       <div role="status">
-        {found.length === 0 && <p class={styles.hint}>No file has this in its path.</p>}
+        {found.length === 0 && <p class={styles.hint}>{texts.files.nothing_found.web}</p>}
         {leftOut > 0 && (
           <p class={styles.hint}>
             The list of files is incomplete: {leftOut.toLocaleString("en")} more{" "}

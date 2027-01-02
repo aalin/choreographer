@@ -1,5 +1,6 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { GoOnIcon, PauseIcon } from "./icons";
 import * as keys from "./keys.module.css";
 import * as styles from "./run-button.module.css";
@@ -15,20 +16,20 @@ type Action = {
 
 const PAUSE: Action = {
   request: "pause_project",
-  name: "Pause",
-  running: "Pausing...",
+  name: texts.run_button.pause.web,
+  running: texts.run_button.pausing.web,
   Icon: PauseIcon,
 };
 const RESUME: Action = {
   request: "resume_project",
-  name: "Resume",
-  running: "Resuming...",
+  name: texts.run_button.resume.web,
+  running: texts.run_button.resuming.web,
   Icon: GoOnIcon,
 };
 const START: Action = {
   request: "resume_project",
-  name: "Start",
-  running: "Starting...",
+  name: texts.run_button.start.web,
+  running: texts.run_button.starting.web,
   Icon: GoOnIcon,
 };
 
@@ -40,7 +41,7 @@ const ACTIONS: Record<ProjectState, Action> = {
   stopped: START,
 };
 
-const NO_ANSWER = "The server did not answer. Look at the state, and try again.";
+const NO_ANSWER = texts.run_button.no_answer.web;
 /** How long the new state may take after the answer. */
 const LONGEST = 3_000;
 

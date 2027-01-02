@@ -358,6 +358,7 @@ dependencies = [
  "choreographer-client",
  "choreographer-core",
  "choreographer-syntax",
+ "choreographer-texts",
  "getrandom 0.4.4",
  "jiff",
  "pulldown-cmark",

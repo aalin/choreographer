@@ -1,6 +1,7 @@
 // Reads the changes of finished work. They are large, so they do not come with the live connection.
 
 import { useEffect, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json" with { type: "json" };
 import { send } from "./api";
 import { problemIn } from "./status";
 import type { AssignmentId, NewChanges, OpenReview, ProjectId, ToPage } from "./types";
@@ -20,7 +21,7 @@ export type Reading = {
 
 /** Git may have to compare many files before anything arrives. */
 const PATIENCE = 30_000;
-const NO_ANSWER = "The server did not answer.";
+const NO_ANSWER = texts.connection.no_answer.web;
 
 /**
  * Reads them as soon as the work waits and the page is connected, and again when `open` changes:

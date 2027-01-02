@@ -20,8 +20,8 @@ pub fn status(app: &App, state: Option<&HandedOverState>) -> Option<(String, Sty
     let since = state?.deciding_since()?;
     let duration = (app.clock)() - since;
     let what = match app.architect_thinks() {
-        true => "The architect decides this",
-        false => "Waiting for the architect",
+        true => texts::architect::DECIDES,
+        false => texts::architect::WAITING,
     };
     let style = Style::new().fg(theme::ARCHITECT);
     let style = style.patch(counting(app, duration));

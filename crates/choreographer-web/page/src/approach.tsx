@@ -1,4 +1,5 @@
 import { useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { AboutWhole } from "./advice";
 import * as styles from "./approach.module.css";
 import { CommentBox, UnsentComment } from "./comment";
@@ -43,10 +44,10 @@ export function ApproachSheet(props: Props) {
   const approach = last.current;
   const byAgent = decided?.find((one) => one.work === work && one.version === version);
   const decision = useDecision(props, !!open, {
-    stopped: "The project is stopped. Start it to decide about this approach.",
+    stopped: texts.approach.stopped.web,
     over: newer
-      ? "There is a newer version of this approach."
-      : byAgent?.words ?? "This approach does not wait for a decision any more.",
+      ? texts.notices.newer_approach.web
+      : byAgent?.words ?? texts.notices.approach_decided.web,
   });
   const { isSending, isOver, canSend, notice, problem, send } = decision;
 
@@ -61,7 +62,7 @@ export function ApproachSheet(props: Props) {
       >
         Show version {newer}
       </button>
-      <button key="approve" class={keys.go} type="button" disabled>Approve</button>
+      <button key="approve" class={keys.go} type="button" disabled>{texts.buttons.approve}</button>
     </>
   );
   if (!approach) {
@@ -69,10 +70,10 @@ export function ApproachSheet(props: Props) {
       <Sheet
         frame={props.frame}
         icon="approach"
-        name="Approach"
+        name={texts.approach.title.web}
         actions={<><p key="why" role="status">{notice}</p>{toNewer}</>}
       >
-        {!notice && <p class={COLORS.quiet}>The approach is not here yet.</p>}
+        {!notice && <p class={COLORS.quiet}>{texts.approach.not_here.web}</p>}
       </Sheet>
     );
   }
@@ -110,17 +111,17 @@ export function ApproachSheet(props: Props) {
     }, forget);
 
   const why = !isCurrent
-    ? "You can decide when the page is connected."
+    ? texts.deciding.not_connected.web
     : notice || (isCommenting
-      ? lonely || (given.length > 0 ? "The answers that you have chosen are sent, too." : "")
+      ? lonely || (given.length > 0 ? texts.approach.answers_are_sent.web : "")
       : hasComment
-        ? "You have an unsent comment. Send it, or empty its box to approve."
+        ? texts.deciding.unsent_comment
         : missing);
   const buttons = isCommenting ? (
     <>
       <CommentBox
         key="comment"
-        label="What has to be different? The worker then hands in a new version."
+        label={texts.approach.what_has_to_differ.web}
         value={comment}
         isFixed={isSending}
         onChange={(text) => change(parts, text)}
@@ -132,7 +133,7 @@ export function ApproachSheet(props: Props) {
         disabled={isSending}
         onClick={() => setCommenting(false)}
       >
-        Back
+        {texts.buttons.back.web}
       </button>
       <button
         key="send"
@@ -141,7 +142,7 @@ export function ApproachSheet(props: Props) {
         disabled={!canSend || !hasComment || lonely !== ""}
         onClick={sendComment}
       >
-        {isSending ? "Sending..." : "Send"}
+        {isSending ? texts.buttons.sending.web : texts.buttons.send.web}
       </button>
     </>
   ) : (
@@ -153,7 +154,7 @@ export function ApproachSheet(props: Props) {
         disabled={!canSend}
         onClick={() => setCommenting(true)}
       >
-        Comment
+        {texts.buttons.comment}
       </button>
       <button
         key="approve"
@@ -162,7 +163,7 @@ export function ApproachSheet(props: Props) {
         disabled={!canSend || hasComment || missing !== ""}
         onClick={approve}
       >
-        {isSending ? "Sending..." : "Approve"}
+        {isSending ? texts.buttons.sending.web : texts.buttons.approve}
       </button>
     </>
   );
@@ -176,7 +177,7 @@ export function ApproachSheet(props: Props) {
   );
   const isSeveral = approach.parts.length > 1;
   return (
-    <Sheet frame={props.frame} icon="approach" name="Approach" actions={actions}>
+    <Sheet frame={props.frame} icon="approach" name={texts.approach.title.web} actions={actions}>
       <h1 class={headings.title}><WorkTitle title={approach.from} tasks={approach.tasks} /></h1>
       <p class={`${styles.version} ${COLORS.quiet}`}>
         Version {version}{isOver ? "" : ". Nothing has changed yet."}
@@ -189,7 +190,7 @@ export function ApproachSheet(props: Props) {
             <Part
               key={index}
               part={part}
-              title={isSeveral ? `Question ${index + 1} of ${approach.parts.length}` : "Question"}
+              title={isSeveral ? `Question ${index + 1} of ${approach.parts.length}` : texts.question_pane.title.web}
               draft={parts[index] ?? EMPTY}
               isFixed={isOver || isSending}
               onChange={(draft) =>

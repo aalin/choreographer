@@ -1,3 +1,4 @@
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./advice.module.css";
 import { Markdown } from "./markdown";
 import { COLORS } from "./status";
@@ -16,7 +17,7 @@ export function Advices({ all = [] }: Props) {
       <div key={index} class={styles.advice}>
         <p>☆ {who}{hasMore && ":"}</p>
         <Markdown blocks={what} />
-        {what.length > 0 && reason.length > 0 && <p>Why:</p>}
+        {what.length > 0 && reason.length > 0 && <p>{texts.recommendations.why}:</p>}
         <Markdown blocks={reason} />
       </div>
     );
@@ -29,7 +30,7 @@ export function AboutWhole({ all, isOver }: Props & { isOver: boolean }) {
   return (
     <div class={styles.all}>
       <Advices all={all} />
-      {!isOver && <p class={COLORS.quiet}>Nothing is decided yet. You decide.</p>}
+      {!isOver && <p class={COLORS.quiet}>{texts.recommendations.you_decide}</p>}
     </div>
   );
 }

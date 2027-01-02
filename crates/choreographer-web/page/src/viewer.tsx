@@ -4,6 +4,7 @@
 
 import { type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { Above } from "./above";
 import { besides } from "./beside";
 import { Camera } from "./camera";
@@ -65,7 +66,7 @@ function SentSlide({ slide, project, image, conversation, isCurrent }: SentProps
     if (isCurrent && found) setThere(true);
   }, [isCurrent, !!found]);
   const { url, type, hasFailed, onRetry, onBroken } = usePicture(sentImage(project, image), wasThere);
-  const missing = conversation.messages && !found && isCurrent ? "This image is not in the conversation any more." : undefined;
+  const missing = conversation.messages && !found && isCurrent ? texts.images.not_in_conversation.web : undefined;
   return <Slide {...{ ...slide, url, type, hasFailed, missing, onRetry, onBroken }} name={found?.name} />;
 }
 
@@ -168,7 +169,7 @@ function UnsentSlide({ slide, outbox, image }: { slide: SlideProps; outbox: Outb
       hasFailed={hasFailed}
       name={found?.name}
       url={found && !hasFailed ? urlOf(image) : undefined}
-      missing={found ? undefined : "This image is not in your message any more."}
+      missing={found ? undefined : texts.images.not_in_message.web}
       onRetry={() => setFailed(false)}
       onBroken={() => setFailed(true)}
     />
@@ -310,7 +311,7 @@ function Viewer({ frame, images, image, name, onShow, draw }: Props) {
   return (
     <Above
       {...{ isOpen, onLeave, onGone, onKey }}
-      name={[name ? `Image: ${name}` : "Image", place].filter(Boolean).join(", ")}
+      name={[name ? `Image: ${name}` : texts.task.image.web, place].filter(Boolean).join(", ")}
     >
       {/* A click anywhere gives it the focus, so that the keys go on. */}
       <div ref={page} class={styles.page} tabIndex={-1} autofocus>
@@ -326,10 +327,10 @@ function Viewer({ frame, images, image, name, onShow, draw }: Props) {
         <p class={styles.count} role="status">{place}</p>
         {!isAlone && (
           <>
-            <Beside look={styles.before} name="Previous image" isEnd={before === undefined} onOpen={() => show(before)}>
+            <Beside look={styles.before} name={texts.images.previous_button.web} isEnd={before === undefined} onOpen={() => show(before)}>
               <BackIcon />
             </Beside>
-            <Beside look={styles.after} name="Next image" isEnd={after === undefined} onOpen={() => show(after)}>
+            <Beside look={styles.after} name={texts.images.next_button.web} isEnd={after === undefined} onOpen={() => show(after)}>
               <NextIcon />
             </Beside>
           </>
@@ -339,13 +340,13 @@ function Viewer({ frame, images, image, name, onShow, draw }: Props) {
             class={`${styles.button} ${styles.download}`}
             href={saved.url}
             download={saved.name}
-            aria-label="Download"
-            title="Download"
+            aria-label={texts.images.download_button.web}
+            title={texts.images.download_button.web}
           >
             <DownloadIcon />
           </a>
         )}
-        <button class={`${styles.button} ${styles.close}`} type="button" aria-label="Close" title="Close" onClick={onLeave}>
+        <button class={`${styles.button} ${styles.close}`} type="button" aria-label={texts.buttons.close.web} title={texts.buttons.close.web} onClick={onLeave}>
           <CrossIcon />
         </button>
       </div>
@@ -497,7 +498,7 @@ function Slide(props: PictureProps) {
     ? `${name ?? "The image"} could not be loaded.`
     : url
       ? ""
-      : missing ?? "Loading the image";
+      : missing ?? texts.images.loading.web;
   return (
     <div ref={surface} class={`${styles.slide} ${LOOKS[side]}`} inert={!isVisible}>
       {url && (
@@ -516,7 +517,7 @@ function Slide(props: PictureProps) {
       {text && (
         <div class={styles.text} role="status">
           <p>{text}</p>
-          {hasFailed && <button class={keys.key} type="button" onClick={onRetry}>Try again</button>}
+          {hasFailed && <button class={keys.key} type="button" onClick={onRetry}>{texts.buttons.try_again}</button>}
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 // The cards of all projects, in the sheet that switches the project.
 
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./project-list.module.css";
 import type { Heard } from "./live";
 import { usePulse } from "./pulse";
@@ -31,7 +32,7 @@ export function ProjectList({ heard, isOld, shown, routeTo, onOpen }: Props) {
   }
   if (!projects) return null;
   if (projects.length === 0) {
-    return <p class={styles.empty}>No projects yet. Open one with Choreographer on your computer.</p>;
+    return <p class={styles.empty}>{texts.projects.empty.web} {texts.projects.how_to_open.web}</p>;
   }
   return (
     <ul class={`${styles.list} ${isOld ? states.old : ""}`}>

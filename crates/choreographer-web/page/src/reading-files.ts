@@ -2,13 +2,14 @@
 // again when that can have happened. While nothing has changed, the answer is very short.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json" with { type: "json" };
 import { ask } from "./api";
 import { type KnownFiles, knownFilesOf } from "./paths.ts";
 import { problemIn } from "./status";
 import { type Folder, treeOf } from "./tree.ts";
 import type { ListedFile, OpenFile, ProjectId, Section, ToPage } from "./types";
 
-const whyNot = (answer: ToPage | undefined) => (answer && problemIn(answer)?.[1]) ?? "The server did not answer.";
+const whyNot = (answer: ToPage | undefined) => (answer && problemIn(answer)?.[1]) ?? texts.connection.no_answer.web;
 
 export type ListRead = {
   /** Nothing until it was read. */

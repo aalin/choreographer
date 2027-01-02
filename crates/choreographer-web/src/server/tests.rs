@@ -1401,7 +1401,7 @@ fn only_the_question_that_the_user_saw_is_stopped() {
     assert_eq!(stop(3, Some(6), 70), ended);
     assert_eq!(stop(3, Some(7), 80), ended);
     let foreign = ToPage::Failed {
-        message: "This idea is not in the open project.".into(),
+        message: "This idea is not in the project.".into(),
     };
     assert_eq!(stop(3, Some(9), 80), foreign);
     assert_eq!(stop(4, Some(6), 80), foreign);

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
 import "./fonts.css";
 import "./base.css";
+import texts from "../../../choreographer-texts/texts.json";
 import { isPaired } from "./api";
 import { useKeptState } from "./kept";
 import { forgetAll, knownWaiting } from "./known";
@@ -36,11 +37,11 @@ type Opened = { files: FilesPlace; idea: IdeaPlace | undefined };
 type RouteIn = (project: ProjectId, view: ViewName | undefined, opened: Opened) => Route;
 /** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
 const PLACES: { name: string; Icon: () => JSX.Element; routeIn: RouteIn }[] = [
-  { name: "Inbox", Icon: InboxIcon, routeIn: () => ({}) },
-  { name: "Plan", Icon: SIGNS.plan[1], routeIn: (project, view) => ({ project, view }) },
-  { name: "Chat", Icon: CommentIcon, routeIn: (project, view) => ({ project, isPlanner: true, view }) },
-  { name: "Ideas", Icon: SIGNS.idea[1], routeIn: (project, view, { idea }) => ({ project, isIdeas: true, idea, view }) },
-  { name: "Files", Icon: FolderIcon, routeIn: (project, view, { files }) => ({ project, isFiles: true, ...files, view }) },
+  { name: texts.places.inbox.web, Icon: InboxIcon, routeIn: () => ({}) },
+  { name: texts.places.plan.web, Icon: SIGNS.plan[1], routeIn: (project, view) => ({ project, view }) },
+  { name: texts.places.chat.web, Icon: CommentIcon, routeIn: (project, view) => ({ project, isPlanner: true, view }) },
+  { name: texts.ideas.title, Icon: SIGNS.idea[1], routeIn: (project, view, { idea }) => ({ project, isIdeas: true, idea, view }) },
+  { name: texts.places.files.web, Icon: FolderIcon, routeIn: (project, view, { files }) => ({ project, isFiles: true, ...files, view }) },
 ];
 const placeOf = ({ project, isInbox, isPlanner, isIdeas, isFiles }: Route) =>
   project === undefined || isInbox ? 0 : isPlanner ? 2 : isIdeas ? 3 : isFiles ? 4 : 1;
@@ -102,7 +103,7 @@ function App() {
     setProblem("");
     if (waiting.known?.some((one) => one.project === project)) return;
     setOpening(project);
-    const failed = await carryOut({ type: "open_project", project }, "The server did not answer. Try again.");
+    const failed = await carryOut({ type: "open_project", project }, texts.connection.no_answer_try_again.web);
     if (failed === undefined) return;
     setProblem(failed);
     setOpening(undefined);

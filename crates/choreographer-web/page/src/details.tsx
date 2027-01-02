@@ -2,6 +2,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { ask } from "./api";
 import * as boxes from "./boxes.module.css";
 import type { Card } from "./decided";
@@ -35,7 +36,7 @@ import type {
   TaskId,
 } from "./types";
 
-const NO_ANSWER = "The server did not answer.";
+const NO_ANSWER = texts.connection.no_answer.web;
 
 type Props = {
   frame: Frame;
@@ -88,23 +89,23 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
   const notice = isGone
     ? `This task is not in the plan any more.${item ? " You see what was known last." : ""}`
     : isStopped
-      ? "The project is stopped. Start it to see how this task goes."
+      ? texts.details.stopped.web
       : isNewer
-        ? "This task was changed while you were reading. You see its newest text."
+        ? texts.details.task_changed.web
         : "";
   const actions = (
     <>
       <p key="problem" class={COLORS.bad} role="alert">{problem && `The details could not be read. ${problem}`}</p>
       <p key="notice" class={COLORS.quiet} role="status">{notice}</p>
-      {problem && canRead && <button key="again" class={keys.key} type="button" onClick={readAgain}>Try again</button>}
+      {problem && canRead && <button key="again" class={keys.key} type="button" onClick={readAgain}>{texts.buttons.try_again}</button>}
       {!isGone && need && <Decide project={project.id} view={view} need={need} isHanded={!!handed} />}
     </>
   );
   if (!item) {
     return (
-      <Sheet frame={frame} icon="needs_instructions" name="Task" actions={actions} content={content}>
+      <Sheet frame={frame} icon="needs_instructions" name={texts.details.title.web} actions={actions} content={content}>
         <h1 class={headings.title}><TaskNumber task={task} /></h1>
-        {!notice && <p class={COLORS.quiet}>The task is not here yet.</p>}
+        {!notice && <p class={COLORS.quiet}>{texts.details.not_here.web}</p>}
       </Sheet>
     );
   }
@@ -126,12 +127,12 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
   const tabsOf = (details: TaskDetails): [Tab, ...Tab[]] => {
     const tabs: [Tab, ...Tab[]] = [{
       key: "overview",
-      name: "Overview",
+      name: texts.details.overview_tab.web,
       content: (
         <>
-          <Text name="Decision of the worker" blocks={details.decision} />
+          <Text name={texts.details.decision_of_worker} blocks={details.decision} />
           <Text
-            name={details.has_failed ? "Why it failed" : "Summary"}
+            name={details.has_failed ? texts.details.why_it_failed.web : texts.details.summary.web}
             blocks={details.summary}
             note={details.result}
           />
@@ -139,15 +140,15 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
           <DecidedByAgents details={details} />
           {isCut && (
             <section class={headings.part}>
-              <h2 class={headings.section}>Title</h2>
+              <h2 class={headings.section}>{texts.details.task_title.web}</h2>
               <p class="can-select">{item.title}</p>
             </section>
           )}
-          <Text name="Description" blocks={details.description} />
-          {list("Needs", details.waits_for)}
-          {list("Needed by", details.needed_by)}
+          <Text name={texts.task.description} blocks={details.description} />
+          {list(texts.task_links.needs, details.waits_for)}
+          {list(texts.task_links.needed_by, details.needed_by)}
           <More details={details}>
-            {details.group && list("One worker does these together", details.group.tasks)}
+            {details.group && list(texts.task_links.together.web, details.group.tasks)}
           </More>
         </>
       ),
@@ -155,13 +156,13 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
     if (reading) {
       tabs.push({
         key: "work",
-        name: "Work",
+        name: texts.details.work_tab.web,
         panel: output,
         content: (
           <>
             {details.steps.length > 0 && (
               <section class={headings.part}>
-                <h2 class={headings.section}>Steps</h2>
+                <h2 class={headings.section}>{texts.output.steps}</h2>
                 <Steps
                   steps={details.steps.map((text, index) => ({ text, state: stateOf(index, details.steps_done) }))}
                 />
@@ -181,20 +182,20 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
     if (details.specification.length > 0) {
       tabs.push({
         key: "instructions",
-        name: "Instructions",
+        name: texts.task.instructions,
         content: <Markdown blocks={details.specification} />,
       });
     }
     return tabs;
   };
   return (
-    <Sheet frame={frame} icon={item.icon} name="Task" actions={actions} top={top} isFilled={!!details} content={content}>
-      {!details && !problem && canRead && <p class={COLORS.quiet}>Reading the details...</p>}
+    <Sheet frame={frame} icon={item.icon} name={texts.details.title.web} actions={actions} top={top} isFilled={!!details} content={content}>
+      {!details && !problem && canRead && <p class={COLORS.quiet}>{texts.details.reading.web}</p>}
       {details && (
         // Another task begins with its own tab, at the top, and its output at the end.
         <Tabs
           key={task}
-          label="Details of the task"
+          label={texts.details.label.web}
           name={`task ${project.id} ${task}`}
           tabs={tabsOf(details)}
           first={details.is_running ? "work" : "overview"}
@@ -207,10 +208,10 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
 const stateOf = (index: number, done: number) => (index < done ? "done" : index === done ? "now" : "open");
 
 const DECIDE: Partial<Record<NonNullable<Need["about"]>["type"], string>> = {
-  question: "Answer",
-  approach: "Look at the approach",
-  review: "Review",
-  work: "Try again or cancel",
+  question: texts.buttons.answer,
+  approach: texts.details.look_at_approach_button.web,
+  review: texts.details.review_button.web,
+  work: texts.details.try_again_or_cancel_button.web,
 };
 
 /** Where the user decides about it, one tap away. */
@@ -223,11 +224,11 @@ function Decide({ project, view, need, isHanded }: {
 }) {
   const to = sheetOf(project, need);
   const name = need.about && DECIDE[need.about.type];
-  if (!to || !name) return <p class={COLORS.warning}>You decide about this in the TUI.</p>;
+  if (!to || !name) return <p class={COLORS.warning}>{texts.details.decide_in_tui.web}</p>;
   const [, KindIcon] = SIGNS[need.icon];
   return (
     <button class={`${keys.key} ${isHanded ? "" : styles.decide}`} type="button" onClick={() => goOver({ ...to, view })}>
-      <KindIcon />{isHanded ? "The architect decides" : name}
+      <KindIcon />{isHanded ? texts.architect.decides_button.web : name}
     </button>
   );
 }
@@ -283,7 +284,7 @@ export function Suggestions({ of }: { of: Suggested[] }) {
   if (of.length === 0) return null;
   return (
     <section class={headings.part}>
-      <h2 class={headings.section}>Suggestions for the documentation</h2>
+      <h2 class={headings.section}>{texts.details.suggestions}</h2>
       {of.map(({ title, details }, index) => (
         <div key={index} class={boxes.box}>
           <h3 class={`can-select ${headings.item}`}>{title}</h3>
@@ -305,13 +306,13 @@ function More({ details: { images, model, group }, children }: MoreProps) {
     <>
       {images.length > 0 && (
         <section class={headings.part}>
-          <h2 class={headings.section}>{images.length === 1 ? "Image" : "Images"}</h2>
+          <h2 class={headings.section}>{images.length === 1 ? texts.task.image.web : texts.task.images}</h2>
           <ul>{images.map((name, index) => <li key={index} class="can-select">{name}</li>)}</ul>
         </section>
       )}
       {model && (
         <section class={headings.part}>
-          <h2 class={headings.section}>Model</h2>
+          <h2 class={headings.section}>{texts.details.model.web}</h2>
           <p class="can-select">{model}</p>
         </section>
       )}

@@ -1,4 +1,5 @@
 import { useRef } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import type { Conversation } from "./conversation";
 import { type SheetProps, useDecision } from "./decision";
 import * as keys from "./keys.module.css";
@@ -20,31 +21,31 @@ export function FreshSheet(props: SheetProps & { conversation: Conversation }) {
   if (question) last.current = question;
   const canStart = !!question && project.state !== "paused";
   const { isSending, isOver, canSend, notice, problem, send } = useDecision({ ...props, isCurrent }, canStart, {
-    stopped: "The project is stopped. Start it to let the planner start fresh.",
+    stopped: texts.start_fresh.stopped.web,
     over: whyNot(project, session),
-    noAnswer: "The server did not answer. Look at the conversation, and try again.",
+    noAnswer: texts.start_fresh.no_answer.web,
   });
   const start = () => send(undefined, "", { type: "start_fresh", project: project.id }, () => {});
   const actions = (
     <>
       <p key="problem" class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>
       <p key="why" class={COLORS.quiet} role="status">
-        {isCurrent ? notice : "You can decide when the page is connected."}
+        {isCurrent ? notice : texts.deciding.not_connected.web}
       </p>
       {!isOver && (
         <>
           <button key="no" class={keys.key} type="button" disabled={isSending} onClick={frame.onLeave}>
-            No, go on
+            {texts.questions.no_go_on}
           </button>
           <button key="yes" class={keys.go} type="button" disabled={!canSend} onClick={start}>
-            {isSending ? "Sending..." : "Yes, start fresh"}
+            {isSending ? texts.buttons.sending.web : texts.questions.yes_start_fresh}
           </button>
         </>
       )}
     </>
   );
   return (
-    <Sheet frame={frame} icon="fresh" name="Start fresh" actions={actions}>
+    <Sheet frame={frame} icon="fresh" name={texts.start_fresh.title.web} actions={actions}>
       <p>{last.current}</p>
     </Sheet>
   );
@@ -52,8 +53,8 @@ export function FreshSheet(props: SheetProps & { conversation: Conversation }) {
 
 /** Why the planner cannot start fresh any more. */
 function whyNot({ state }: Project, session: SessionState | null): string {
-  if (state === "paused") return "The project is paused. Resume it to let the planner start fresh.";
+  if (state === "paused") return texts.start_fresh.paused.web;
   if (session?.type === "waits") return `${session.words}.`;
-  if (session?.type === "starts_fresh") return "The planner starts fresh now.";
-  return "The planner cannot start fresh now.";
+  if (session?.type === "starts_fresh") return texts.start_fresh.starts.web;
+  return texts.start_fresh.impossible.web;
 }

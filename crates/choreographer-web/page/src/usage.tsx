@@ -3,6 +3,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { ask } from "./api";
 import { columnAfter, type Label, labelsOf, nearest } from "./chart";
 import { follow } from "./finger";
@@ -50,7 +51,7 @@ function useSpent({ id, usage, runs, planning }: Project, canRead: boolean) {
           setSpent(answer.spent);
           setProblem(undefined);
         } else {
-          setProblem((answer && problemIn(answer)?.[1]) ?? "The server did not answer.");
+          setProblem((answer && problemIn(answer)?.[1]) ?? texts.connection.no_answer.web);
         }
         if (isOld) read();
       });
@@ -71,7 +72,7 @@ function useSpent({ id, usage, runs, planning }: Project, canRead: boolean) {
 
 type Period = "today" | "week" | "all";
 
-const PERIODS: [Period, string][] = [["today", "Today"], ["week", "7 days"], ["all", "All"]];
+const PERIODS: [Period, string][] = [["today", texts.usage.today_tab], ["week", texts.usage.week_tab], ["all", texts.usage.all_tab]];
 
 type Choices = {
   period: Period;
@@ -108,26 +109,26 @@ export function Graphs({ project, place, isCurrent, isOld, sections }: Props) {
       {problem && isCurrent && (
         <div class={styles.problem}>
           <Problem role="alert">
-            {spent ? "The newest numbers could not be read, so these are older." : "The numbers could not be read."}{" "}
+            {spent ? texts.usage.older_numbers.web : texts.usage.not_read.web}{" "}
             {problem}
           </Problem>
-          <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
+          <button class={keys.key} type="button" onClick={readAgain}>{texts.buttons.try_again}</button>
         </div>
       )}
       {spent?.is_empty
-        ? <p>No agent has run yet. This shows what tokens were used for after the first run.</p>
+        ? <p>{texts.usage.empty}</p>
         : (spent || !problem) && (
           <>
             <div class={styles.switches}>
               <Switch
-                label="Period"
+                label={texts.usage.period.web}
                 options={PERIODS}
                 chosen={period}
                 onChoose={(period) => choose({ period, column: undefined })}
               />
               <Switch
-                label="Unit"
-                options={[[false, "Tokens"], [true, "Dollars"]]}
+                label={texts.usage.unit.web}
+                options={[[false, texts.usage.tokens_button], [true, texts.usage.dollars_button]]}
                 chosen={inDollars}
                 onChoose={(inDollars) => choose({ inDollars })}
               />
@@ -135,14 +136,14 @@ export function Graphs({ project, place, isCurrent, isOld, sections }: Props) {
             {!spent || !shown || !measured
               ? <GraphsShape />
               : !shown.runs
-                ? <p class={styles.none}>No agent ran in this time.</p>
+                ? <p class={styles.none}>{texts.usage.empty_period}</p>
                 : (
                   <div class={isOld ? states.old : ""}>
                     <Sum measured={measured} runs={shown.runs} />
                     <p class={styles.about}>
                       {inDollars
                         ? spent.prices
-                        : "The graphs are about new context and output. Cached tokens are not in them."}
+                        : texts.usage.about_graphs.web}
                     </p>
                     <Chart
                       measured={measured}
@@ -153,10 +154,10 @@ export function Graphs({ project, place, isCurrent, isOld, sections }: Props) {
                     {measured.notes.map((note) => <p key={note} class={styles.note}>{note}</p>)}
                     <Kinds measured={measured} />
                     <div class={`${headings.part} ${headings.row} ${styles.most}`}>
-                      <h3 class={headings.section}>What used most</h3>
+                      <h3 class={headings.section}>{texts.usage.most.web}</h3>
                       <Switch
-                        label="Rows"
-                        options={[[false, "Tasks"], [true, "Milestones"]]}
+                        label={texts.usage.rows.web}
+                        options={[[false, texts.usage.tasks_tab], [true, texts.usage.milestones_tab]]}
                         chosen={isMilestones}
                         onChoose={(isMilestones) => choose({ isMilestones })}
                       />
@@ -289,7 +290,7 @@ function Chart({ measured: { columns, top, marks }, isHours, chosen, onChoose }:
   const [first, last] = [columns[0], columns.at(-1)];
   return (
     <section class={headings.part}>
-      <h3 class={headings.section}>Over time</h3>
+      <h3 class={headings.section}>{texts.usage.over_time}</h3>
       <div class={styles.chart}>
         <div class={styles.axis} aria-hidden="true">{marks.map((mark, at) => <span key={at}>{mark}</span>)}</div>
         <div
@@ -301,7 +302,7 @@ function Chart({ measured: { columns, top, marks }, isHours, chosen, onChoose }:
           aria-valuemin={0}
           aria-valuemax={columns.length}
           aria-valuenow={found + 1}
-          aria-valuetext={column ? `${column.name}: ${column.numbers}` : "No column is chosen"}
+          aria-valuetext={column ? `${column.name}: ${column.numbers}` : texts.usage.no_column.web}
           onKeyDown={onKeyDown}
           onClick={({ clientX }) => {
             if (hasSlid.current) return;
@@ -315,7 +316,7 @@ function Chart({ measured: { columns, top, marks }, isHours, chosen, onChoose }:
         <Labels columns={columns} isHours={isHours} chosen={index} />
       </div>
       <p class={styles.exact}>
-        {column ? <><b>{column.name}</b><br />{column.numbers.replaceAll("≥ ", "≥\u00a0")}</> : "Tap a column for its exact numbers."}
+        {column ? <><b>{column.name}</b><br />{column.numbers.replaceAll("≥ ", "≥\u00a0")}</> : texts.usage.choose_column.web}
       </p>
     </section>
   );
@@ -366,7 +367,7 @@ function Kinds({ measured: { kinds } }: { measured: Measured }) {
   const all = kinds.reduce((sum, { size }) => sum + size, 0);
   return (
     <section class={headings.part}>
-      <h3 class={headings.section}>By kind</h3>
+      <h3 class={headings.section}>{texts.usage.by_kind}</h3>
       <div class={styles.whole} aria-hidden="true">
         {kinds.map(({ kind, name, size }) => (
           <div key={name} class={`${KINDS[kind]} ${size > 0 ? styles.some : ""}`} style={{ width: percent(size, all) }} />

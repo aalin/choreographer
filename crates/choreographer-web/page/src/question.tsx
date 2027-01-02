@@ -1,4 +1,5 @@
 import { useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { type SheetProps, useDecision } from "./decision";
 import { answerOf, EMPTY, keepDraft, type PartDraft, readDraft, removeDraft } from "./drafts";
 import { Outcome, useArchitect, WhereDecided } from "./handed-over";
@@ -15,8 +16,8 @@ import type { About, FromPage, IdeaId, OpenQuestion } from "./types";
 type Draft = { question: OpenQuestion; parts: PartDraft[] };
 
 const WORDS = {
-  stopped: "The project is stopped. Start it to answer its questions.",
-  over: "This question does not wait for an answer any more.",
+  stopped: texts.question_pane.stopped.web,
+  over: texts.notices.question_over.web,
 };
 
 type Props = SheetProps & {
@@ -61,8 +62,8 @@ export function QuestionSheet(props: Props) {
   const icon = place.work === null ? "planner" : "answer";
   if (!question) {
     return (
-      <Sheet frame={frame} icon={icon} name="Question" actions={<p role="status">{notice}</p>}>
-        {!notice && <p class={COLORS.quiet}>The question is not here yet.</p>}
+      <Sheet frame={frame} icon={icon} name={texts.question_pane.title.web} actions={<p role="status">{notice}</p>}>
+        {!notice && <p class={COLORS.quiet}>{texts.question_pane.not_here.web}</p>}
       </Sheet>
     );
   }
@@ -78,7 +79,7 @@ export function QuestionSheet(props: Props) {
   const answers = question.parts.map((part, index) => answerOf(parts[index] ?? EMPTY, part, index + 1));
   const given = answers.filter((answer) => answer !== undefined);
   const missing = missingIn(question.parts, answers.map((answer) => answer !== undefined));
-  const why = isCurrent ? notice || missing : "You can send it when the page is connected.";
+  const why = isCurrent ? notice || missing : texts.connection.cannot_send.web;
   const isSeveral = question.parts.length > 1;
 
   const asked = { project: project.id, question: place.id };
@@ -102,13 +103,13 @@ export function QuestionSheet(props: Props) {
   };
   const buttons = architect.question || (isDismissing ? (
     <>
-      <p key="ask" role="alert">Dismiss this question without an answer? {idea === undefined ? "The planner" : "The agent"} is told.</p>
+      <p key="ask" role="alert">{idea === undefined ? texts.questions.dismiss : texts.questions.dismiss_in_idea}</p>
       {/* In the place of the first button, so that a double tap changes nothing. */}
       <button key="no" class={keys.key} type="button" onClick={() => setDismissing(false)}>
-        No, keep it
+        {texts.questions.no_keep}
       </button>
       <button key="yes" class={keys.bad} type="button" disabled={!canSend} onClick={dismiss}>
-        Yes, dismiss it
+        {texts.questions.yes_dismiss}
       </button>
     </>
   ) : (
@@ -123,7 +124,7 @@ export function QuestionSheet(props: Props) {
           disabled={!canSend}
           onClick={() => setDismissing(true)}
         >
-          Dismiss
+          {texts.buttons.dismiss}
         </button>
       )}
       <button
@@ -133,7 +134,7 @@ export function QuestionSheet(props: Props) {
         disabled={!canSend || missing !== ""}
         onClick={answer}
       >
-        {isSending && !isStaying ? "Sending..." : "Send"}
+        {isSending && !isStaying ? texts.buttons.sending.web : texts.answering.send_button}
       </button>
     </>
   ));
@@ -145,7 +146,7 @@ export function QuestionSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={frame} icon={icon} name="Question" actions={actions}>
+    <Sheet frame={frame} icon={icon} name={texts.question_pane.title.web} actions={actions}>
       <h1 class={headings.title}><WorkTitle title={question.from} tasks={question.tasks} /></h1>
       {isSeveral && <Outcome state={question.architect} />}
       {question.parts.map((part, index) => (

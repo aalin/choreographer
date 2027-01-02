@@ -2,6 +2,7 @@
 // screen. An SVG is only ever in an `<img>`: there it runs no script and loads nothing.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./file-picture.module.css";
 import { PageLink } from "./links";
 import { fileImage, usePicture } from "./pictures";
@@ -64,7 +65,7 @@ export function FilePicture({ here, path, name, isInLink }: Props) {
         : hasFailed
           ? (
             <button class={styles.failed} type="button" onClick={onRetry}>
-              {name} could not be shown. <strong>Try again</strong>
+              {name} could not be shown. <strong>{texts.buttons.try_again}</strong>
             </button>
           )
           : (

@@ -2,6 +2,7 @@
 // the texts are those of the plan. It only shows them.
 
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as bars from "./bar.module.css";
 import * as styles from "./board.module.css";
 import { useCovered } from "./covered";
@@ -34,7 +35,7 @@ type Props = BoardProps & ViewState & { isReplaced: boolean };
 
 export function BoardPage({ isOpen, hasKeys, isReplaced, project, isStopped, heard, isCurrent, isOld }: Props) {
   return (
-    <ViewPart {...{ isOpen, hasKeys, isReplaced, project }} name="Board">
+    <ViewPart {...{ isOpen, hasKeys, isReplaced, project }} name={texts.buttons.board}>
       <Board {...{ project, isStopped, heard, isCurrent, isOld }} />
     </ViewPart>
   );
@@ -50,10 +51,10 @@ function Board({ project, isStopped, heard, isCurrent, isOld }: BoardProps) {
   // The page itself never scrolls: only the height of the title with the row is needed.
   useCovered({ page, title: top });
   const text = isStopped
-    ? "The project is stopped. Start it to see its tasks."
+    ? texts.plan.stopped.web
     : board
-      ? !hasCards && "There are no tasks yet."
-      : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
+      ? !hasCards && texts.plan.empty.web
+      : isCurrent ? texts.board.reading.web : texts.board.not_connected.web;
   return (
     <div ref={page} class={styles.page} onKeyDown={release}>
       <div ref={top} class={`${bars.rowGround} ${styles.top}`}>
@@ -145,7 +146,7 @@ function Row({ columns, inView, onShow }: RowProps) {
     isFirst.current = false;
   }, [inView]);
   return (
-    <nav class={styles.row} aria-label="Columns">
+    <nav class={styles.row} aria-label={texts.board.columns.web}>
       <ul ref={row}>
         {columns.map(({ column, name, cards }) => (
           <li key={column}>
@@ -250,7 +251,7 @@ function Card({ project, column, card, item, section, icon, state, after, time }
 
 /** The group of a task, and its milestone. */
 function aboutOf({ task, with: others }: BoardCard, section: Shown["section"]): string {
-  if (task === null) return "Not in the plan";
+  if (task === null) return texts.board.not_in_plan;
   const group = others.length > 0 && `with ${others.join(", ")}`;
   return [group, milestoneOf(section)].filter(Boolean).join(", ");
 }

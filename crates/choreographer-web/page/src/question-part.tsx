@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useId, useRef } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { Advices } from "./advice";
 import type { PartDraft } from "./drafts";
 import * as headings from "./headings.module.css";
@@ -45,9 +46,9 @@ export function Part({ part, title, draft, isFixed, above, onChange }: Props) {
   const ownText = (
     <TextField
       field={ownField}
-      label="My own answer"
+      label={texts.answering.own_answer_label.web}
       rows={options.length === 0 ? 4 : 1}
-      placeholder="Write my own answer"
+      placeholder={texts.answering.own_answer}
       value={draft.own}
       isFixed={isFixed}
       onChange={write}
@@ -68,7 +69,7 @@ export function Part({ part, title, draft, isFixed, above, onChange }: Props) {
           role={multiple ? "group" : "radiogroup"}
           aria-labelledby={`${id}-text`}
         >
-          {multiple && <p class={`${styles.several} ${COLORS.quiet}`}>You can choose several.</p>}
+          {multiple && <p class={`${styles.several} ${COLORS.quiet}`}>{texts.answering.can_choose_several}</p>}
           {options.map((option, index) => (
             <Option
               key={index}
@@ -86,7 +87,7 @@ export function Part({ part, title, draft, isFixed, above, onChange }: Props) {
                 class={styles.mark}
                 type={multiple ? "checkbox" : "radio"}
                 name={id}
-                aria-label="My own answer"
+                aria-label={texts.answering.own_answer_label.web}
                 checked={draft.hasOwn}
                 disabled={isFixed}
                 onChange={(event) => {
@@ -102,7 +103,7 @@ export function Part({ part, title, draft, isFixed, above, onChange }: Props) {
       )}
       {hasComment && (
         <label class={styles.comment}>
-          Comment (optional)
+          {texts.answering.optional_comment.web}
           <TextField
             rows={2}
             value={draft.comment}
@@ -151,7 +152,7 @@ export function missingIn(parts: QuestionPart[], isAnswered: boolean[]): string 
   const open = isAnswered.flatMap((is, index) => (is ? [] : [index + 1]));
   if (open.length === 0) return "";
   if (parts.length === 1) {
-    return parts[0]?.options.length ? "Choose an answer, or write your own." : "Write an answer.";
+    return parts[0]?.options.length ? texts.notices.nothing_chosen.web : texts.answering.write_answer.web;
   }
   if (open.length === 1) return `Question ${open[0]} has no answer yet.`;
   return `The questions ${open.slice(0, -1).join(", ")} and ${open.at(-1)} have no answer yet.`;

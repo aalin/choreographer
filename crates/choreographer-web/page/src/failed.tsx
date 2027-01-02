@@ -1,4 +1,5 @@
 import { useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { type SheetProps, useDecision } from "./decision";
 import { Text } from "./details";
 import * as headings from "./headings.module.css";
@@ -30,14 +31,14 @@ export function FailedSheet(props: Props) {
   const failure = last.current;
   const now = wordsOf(work, sections);
   const { isSending, isOver, canSend, notice, problem, send } = useDecision(props, !!open, {
-    stopped: "The project is stopped. Start it to decide about this work.",
+    stopped: texts.deciding.stopped_work.web,
     over: `This work does not wait for your decision any more.${now ? ` Its state now: ${now}.` : ""}`,
-    noAnswer: "The server did not answer. Try again.",
+    noAnswer: texts.connection.no_answer_try_again.web,
   });
   if (!failure) {
     return (
-      <Sheet frame={frame} icon="failed" name="Failed" actions={<p role="status">{notice}</p>}>
-        {!notice && <p class={COLORS.quiet}>The failed work is not here yet.</p>}
+      <Sheet frame={frame} icon="failed" name={texts.failed.title.web} actions={<p role="status">{notice}</p>}>
+        {!notice && <p class={COLORS.quiet}>{texts.failed.not_here.web}</p>}
       </Sheet>
     );
   }
@@ -49,25 +50,25 @@ export function FailedSheet(props: Props) {
 
   const isAsking = isCurrent && !notice && isCancelling;
   const why = !isCurrent
-    ? "You can decide when the page is connected."
+    ? texts.deciding.not_connected.web
     : notice || (isCancelling ? `Cancel the work on ${nameOf(failure)}? Its branch is kept.` : "");
   // What a second tap would hit is never what cancels.
   const buttons = isCancelling ? (
     <>
       <button key="no" class={keys.key} type="button" disabled={isSending} onClick={() => setCancelling(false)}>
-        No, keep it
+        {texts.questions.no_keep}
       </button>
       <button key="yes" class={keys.bad} type="button" disabled={!canSend} onClick={cancel}>
-        {isSending ? "Sending..." : "Yes, cancel it"}
+        {isSending ? texts.buttons.sending.web : texts.questions.yes_cancel}
       </button>
     </>
   ) : (
     <>
       <button key="cancel" class={keys.bad} type="button" disabled={!canSend} onClick={() => setCancelling(true)}>
-        Cancel the work
+        {texts.buttons.cancel_work}
       </button>
       <button key="retry" class={keys.go} type="button" disabled={!canSend} onClick={retry}>
-        {isSending ? "Sending..." : "Try again"}
+        {isSending ? texts.buttons.sending.web : texts.buttons.try_again}
       </button>
     </>
   );
@@ -79,14 +80,14 @@ export function FailedSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={frame} icon="failed" name="Failed" actions={actions}>
+    <Sheet frame={frame} icon="failed" name={texts.failed.title.web} actions={actions}>
       <h1 class={headings.title}><WorkTitle title={failure.from} tasks={failure.tasks} /></h1>
       {failure.reason.length > 0
-        ? <Text name="Why it failed" blocks={failure.reason} />
+        ? <Text name={texts.details.why_it_failed.web} blocks={failure.reason} />
         : (
           <section class={headings.part}>
-            <h2 class={headings.section}>Why it failed</h2>
-            <p class={COLORS.quiet}>The reason is not known.</p>
+            <h2 class={headings.section}>{texts.details.why_it_failed.web}</h2>
+            <p class={COLORS.quiet}>{texts.failed.no_reason.web}</p>
           </section>
         )}
       <LastOutput

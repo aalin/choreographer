@@ -14,6 +14,7 @@ use choreographer_core::graph::{Graph, TaskId};
 use choreographer_core::seen::SeenImage;
 use choreographer_syntax::Group;
 use choreographer_syntax::marks::{Code, Marks};
+use choreographer_texts::web as texts;
 
 /// `tasks` are those of the work.
 pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview {
@@ -206,7 +207,7 @@ pub fn message(
     earlier: &[EarlierComment],
 ) -> Result<String, String> {
     if review.commit != commit {
-        return Err("The work has changed since you read it. Nothing was sent.".into());
+        return Err(texts::review::WORK_CHANGED.into());
     }
     let rows = diff::parse(&review.diff);
     let new_rows = diff::parse(new.map_or("", |new| &new.diff));
@@ -241,8 +242,7 @@ pub fn message(
             };
             Some((&*name.text, place))
         });
-        let (file, place) =
-            found.ok_or("A comment is on a line that does not exist. Nothing was sent.")?;
+        let (file, place) = found.ok_or(texts::review::LINE_GONE)?;
         all.push(Comment { file, place, text });
     }
     all.extend(earlier.iter().map(|comment| Comment {

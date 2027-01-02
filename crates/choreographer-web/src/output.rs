@@ -12,6 +12,7 @@ use choreographer_core::activity::{
 };
 use choreographer_core::diff::{Kind, Row};
 use choreographer_core::doing::{doing, relative, short};
+use choreographer_texts::web as texts;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
@@ -298,9 +299,12 @@ fn files(changes: &[FileChange], project: &Path) -> Vec<ChangedFile> {
             }
         }
         let what = match change.kind {
-            ChangeKind::Added => Some("New file"),
-            ChangeKind::Deleted => Some("Deleted"),
-            ChangeKind::Changed => change.lines.is_empty().then_some("Changed"),
+            ChangeKind::Added => Some(texts::output::NEW_FILE),
+            ChangeKind::Deleted => Some(texts::output::DELETED_FILE),
+            ChangeKind::Changed => change
+                .lines
+                .is_empty()
+                .then_some(texts::output::CHANGED_FILE),
         };
         let what = what.map(|text| Line {
             kind: LineKind::Note,

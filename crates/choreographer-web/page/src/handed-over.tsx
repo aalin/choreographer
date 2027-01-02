@@ -2,6 +2,7 @@
 // rules of the TUI.
 
 import { useEffect, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import type { Decision } from "./decision";
 import { Dots } from "./dots";
 import { ElapsedTime } from "./elapsed";
@@ -28,7 +29,7 @@ export const decidingSince = (state: State) => (state?.type === "deciding" ? sta
 
 /** Without the project, nobody knows whether it has started. */
 export const decidingWords = (project: Project | undefined) =>
-  project && startsRuns(project) ? "The architect decides this" : "Waiting for the architect";
+  project && startsRuns(project) ? texts.architect.decides : texts.architect.waiting;
 
 type Props = {
   project: Project;
@@ -59,9 +60,9 @@ export function useArchitect({ project, state, what, about, isThere, decision }:
   const question = isAsking && (
     <>
       <p key="ask" class={COLORS.bad} role="alert">
-        Take this back? The architect also has something else to decide or to answer here, and that stops, too.
+        {texts.questions.take_back}
       </p>
-      <button key="wait" class={keys.key} type="button" onClick={() => setAsked(undefined)}>No, wait for it</button>
+      <button key="wait" class={keys.key} type="button" onClick={() => setAsked(undefined)}>{texts.questions.no_wait}</button>
       <button
         key="stop"
         class={keys.bad}
@@ -69,7 +70,7 @@ export function useArchitect({ project, state, what, about, isThere, decision }:
         disabled={!canSend}
         onClick={() => Date.now() - asked.at > TOO_SOON && takeBack()}
       >
-        Yes, stop all of it
+        {texts.questions.yes_take_back}
       </button>
     </>
   );
@@ -83,7 +84,7 @@ export function useArchitect({ project, state, what, about, isThere, decision }:
         disabled={!canSend}
         onClick={() => void stay(about, { type: "hand_over", project: project.id, what })}
       >
-        {isStaying ? "Sending..." : "Let the architect decide"}
+        {isStaying ? texts.buttons.sending.web : texts.buttons.hand_over}
       </button>
     );
     return { line, question };
@@ -98,7 +99,7 @@ export function useArchitect({ project, state, what, about, isThere, decision }:
         disabled={!canSend}
         onClick={() => (stopsMore ? setAsked({ since, at: Date.now() }) : takeBack())}
       >
-        {isStaying ? "Sending..." : "Take it back"}
+        {isStaying ? texts.buttons.sending.web : texts.buttons.take_back}
       </button>
     </div>
   );
@@ -125,7 +126,7 @@ export function Outcome({ state }: { state: State }) {
     case "left_to_user":
       return (
         <section class={styles.advice}>
-          <h2 class={headings.label}>The architect leaves this to you</h2>
+          <h2 class={headings.label}>{texts.question_pane.left_to_you}</h2>
           <Markdown blocks={state.advice} />
         </section>
       );
@@ -139,7 +140,7 @@ export function Outcome({ state }: { state: State }) {
 /** In the place of the buttons, if it was over while the architect had it. */
 export function WhereDecided({ state, chat }: { state: State; chat: Route }) {
   if (decidingSince(state) === undefined) return null;
-  return <PageLink class={`${keys.key} ${styles.chat}`} to={chat}>Read what was decided</PageLink>;
+  return <PageLink class={`${keys.key} ${styles.chat}`} to={chat}>{texts.architect.read_decision_button.web}</PageLink>;
 }
 
 /** Below a question in a conversation. Its sheet has the rest, also if the architect has it now. */
@@ -147,7 +148,7 @@ export function AnswerLink({ to, question }: { to: Route; question: OpenQuestion
   const isDeciding = decidingSince(question?.architect) !== undefined;
   return (
     <PageLink class={`${message.answer} ${isDeciding ? message.deciding : ""}`} to={to}>
-      {isDeciding ? "The architect decides" : "Answer"}
+      {isDeciding ? texts.architect.decides_button.web : texts.conversation.answer_button}
     </PageLink>
   );
 }

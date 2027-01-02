@@ -3,6 +3,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { ArchitectLine } from "./architect";
 import { notIn, type Told } from "./arrived";
 import { placeImages } from "./between";
@@ -77,6 +78,8 @@ type Props = {
   end?: ComponentChildren;
   /** What to write in the empty field, if there is an architect. */
   invitation: string;
+  /** The same without an architect. */
+  shortInvitation: string;
   /** Why the agent, or the architect, does not answer now. */
   why: (isForArchitect: boolean) => string;
   /** In the place of the field, if nobody can write here. */
@@ -204,14 +207,14 @@ export function Talk(props: Props) {
             {isShown && isCurrent && props.end}
           </div>
         </div>
-        {hasNew && <button class={styles.newest} type="button" onClick={toEnd}>↓ New messages</button>}
+        {hasNew && <button class={styles.newest} type="button" onClick={toEnd}>{texts.conversation.to_new_button.web}</button>}
       </div>
       {isShown && (closed ?? (
         <Write
           {...{ place, outbox, field, page }}
           label={props.architect?.is_there
             ? props.invitation
-            : isBegun ? "Describe your idea" : `Write to ${speaker.who}`}
+            : props.shortInvitation}
           architect={props.architect}
           isAsked={architectSince !== null || (!isBegun && told.some((one) => isOnItsWay(one) && isQuestion(one)))}
           why={props.why}

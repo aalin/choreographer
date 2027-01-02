@@ -1,5 +1,6 @@
 import { Component } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./changes.module.css";
 import * as comments from "./comment.module.css";
 import * as headings from "./headings.module.css";
@@ -225,7 +226,7 @@ export function FilesToRead({ files }: { files: ChangedFile[] }) {
 /** A comment below what it is about. A tap opens it again. */
 const Card = ({ comment }: { comment: Placed }) => (
   <button class={`${comments.placed} ${styles.card}`} type="button" data-at={comment.line ?? "file"}>
-    <span class={styles.whose}>Your comment: </span>{comment.text}
+    <span class={styles.whose}>{texts.review.your_comment.web}{" "}</span>{comment.text}
   </button>
 );
 
@@ -281,7 +282,7 @@ function Lines({ lines, comments, marked, isToRead }: LinesProps) {
   return (
     <div class={styles.lines} style={{ "--digits": Math.max(digits, 2) }}>
       {parts}
-      {!isComplete && <div ref={end} class={styles.end}>More lines follow...</div>}
+      {!isComplete && <div ref={end} class={styles.end}>{texts.files.more_lines.web}</div>}
     </div>
   );
 }

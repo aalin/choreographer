@@ -3,6 +3,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { Disc } from "./disc";
 import { follow } from "./finger";
 import { CrossIcon, type Sign } from "./icons";
@@ -197,7 +198,7 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, isPlaceKept, 
         <div class={styles.above}>
           <header ref={head} class={styles.head}>
             <p class={styles.name}><Disc icon={icon} />{name}</p>
-            <button class={`${keys.small} ${styles.close}`} type="button" aria-label="Close" onClick={onLeave}>
+            <button class={`${keys.small} ${styles.close}`} type="button" aria-label={texts.buttons.close.web} onClick={onLeave}>
               <CrossIcon />
             </button>
           </header>

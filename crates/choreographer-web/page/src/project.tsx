@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { ApproachSheet } from "./approach";
 import { BarRow } from "./bar";
 import * as bars from "./bar.module.css";
@@ -345,7 +346,7 @@ function Content({ project, heard, isCurrent, isOld, onShow }: ContentProps) {
   if (project.state === "stopped") {
     return (
       <div class={`${styles.stopped} ${isOld ? states.old : ""}`}>
-        <p>This project is stopped. Start it to see its tasks.</p>
+        <p>{texts.plan.stopped.web}</p>
         {/* Otherwise it is in the Inbox. */}
         {project.problem && <p class={`can-select ${COLORS.bad}`}>{project.problem}</p>}
       </div>

@@ -1,6 +1,7 @@
 // The conversation with the planner, a place of its own beside the plan.
 
 import { useLayoutEffect, useMemo } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { BarRow } from "./bar";
 import type { Conversation } from "./conversation";
 import { AnswerLink } from "./handed-over";
@@ -29,7 +30,7 @@ type Props = {
   isOld: boolean;
 };
 
-const PLANNER = { name: "Planner", who: "the planner" };
+const PLANNER = { name: texts.conversation.planner, who: "the planner" };
 
 export function PlannerPage({ id, project, isActive, conversation, questions, architect, status, isOld }: Props) {
   useStore(conversation);
@@ -41,7 +42,7 @@ export function PlannerPage({ id, project, isActive, conversation, questions, ar
   useLayoutEffect(() => {
     setPlannerButton(canStartFresh
       ? {
-        label: "Start fresh",
+        label: texts.start_fresh.title.web,
         Icon: FreshIcon,
         onPress: () => goTo({ ...place, fresh: true }),
         isDisabled: !isCurrent,
@@ -61,8 +62,8 @@ export function PlannerPage({ id, project, isActive, conversation, questions, ar
       thinks={!!project && startsRuns(project)}
       outbox={outboxOf(id)}
       bar={(bar) => <BarRow bar={bar} />}
-      missing={isStopped && <p class={styles.hint}>This project is stopped. Start it to talk to the planner.</p>}
-      hint="Tell the planner what you want to build or change, and it plans the tasks for it."
+      missing={isStopped && <p class={styles.hint}>{texts.conversation.stopped.web}</p>}
+      hint={texts.conversation.empty.web}
       answer={(question) => (
         <AnswerLink
           to={{ ...place, question: { work: null, id: question } }}
@@ -70,7 +71,8 @@ export function PlannerPage({ id, project, isActive, conversation, questions, ar
         />
       )}
       end={session?.type === "waits" && <p class={styles.waits} role="status">○ {session.words}</p>}
-      invitation="Write to planner or @architect"
+      shortInvitation={texts.text_boxes.invite_planner}
+      invitation={texts.text_boxes.invite_planner_or_architect}
       why={(isForArchitect) => (project ? waitingFor(project, isForArchitect ? "architect" : undefined) : "")}
       // Without a project, nobody knows whether it takes messages.
       closed={project ? undefined : <></>}

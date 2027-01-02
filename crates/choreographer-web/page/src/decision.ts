@@ -2,12 +2,13 @@
 // wrong, and closes when the decision is made.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json" with { type: "json" };
 import type { Decide } from "./decided";
 import { carryOut } from "./sending";
 import type { Frame } from "./sheet";
 import type { About, FromPage, Project } from "./types";
 
-const NO_ANSWER = "The server did not answer. What you wrote is still here. Try again.";
+const NO_ANSWER = texts.connection.no_answer_text_kept.web;
 
 /** What a sheet needs from the page of its project. */
 export type SheetProps = {

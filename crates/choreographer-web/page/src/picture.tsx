@@ -2,6 +2,7 @@
 // there, so that nothing moves when it arrives.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { useGroup } from "./groups";
 import { PageLink } from "./links";
 import * as styles from "./picture.module.css";
@@ -37,7 +38,7 @@ export function Pictures({ above, images }: { above: Route & { project: ProjectI
   );
 }
 
-export const GONE = "This image is not kept any more.";
+export const GONE = texts.images.not_kept.web;
 
 type SeenProps = {
   /** The place or the sheet that shows them. The viewer opens above it. */
@@ -85,7 +86,7 @@ function Preview({ source, name, to, onOpen }: { source: Source; name: string; t
     <div ref={place} class={styles.place}>
       {isGone ? <p class={styles.gone}>{GONE}</p> : hasFailed ? (
         <button class={styles.failed} type="button" onClick={onRetry}>
-          <span class={styles.name}>{name}</span>Try again
+          <span class={styles.name}>{name}</span>{texts.buttons.try_again}
         </button>
       ) : (
         <PageLink class={styles.open} to={to} label={name} onOpen={onOpen}>

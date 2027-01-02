@@ -50,8 +50,8 @@ type Props = {
   onTell: () => void;
 };
 
-const AGENT = { name: "Agent", who: "the agent" };
-const STOPPED = "This project is stopped. Start it to see its ideas.";
+const AGENT = { name: texts.conversation.agent_of_idea, who: "the agent" };
+const STOPPED = texts.ideas.stopped.web;
 
 /** Keeps what the user has seen on this device. `shown` is the idea in front of them. */
 export function useSeenIdeas(project: ProjectId, ideas: ListedIdea[] | undefined, shown: IdeaId | undefined): SeenIdeas {
@@ -124,20 +124,20 @@ export function IdeasPage(props: Props) {
           <div ref={list} class={`${styles.list} ${isOld ? states.old : ""}`}>
             {ideas && (
               <div class={styles.top}>
-                <h2 class={styles.heading}>IDEAS</h2>
+                <h2 class={styles.heading}>{texts.ideas.open_ideas.web}</h2>
                 <PageLink class={styles.new} to={{ ...here, idea: "new" }} onOpen={() => (fresh.wantsFocus = true)}>
-                  <PlusIcon /> New idea <Unsent outbox={fresh} />
+                  <PlusIcon /> {texts.ideas.new_button} <Unsent outbox={fresh} />
                 </PageLink>
               </div>
             )}
             {!ideas && isStopped && <p class={styles.hint}>{STOPPED}</p>}
             {ideas?.length === 0 && (
               <p class={styles.hint}>
-                Discuss an idea with an agent before there are any tasks. Nothing changes in the plan.
+                {texts.ideas.no_ideas.web}
               </p>
             )}
             {open.length > 0 && rows(open)}
-            {others.length > 0 && <h2 class={`${styles.heading} ${styles.others}`}>PLANNED AND CLOSED</h2>}
+            {others.length > 0 && <h2 class={`${styles.heading} ${styles.others}`}>{texts.ideas.planned_and_closed}</h2>}
             {others.length > 0 && rows(others)}
           </div>
         </div>
@@ -157,7 +157,7 @@ export function IdeasPage(props: Props) {
 /** Whether something for it was not sent yet. */
 function Unsent({ outbox }: { outbox: Outbox }) {
   useStore(outbox);
-  return outbox.hasUnsent ? <span class={`${styles.unsent} ${COLORS.warning}`}>✎ Not sent</span> : null;
+  return outbox.hasUnsent ? <span class={`${styles.unsent} ${COLORS.warning}`}>{texts.ideas.unsent.web}</span> : null;
 }
 
 /** What happens with an idea, in the words and colors of the TUI. */
@@ -219,11 +219,11 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
   const missing = !ideas
     ? isStopped && STOPPED
     // One that has just begun comes with the next list.
-    : !isNew && !one && !isBegunHere && "This idea is not in the project.";
+    : !isNew && !one && !isBegunHere && texts.ideas.not_in_project.web;
   const isUnread = !!talk.problem && !messages;
   const closed = one?.status === "closed"
-    ? "This idea is closed."
-    : one?.status === "planned" && "Its tasks are in the plan.";
+    ? texts.ideas.is_closed
+    : one?.status === "planned" && texts.ideas.is_planned;
   const { questions } = talk;
   const open = useMemo(() => new Set(questions?.map(({ id }) => id)), [questions]);
   const isWorking = one?.status === "works";
@@ -241,11 +241,11 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
         bar={(bar) => (
           <Bar
             bar={bar}
-            title={isNew ? "New idea" : one?.title ?? "Idea"}
+            title={isNew ? texts.ideas.new_title : one?.title ?? texts.ideas.unnamed.web}
             canSelect={!!one}
             state={project ? nameOf(project) : status[1]}
             status={status}
-            back={{ label: isFromInbox() ? "Back to the Inbox" : "Back to all ideas", onBack: () => goUpTo({ project: id, isIdeas: true, view }) }}
+            back={{ label: isFromInbox() ? texts.ideas.back_to_inbox_button.web : texts.ideas.back_to_ideas_button.web, onBack: () => goUpTo({ project: id, isIdeas: true, view }) }}
             runs={isStopped || project?.state === "paused" ? project : undefined}
             limits={
               <LimitsButton
@@ -272,14 +272,15 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
         )}
         onTell={onTell}
         isReadUnknown
-        unknown={isNew ? "Nobody knows whether it has arrived. If it has, the idea is in the list." : undefined}
+        unknown={isNew ? texts.ideas.maybe_arrived.web : undefined}
         end={one?.problem && one.status === "failed" && (
           <div class={styles.failed}>
             <p class={`can-select ${COLORS.bad}`} role="alert">✗ The agent failed: {one.problem}</p>
-            <p>Write a message, and it tries once more.</p>
+            <p>{texts.conversation.after_failure}</p>
           </div>
         )}
-        invitation={isNew ? "Describe your idea or ask @architect" : "Write about this idea or to @architect"}
+        shortInvitation={isNew ? texts.text_boxes.invite_idea : texts.text_boxes.invite_about_idea}
+        invitation={isNew ? texts.text_boxes.invite_idea_or_architect : texts.text_boxes.invite_about_idea_or_architect}
         why={(isForArchitect) => (
           project ? waitingFor(project, isForArchitect ? "architect" : { id: one?.id, isWorking }) : ""
         )}
@@ -304,7 +305,7 @@ function Reopen({ project, idea, text, isCurrent }: {
   const open = async () => {
     setSending(true);
     setProblem(undefined);
-    const noAnswer = "The server did not answer. Try again.";
+    const noAnswer = texts.connection.no_answer_try_again.web;
     setProblem(await carryOut({ type: "reopen_idea", project, idea }, noAnswer));
     setSending(false);
   };
@@ -312,7 +313,7 @@ function Reopen({ project, idea, text, isCurrent }: {
     <div class={styles.closed}>
       <p>{text}</p>
       <button class={keys.key} type="button" disabled={!isCurrent || isSending} onClick={open}>
-        {isSending ? "Sending..." : "Open again"}
+        {isSending ? texts.buttons.sending.web : texts.ideas.open_again_button}
       </button>
       {problem && <p class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>}
     </div>

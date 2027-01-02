@@ -6,6 +6,7 @@ mod encrypt;
 use crate::devices::{Memory, Remembered};
 use crate::messages::{NotificationTest, Notifications, Subscription};
 use choreographer_client::{Paths, images};
+use choreographer_texts::web as texts;
 use encrypt::Key;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -160,7 +161,7 @@ impl Push {
     pub fn turn_on(&self, device: &str, subscription: &Subscription) -> io::Result<()> {
         if service(&subscription.endpoint).is_none() || !encrypt::is_valid(subscription) {
             return Err(io::Error::other(
-                "Choreographer does not know the push service of this browser.",
+                texts::notification_settings::UNKNOWN_SERVICE,
             ));
         }
         self.change(|stored| {
@@ -187,8 +188,8 @@ impl Push {
         let result = self.send(
             device,
             &Notification {
-                title: "Notifications work".into(),
-                text: "This is a test from Choreographer.".into(),
+                title: texts::notification_settings::TEST_TITLE.into(),
+                text: texts::notification_settings::TEST_TEXT.into(),
                 target: "/".into(),
                 is_decision: false,
                 lifetime: TEST_LIFETIME,
@@ -301,9 +302,9 @@ impl Push {
 impl Failure {
     fn words(&self) -> String {
         match self {
-            Self::NotWanted => "Notifications are off for this device.".into(),
-            Self::Ended => "The subscription has ended. Turn it on again.".into(),
-            Self::Unreached => "Your computer could not reach the push service.".into(),
+            Self::NotWanted => texts::notification_settings::NOT_WANTED.into(),
+            Self::Ended => texts::notification_settings::ENDED.into(),
+            Self::Unreached => texts::notification_settings::UNREACHED.into(),
             Self::Refused(status) => format!("The push service refused the message ({status})."),
             Self::Own(message) => format!("The test could not be sent: {message}"),
         }

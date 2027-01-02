@@ -3,6 +3,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import * as styles from "./limits.module.css";
@@ -69,10 +70,10 @@ const NONE: LimitWindow[] = [];
 /** Opens the sheet. For the header, where it is always as wide. */
 export function LimitsButton({ windows = NONE, place, isOld }: ButtonProps) {
   const now = useNow(windows);
-  const label = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now)).join(", ")}` : "Usage";
+  const label = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now)).join(", ")}` : texts.buttons.usage;
   return (
     <PageLink class={`${keys.small} ${styles.button} ${isOld && windows.length > 0 ? states.old : ""}`} to={{ ...place, usage: true }} label={label}>
-      {windows.length === 0 && "Usage"}
+      {windows.length === 0 && texts.buttons.usage}
       {windows.map((one) => (
         <span key={one.name} class={styles.short}>
           {one.name} <span class={COLORS[kindOf(one, now)]}>{shortWords(one, now)}</span>
@@ -93,12 +94,12 @@ type SheetProps = {
 
 export function UsageSheet({ frame, windows, isOld, isStopped, children }: SheetProps) {
   return (
-    <Sheet frame={frame} icon="usage" name="Usage" isPlaceKept>
+    <Sheet frame={frame} icon="usage" name={texts.usage.title} isPlaceKept>
       {windows && !isStopped
         ? <Limits {...{ windows, isOld }} />
         : (
           <p class={COLORS.quiet}>
-            {isStopped ? "The project is stopped. Start it to see the limits." : "The limits are not here yet."}
+            {isStopped ? texts.limits.stopped.web : texts.limits.not_here.web}
           </p>
         )}
       {!isStopped && children}
@@ -109,7 +110,7 @@ export function UsageSheet({ frame, windows, isOld, isStopped, children }: Sheet
 function Limits({ windows, isOld }: { windows: LimitWindow[]; isOld: boolean }) {
   const now = useNow(windows);
   if (windows.length === 0) {
-    return <p>No limits are known: only Claude reports them, with a subscription and while agents work.</p>;
+    return <p>{texts.limits.unknown.web}</p>;
   }
   // The two can come from different reports.
   const reported = Math.min(...windows.map(({ reported_at }) => reported_at));

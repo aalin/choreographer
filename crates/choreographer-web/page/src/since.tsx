@@ -1,13 +1,14 @@
 // The choice between all changes of finished work and what is new since the last review.
 
 import type { ComponentChildren } from "preact";
+import texts from "../../../choreographer-texts/texts.json";
 import * as keys from "./keys.module.css";
 import type { Since } from "./reading";
 import * as styles from "./since.module.css";
 import { COLORS } from "./status";
 
-export const ALL = "All changes";
-export const NEW = "New since your review";
+export const ALL = texts.review.all_changes.web;
+export const NEW = texts.review.new_changes.web;
 
 const countOf = (files: number) => `${files} ${files === 1 ? "file" : "files"}`;
 
@@ -36,7 +37,7 @@ export function Choice({ isNew, files, since, onChoose }: {
     </button>
   );
   return (
-    <div class={styles.choice} role="group" aria-label="Which changes to show">
+    <div class={styles.choice} role="group" aria-label={texts.review.which_changes.web}>
       {button(ALL, countOf(files), false)}
       {button(NEW, sizeOf(since), true)}
     </div>
@@ -54,13 +55,13 @@ export function NewPart({ since, onRetry, children }: {
     return (
       <div class={styles.failed}>
         <p class={COLORS.bad} role="status">The new changes could not be read. {problem}</p>
-        <button class={keys.key} type="button" onClick={onRetry}>Try again</button>
+        <button class={keys.key} type="button" onClick={onRetry}>{texts.buttons.try_again}</button>
       </div>
     );
   }
-  if (!changes) return <p class={`${styles.text} ${COLORS.quiet}`} role="status">Reading the new changes...</p>;
+  if (!changes) return <p class={`${styles.text} ${COLORS.quiet}`} role="status">{texts.review.reading_new_changes.web}</p>;
   if (changes.files.length === 0) {
-    return <p class={styles.text} role="status">Nothing has changed since your review.</p>;
+    return <p class={styles.text} role="status">{texts.review.no_new_changes.web}</p>;
   }
   const { conflicts } = changes;
   return (

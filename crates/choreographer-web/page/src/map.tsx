@@ -1,6 +1,7 @@
 // The plan as a list: a card for each milestone, with its progress and a row for each task.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { Disc } from "./disc";
 import { ElapsedTime } from "./elapsed";
 import { decidingWords } from "./handed-over";
@@ -29,7 +30,7 @@ type Props = {
   onShow: (task: TaskId) => void;
 };
 
-const NEW = "New in a plan";
+const NEW = texts.plan.proposed.web;
 
 export function PlanMap({ of, agents: known, handed = [], sections, isCurrent, isOld, onShow }: Props) {
   const project = of.id;
@@ -44,7 +45,7 @@ export function PlanMap({ of, agents: known, handed = [], sections, isCurrent, i
   const link = (proposal: ProposalId) => ({ project, proposal });
   return (
     <div ref={map} class={isOld ? styles.old : ""}>
-      {known?.length === 0 && <p class={`${styles.above} ${styles.nothing}`}>Nothing runs.</p>}
+      {known?.length === 0 && <p class={`${styles.above} ${styles.nothing}`}>{texts.idle.nothing_runs}</p>}
       {others.length > 0 && (
         <ul class={styles.above}>
           {others.map((agent) => (
@@ -76,7 +77,7 @@ export function PlanMap({ of, agents: known, handed = [], sections, isCurrent, i
           ))}
         </ul>
       )}
-      {sections?.length === 0 && <p class={`${styles.above} ${styles.nothing}`}>There are no tasks yet.</p>}
+      {sections?.length === 0 && <p class={`${styles.above} ${styles.nothing}`}>{texts.plan.empty.web}</p>}
       {sections?.map((section) => {
         const { key, title, open, finished, sketches, proposal } = section;
         const count = finished.length + open.length;
@@ -201,7 +202,7 @@ function Row({ project, item, agent, isCurrent, canShow, onShow }: RowProps) {
           ? (
             <>
               <p class={`${styles.state} ${colorOf(agent.icon)}`}>
-                <span class={styles.now}>NOW</span> {agent.does}<ElapsedTime time={agent.time} after={afterOf(agent)} />
+                <span class={styles.now}>{texts.status.now}</span> {agent.does}<ElapsedTime time={agent.time} after={afterOf(agent)} />
               </p>
               {agent.steps && <StepBar steps={agent.steps} />}
             </>

@@ -3,6 +3,7 @@
 
 import { Component, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import { useAnchored } from "./anchored";
 import { useFollowing } from "./following";
 import * as headings from "./headings.module.css";
@@ -39,7 +40,7 @@ export function Output({ above, panel, reading, isRunning }: OutputProps) {
   const [isAtEnd, toEnd, onFold] = useFollowing(panel, list, `output ${location.hash}`);
   return (
     <section class={`${headings.part} ${styles.inTab}`}>
-      <h2 class={headings.section}>{isRunning ? "Newest output" : "Last output"}</h2>
+      <h2 class={headings.section}>{isRunning ? texts.output.newest.web : texts.output.last.web}</h2>
       <Entries
         above={above}
         list={list}
@@ -47,12 +48,12 @@ export function Output({ above, panel, reading, isRunning }: OutputProps) {
         onFold={onFold}
         isReadAhead
         nothing={isRunning
-          ? "There is no output yet. It appears here as soon as the agent does something."
-          : "There is no output."}
+          ? texts.output.empty
+          : texts.output.empty_finished}
       />
       {!isAtEnd && isRunning && (
         <div class={styles.toNewest}>
-          <button class={styles.newest} type="button" onClick={toEnd}>↓ Newest</button>
+          <button class={styles.newest} type="button" onClick={toEnd}>{texts.output.to_newest_button.web}</button>
         </div>
       )}
     </section>
@@ -69,8 +70,8 @@ export function LastOutput({ above, work, canRead }: { above: Above; work: Assig
   useAnchored(list);
   return (
     <section class={headings.part}>
-      <h2 class={headings.section}>Last output</h2>
-      <Entries above={above} list={list} reading={reading} nothing="There is no output." />
+      <h2 class={headings.section}>{texts.output.last.web}</h2>
+      <Entries above={above} list={list} reading={reading} nothing={texts.output.empty_finished} />
     </section>
   );
 }
@@ -137,9 +138,9 @@ function Entries({ above, list, reading, nothing, isReadAhead = false, onFold }:
                 onToggle={onToggle}
               />
             ))}
-        {!log?.entries.length && <li key="nothing" class={COLORS.quiet}>{log ? nothing : canRead ? "Reading the output..." : "The output cannot be read now."}</li>}
+        {!log?.entries.length && <li key="nothing" class={COLORS.quiet}>{log ? nothing : canRead ? texts.output.reading.web : texts.output.not_connected.web}</li>}
       </ul>
-      {isLate && canRead && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
+      {isLate && canRead && <p class={COLORS.quiet}>{texts.output.trying_again.web}</p>}
     </>
   );
 }
@@ -176,8 +177,8 @@ function Gap({ isAhead, canRead, onAsk, read }: GapProps) {
     // A pull here waits for them, and does not close the sheet, see `sheet.tsx`.
     <li ref={place} class={styles.gap} data-reading={isWanted && isNear && canRead ? "" : undefined}>
       {isAhead || isWanted
-        ? <p class={COLORS.quiet}>Reading earlier entries...</p>
-        : <button class={keys.key} type="button" disabled={!canRead} onClick={ask}>Show earlier entries</button>}
+        ? <p class={COLORS.quiet}>{texts.output.reading_earlier.web}</p>
+        : <button class={keys.key} type="button" disabled={!canRead} onClick={ask}>{texts.output.show_earlier_button.web}</button>}
     </li>
   );
 }
@@ -220,8 +221,8 @@ function Line({ above, entry: { id, said, version }, isOpen, source, onToggle }:
   const notice = isOpen && !whole && (
     <p class={`${styles.notice} ${COLORS.quiet}`}>
       {whole === null
-        ? "This entry is not kept any more."
-        : source.canRead ? "Reading..." : "This cannot be read now."}
+        ? texts.output.entry_gone.web
+        : source.canRead ? texts.output.reading_entry.web : texts.output.entry_not_connected.web}
     </p>
   );
   if (said.type === "text") {
@@ -231,7 +232,7 @@ function Line({ above, entry: { id, said, version }, isOpen, source, onToggle }:
         {notice}
         {version !== undefined && (
           <button class={`${keys.key} ${styles.more}`} type="button" aria-expanded={isOpen} onClick={onToggle}>
-            {isOpen ? "− Show less" : "+ Show all of it"}
+            {isOpen ? texts.output.fold_button.web : texts.output.unfold_button.web}
           </button>
         )}
       </li>

@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as boxes from "./boxes.module.css";
 import { Files } from "./changes";
 import { CommentBox, OtherComments, UnsentComment } from "./comment";
@@ -82,7 +83,7 @@ export function ReviewSheet(props: Props) {
   if (open) last.current = open;
   const now = wordsOf(work, sections);
   const decision = useDecision(props, !!open, {
-    stopped: "The project is stopped. Start it to decide about this work.",
+    stopped: texts.deciding.stopped_work.web,
     over: `This work does not wait for your review any more.${now ? ` Its state now: ${now}.` : ""}`,
   });
   const { isSending, isOver, canSend, notice, problem, send } = decision;
@@ -172,22 +173,22 @@ export function ReviewSheet(props: Props) {
   );
 
   const all = writing ? put(placed, writing) : placed;
-  const texts = [
+  const unsentTexts = [
     comment.trim(),
     ...sorted(all).map((one) => `${nameOf(one)}\n${one.text}`),
     reason.trim(),
   ].filter(Boolean);
-  const unsent = <UnsentComment key="unsent" text={texts.join("\n\n")} count={texts.length} />;
+  const unsent = <UnsentComment key="unsent" text={unsentTexts.join("\n\n")} count={unsentTexts.length} />;
   if (!about) {
     return (
       <Sheet
         frame={props.frame}
         icon="review"
-        name="Review"
+        name={texts.review.title.web}
         actions={<><p role="status">{notice}</p>{isOver && unsent}</>}
       >
         {draft && <h1 class={headings.title}><WorkTitle title={draft.from} tasks={draft.tasks} /></h1>}
-        {!notice && <p class={COLORS.quiet}>The review is not here yet.</p>}
+        {!notice && <p class={COLORS.quiet}>{texts.review.not_here.web}</p>}
       </Sheet>
     );
   }
@@ -196,8 +197,8 @@ export function ReviewSheet(props: Props) {
     if (next.comment || next.reason || next.placed?.length) keepDraft<Draft>(route, next);
     else removeDraft(route);
   };
-  const write = (texts: Partial<Draft>) => {
-    const next = { from: about.from, tasks: about.tasks, commit: draft?.commit, comment, reason, placed, ...texts };
+  const write = (changed: Partial<Draft>) => {
+    const next = { from: about.from, tasks: about.tasks, commit: draft?.commit, comment, reason, placed, ...changed };
     setDraft(next);
     keep(next);
     return next;
@@ -272,7 +273,7 @@ export function ReviewSheet(props: Props) {
   const isOlder = hasGeneral && !!draft?.commit && !!changes && draft.commit !== changes.commit;
 
   const [kind, why] = ((): [Kind, string] => {
-    if (!isCurrent) return ["quiet", "You can decide when the page is connected."];
+    if (!isCurrent) return ["quiet", texts.deciding.not_connected.web];
     if (notice) return ["quiet", notice];
     if (isNewer) {
       return ["warning", `There is a new version of this work.${isWriting ? " Go back to read it." : ""}`];
@@ -282,7 +283,7 @@ export function ReviewSheet(props: Props) {
       if (tooLong > 0) {
         return ["bad", `Your comments are too long to be sent together, by about ${tooLong.toLocaleString("en")} characters. Make them shorter.`];
       }
-      const older = isOlder ? "You wrote this for an earlier version. Read it again." : "";
+      const older = isOlder ? texts.review.older_comment.web : "";
       if (placed.length === 0) return ["warning", older];
       const others = `Your ${count(placed.length)} on lines and files ${placed.length === 1 ? "is" : "are"} sent, too.`;
       return [isOlder ? "warning" : "quiet", `${older} ${others}`.trim()];
@@ -290,21 +291,21 @@ export function ReviewSheet(props: Props) {
     if (step === "place" || step === "reject") return ["quiet", ""];
     if (!changes) {
       return reading.state === "failed"
-        ? ["bad", `The changes could not be read. ${reading.problem} Until you have seen them, you can only reject the work.`]
-        : ["quiet", "The changes are still being read. Until then, you can only reject the work."];
+        ? ["bad", `The changes could not be read. ${reading.problem} ${texts.deciding.changes_not_seen}`]
+        : ["quiet", `${texts.deciding.changes_being_read} ${texts.deciding.changes_not_seen}`];
     }
     if (hasComment) {
       return ["warning", comments === 1
-        ? "You have an unsent comment. Send it, or remove it to approve."
+        ? texts.review.unsent_comment.web
         : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
     }
-    const whole = isNew ? "Approve means all changes, also those that are not shown here." : "";
+    const whole = isNew ? texts.review.approve_all.web : "";
     return failed > 0 ? ["bad", `${failure} ${whole}`.trim()] : ["quiet", whole];
   })();
 
   const back = (
     <button key="back" class={keys.key} type="button" disabled={isSending} onClick={() => setStep("look")}>
-      Back
+      {texts.buttons.back.web}
     </button>
   );
   // What a second tap would hit is never what decides.
@@ -328,7 +329,7 @@ export function ReviewSheet(props: Props) {
               disabled={!canDecide || !hasComment || tooLong > 0}
               onClick={requestChanges}
             >
-              {isSending ? "Sending..." : "Send"}
+              {isSending ? texts.buttons.sending.web : texts.buttons.send.web}
             </button>
           </>
         );
@@ -346,14 +347,14 @@ export function ReviewSheet(props: Props) {
               isFixed={false}
               onChange={(text) => writePlaced({ ...written, text })}
             />
-            <button key="leave" class={keys.key} type="button" onClick={() => leave(written)}>Back</button>
+            <button key="leave" class={keys.key} type="button" onClick={() => leave(written)}>{texts.buttons.back.web}</button>
             {!isNew && (
               <button key="remove" class={keys.bad} type="button" onClick={() => add({ ...written, text: "" })}>
-                Remove
+                {texts.buttons.remove.web}
               </button>
             )}
             <button key="add" class={keys.go} type="button" onClick={() => add(written)}>
-              {isNew ? "Add" : "Change"}
+              {isNew ? texts.review.add_comment_button.web : texts.review.change_comment_button.web}
             </button>
           </>
         );
@@ -370,7 +371,7 @@ export function ReviewSheet(props: Props) {
             />
             {back}
             <button key="no" class={keys.bad} type="button" disabled={!canSend || isNewer} onClick={reject}>
-              {isSending ? "Sending..." : "Reject"}
+              {isSending ? texts.buttons.sending.web : texts.buttons.reject}
             </button>
           </>
         );
@@ -384,7 +385,7 @@ export function ReviewSheet(props: Props) {
               disabled={!canDecide || hasComment}
               onClick={approve}
             >
-              {isSending ? "Sending..." : "Approve anyway"}
+              {isSending ? texts.buttons.sending.web : texts.buttons.approve_anyway}
             </button>
             {back}
           </>
@@ -399,14 +400,14 @@ export function ReviewSheet(props: Props) {
               disabled={!canSend || isNewer}
               onClick={() => setStep("reject")}
             >
-              Reject
+              {texts.buttons.reject}
             </button>
             {isNewer ? (
               <button key="newer" class={keys.key} type="button" onClick={showNewest}>
-                Read the new version
+                {texts.review.read_new_version_button.web}
               </button>
             ) : !changes && reading.state === "failed" ? (
-              <button key="again" class={keys.key} type="button" onClick={readAgain}>Try again</button>
+              <button key="again" class={keys.key} type="button" onClick={readAgain}>{texts.buttons.try_again}</button>
             ) : (
               <button
                 key="request"
@@ -415,7 +416,7 @@ export function ReviewSheet(props: Props) {
                 disabled={!canDecide}
                 onClick={() => setStep("comment")}
               >
-                Request changes
+                {texts.buttons.request_changes}
               </button>
             )}
             <button
@@ -425,7 +426,7 @@ export function ReviewSheet(props: Props) {
               disabled={!canDecide || hasComment}
               onClick={failed > 0 ? () => setStep("sure") : approve}
             >
-              {isSending ? "Sending..." : failed > 0 ? "Approve anyway" : "Approve"}
+              {isSending ? texts.buttons.sending.web : failed > 0 ? texts.buttons.approve_anyway : texts.buttons.approve}
             </button>
           </>
         );
@@ -442,7 +443,7 @@ export function ReviewSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={props.frame} icon="review" name="Review" actions={actions}>
+    <Sheet frame={props.frame} icon="review" name={texts.review.title.web} actions={actions}>
       <h1 ref={top} class={headings.title}><WorkTitle title={about.from} tasks={about.tasks} /></h1>
       <Reviewed
         advice={advice}
@@ -458,8 +459,8 @@ export function ReviewSheet(props: Props) {
         <Choice isNew={isNew} files={changes.files.length} since={since} onChoose={choose} />
       )}
       <OtherComments
-        title="Comments on the version before"
-        about="They are sent with the others."
+        title={texts.review.comments_on_last_version.web}
+        about={texts.review.comments_are_sent.web}
         where=" in the version before"
         comments={changes ? placed.filter((one) => one.commit !== changes.commit) : NONE}
         marked={marked}
@@ -467,20 +468,20 @@ export function ReviewSheet(props: Props) {
       />
       <OtherComments
         title={`Comments in "${isNew ? ALL : NEW}"`}
-        about="Their lines are not shown here. They are sent with the others."
+        about={texts.review.comments_not_shown.web}
         comments={unseen}
         marked={marked}
         onOpen={(place) => onComment.current(place)}
       />
       {/* When it is over, the lines do not react any more. */}
-      <div role="group" aria-label="Changes" aria-disabled={isOver} hidden={isNew}>{files}</div>
+      <div role="group" aria-label={texts.review.changes.web} aria-disabled={isOver} hidden={isNew}>{files}</div>
       {hasSeenNew && (
         <div role="group" aria-label={NEW} aria-disabled={isOver} hidden={!isNew}>
           <NewPart since={since} onRetry={readSinceAgain}>{newFiles}</NewPart>
         </div>
       )}
       {!changes && !isOver && reading.state === "reading" && (
-        <p class={`${headings.part} ${COLORS.quiet}`}>Reading the changes...</p>
+        <p class={`${headings.part} ${COLORS.quiet}`}>{texts.details.reading_changes.web}</p>
       )}
     </Sheet>
   );
@@ -527,13 +528,13 @@ function Summary({ about: { why, decision, summary, suggestions, results, told }
       {why && (why.weight === "note"
         ? <p class={`can-select ${styles.why} ${COLORS.quiet}`}>{why.text}</p>
         : <div class={styles.why}><Problem isWarning={why.weight === "warning"}>{why.text}</Problem></div>)}
-      <Text name="Decision of the worker" blocks={decision} />
+      <Text name={texts.details.decision_of_worker} blocks={decision} />
       {/* Without its heading, it would look like a part of the decision. */}
-      {decision.length > 0 ? <Text name="Summary" blocks={summary} /> : <Markdown blocks={summary} />}
+      {decision.length > 0 ? <Text name={texts.details.summary.web} blocks={summary} /> : <Markdown blocks={summary} />}
       <Suggestions of={suggestions} />
       {results.length > 0 && (
         <section class={headings.part}>
-          <h2 class={headings.section}>Tasks</h2>
+          <h2 class={headings.section}>{texts.review.tasks.web}</h2>
           <ul>
             {results.map(({ task, title, icon, words, reason }) => (
               <li key={task} class={`${boxes.box} ${styles.result}`}>
@@ -549,7 +550,7 @@ function Summary({ about: { why, decision, summary, suggestions, results, told }
       )}
       {told.length > 0 && (
         <section class={headings.part}>
-          <h2 class={headings.section}>Messages that the worker has read</h2>
+          <h2 class={headings.section}>{texts.review.messages_to_worker.web}</h2>
           {told.map(({ who, text }, index) => <Fold key={index} title={who} blocks={text} />)}
         </section>
       )}
@@ -561,7 +562,7 @@ function Checks({ checks }: { checks: Check[] }) {
   if (checks.length === 0) return null;
   return (
     <section class={headings.part}>
-      <h2 class={headings.section}>Checks</h2>
+      <h2 class={headings.section}>{texts.review.checks.web}</h2>
       {checks.map(({ command, passed, output }, index) => {
         const color = passed ? COLORS.good : COLORS.bad;
         const name = <>{passed ? <TickIcon /> : <CrossIcon />} {passed ? "passed" : "failed"}: <code>{command}</code></>;
@@ -607,10 +608,10 @@ function Images({ above, files }: { above: Route & { project: ProjectId; review:
   return (
     <section class={headings.part}>
       <div class={headings.row}>
-        <h2 class={headings.section}>Images</h2>
+        <h2 class={headings.section}>{texts.output.images}</h2>
         {files.length > fitting && (
           <button class={styles.more} type="button" onClick={() => setShowsAll(!showsAll)}>
-            {showsAll ? "Show fewer" : `Show all ${files.length}`}
+            {showsAll ? texts.review.fewer_images_button.web : `Show all ${files.length}`}
           </button>
         )}
       </div>

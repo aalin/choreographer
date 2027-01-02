@@ -1,4 +1,5 @@
 import { useEffect } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as keys from "./keys.module.css";
 import * as styles from "./notifications.module.css";
 import { push } from "./push";
@@ -16,7 +17,7 @@ export function NotificationSwitch({ isConnected }: { isConnected: boolean }) {
   const isWaiting = server?.test.type === "waiting";
   const [color, text] = words();
   return (
-    <section class={styles.box} aria-label="Notifications">
+    <section class={styles.box} aria-label={texts.notification_settings.title.web}>
       {/* All of it is the switch, so that it is easy to hit. */}
       <button
         class={styles.switch}
@@ -26,7 +27,7 @@ export function NotificationSwitch({ isConnected }: { isConnected: boolean }) {
         disabled={!!impossible || !!doing || !isConnected}
         onClick={() => (isOn ? push.turnOff() : push.turnOn())}
       >
-        <span>Notifications</span>
+        <span>{texts.notification_settings.title.web}</span>
         <span class={styles.track} aria-hidden="true"><span class={styles.knob} /></span>
       </button>
       <p class={`can-select ${styles.text} ${color}`} role="status">{text}</p>
@@ -38,9 +39,9 @@ export function NotificationSwitch({ isConnected }: { isConnected: boolean }) {
             disabled={!!doing || isWaiting || !isConnected}
             onClick={() => push.testLater()}
           >
-            Send a test in 10 seconds
+            {texts.notification_settings.test_button.web}
           </button>
-          <p class={COLORS.quiet}>Lock your phone after you tap.</p>
+          <p class={COLORS.quiet}>{texts.notification_settings.about_test.web}</p>
         </div>
       )}
     </section>
@@ -48,29 +49,29 @@ export function NotificationSwitch({ isConnected }: { isConnected: boolean }) {
 
   function words(): [color: string, text: string] {
     if (impossible) return [COLORS.quiet, impossible];
-    if (doing === "on") return [COLORS.quiet, "Turning on..."];
-    if (doing === "off") return [COLORS.quiet, "Turning off..."];
+    if (doing === "on") return [COLORS.quiet, texts.notification_settings.turning_on.web];
+    if (doing === "off") return [COLORS.quiet, texts.notification_settings.turning_off.web];
     if (problem) return [COLORS.bad, problem];
     if (push.refusal) return [COLORS.bad, push.refusal];
-    if (!server) return [COLORS.quiet, "The page asks the server whether they are on."];
+    if (!server) return [COLORS.quiet, texts.notification_settings.asking_server.web];
     switch (server.test.type) {
       case "ended":
-        return [COLORS.bad, "The subscription has ended. Turn it on again."];
+        return [COLORS.bad, texts.notification_settings.ended.web];
       case "failed":
         return [COLORS.bad, server.test.message];
       case "waiting":
-        return [COLORS.quiet, "The test is sent in a few seconds. Lock your phone now."];
+        return [COLORS.quiet, texts.notification_settings.test_waits.web];
       case "accepted":
         return [
           COLORS.quiet,
-          "The push service accepted the test. If nothing arrives, look at the notification settings of your phone and browser.",
+          texts.notification_settings.test_accepted.web,
         ];
       default:
         return [
           COLORS.quiet,
           isOn
-            ? "On for this device. Only projects that you opened since `choreographer web` was started send any."
-            : "Get a notification on this device when something needs you. Only projects that you opened since `choreographer web` was started send any.",
+            ? texts.notification_settings.is_on.web
+            : texts.notification_settings.is_off.web,
         ];
     }
   }

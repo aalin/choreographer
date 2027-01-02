@@ -3,6 +3,7 @@
 
 import type { RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import texts from "../../../choreographer-texts/texts.json";
 import * as styles from "./attach.module.css";
 import { CameraIcon, CrossIcon, ImageIcon } from "./icons";
 import { hold } from "./latest";
@@ -50,7 +51,7 @@ export function AttachButton({ onAdd }: ButtonProps) {
     currentTarget.value = "";
     onAdd(files);
   };
-  const name = "Add images";
+  const name = texts.attaching.add_button.web;
   return (
     <>
       <button
@@ -66,10 +67,10 @@ export function AttachButton({ onAdd }: ButtonProps) {
       </button>
       <div ref={menu} class={styles.menu} popover="auto" role="group" aria-label={name}>
         <button type="button" onMouseDown={keepFocus} onClick={() => choose(photos.current!)}>
-          <ImageIcon />Photos
+          <ImageIcon />{texts.attaching.photos_button.web}
         </button>
         <button type="button" onMouseDown={keepFocus} onClick={() => choose(camera.current!)}>
-          <CameraIcon />Camera
+          <CameraIcon />{texts.attaching.camera_button.web}
         </button>
       </div>
       <input ref={photos} class={styles.input} type="file" accept="image/*" multiple onChange={take} />
@@ -91,7 +92,7 @@ export function Previews({ images, onOpen, onRemove }: PreviewsProps) {
   }, [images.length]);
   if (images.length === 0) return null;
   return (
-    <ul ref={row} class={styles.row} data-sideways aria-label="Images of this message">
+    <ul ref={row} class={styles.row} data-sideways aria-label={texts.attaching.images.web}>
       {images.map(({ key, name }) => {
         const url = urlOf(key);
         return (
@@ -110,7 +111,7 @@ export function Previews({ images, onOpen, onRemove }: PreviewsProps) {
               class={styles.remove}
               type="button"
               aria-label={`Remove ${name}`}
-              title="Remove"
+              title={texts.buttons.remove.web}
               onMouseDown={keepFocus}
               onClick={() => onRemove(key)}
             >

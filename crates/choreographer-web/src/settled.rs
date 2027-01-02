@@ -15,6 +15,7 @@ use choreographer_core::protocol::{ChatMessage, Command, Reply};
 use choreographer_core::recommended::{self, Recommendation};
 use choreographer_core::settled::{Settled, SettledBy, SettledId, SettledPage, Subject};
 use choreographer_core::topic;
+use choreographer_texts::web as texts;
 use std::path::PathBuf;
 
 /// How many of the earlier decisions a review shows.
@@ -248,7 +249,7 @@ fn entry(one: &Settled) -> Decision {
         Subject::WorkerQuestion { work, .. }
         | Subject::Approach { work, .. }
         | Subject::FinishedWork { work, .. } => (work.tasks.clone(), work.title.clone()),
-        Subject::PlannerQuestion { .. } => (Vec::new(), "Question of the planner".into()),
+        Subject::PlannerQuestion { .. } => (Vec::new(), texts::decisions::OF_PLANNER.into()),
         Subject::IdeaQuestion { title, .. } => (Vec::new(), format!("Idea: {title}")),
     };
     let idea = match &one.subject {
@@ -274,8 +275,8 @@ fn entry(one: &Settled) -> Decision {
             ..
         } => {
             let what = match is_approved {
-                true => "Approved the finished work",
-                false => "Asked for changes of the finished work",
+                true => texts::decisions::APPROVED_WORK,
+                false => texts::decisions::ASKED_FOR_CHANGES,
             };
             (Some(what.into()), "", &**changes)
         }
