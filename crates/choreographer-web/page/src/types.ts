@@ -422,7 +422,15 @@ answered_at: number,
 /**
  * Why the agent failed. It then waits until the user writes again.
  */
-problem: string | null, };
+problem: string | null,
+/**
+ * How many groups of questions wait for the user.
+ */
+questions: number, decisions: number,
+/**
+ * How many tasks of the plan came from it.
+ */
+planned: number, };
 export type ListedStep = { text: string, state: StepPlace, };
 export type Live = {
 /**

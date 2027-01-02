@@ -18,8 +18,9 @@
   border-color: var(--color);
 }
 
-.planner {
-  --color: var(--planner-text);
+/* For a message: lower, and just high enough for the buttons in it. */
+.message {
+  --above: 0.72rem;
 }
 
 .architect {
@@ -30,7 +31,7 @@
 .scroll {
   max-height: var(--highest, 40dvh);
   overflow: hidden auto;
-  scroll-padding-block: 0.86rem;
+  scroll-padding-block: var(--above, 0.86rem);
 }
 
 .paper {
@@ -41,7 +42,7 @@
 .copy,
 .text {
   width: 100%;
-  padding: 0.86rem 1.1rem;
+  padding: var(--above, 0.86rem) 1.1rem;
   border: 0;
   font: inherit;
   font-size: 1rem;
@@ -64,7 +65,7 @@
 }
 
 .copy {
-  min-height: calc(var(--rows) * 1.42rem + 1.72rem);
+  min-height: calc(var(--rows) * 1.42rem + 2 * var(--above, 0.86rem));
   color: transparent;
   pointer-events: none;
   -webkit-user-select: none;

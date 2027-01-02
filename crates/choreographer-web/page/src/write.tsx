@@ -59,7 +59,7 @@ export function Write({ place, outbox, field, page, isCurrent, label, architect,
       <div class={styles.field}>
         <TextField
           field={field}
-          look={isForArchitect ? looks.architect : looks.planner}
+          look={`${looks.message} ${isForArchitect ? looks.architect : ""}`}
           value={text}
           placeholder={label}
           label={isForArchitect ? TO_ARCHITECT : label}

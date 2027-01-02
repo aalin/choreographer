@@ -228,7 +228,7 @@ impl Kept {
 
     pub fn shown(&self) -> Shown {
         let project = Box::new(self.project.clone());
-        let ideas = Some(self.ideas.list());
+        let ideas = Some(self.ideas.list(&self.plan));
         let idea_work = Some(self.ideas.work(&self.project.path));
         if self.project.state == ProjectState::Stopped {
             let overview = None;

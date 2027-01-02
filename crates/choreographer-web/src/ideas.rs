@@ -102,10 +102,13 @@ impl Ideas {
     }
 
     /// In the order of the TUI.
-    pub fn list(&self) -> ToPage {
+    pub fn list(&self, plan: &Plan) -> ToPage {
         let ideas = idea::ordered(&self.all, |one| one).concat();
         ToPage::Ideas {
-            ideas: ideas.into_iter().map(|one| self.listed(one)).collect(),
+            ideas: ideas
+                .into_iter()
+                .map(|one| self.listed(one, plan))
+                .collect(),
         }
     }
 
@@ -127,7 +130,7 @@ impl Ideas {
         }
     }
 
-    fn listed(&self, one: &IdeaSummary) -> ListedIdea {
+    fn listed(&self, one: &IdeaSummary, plan: &Plan) -> ListedIdea {
         let status = match one.state {
             IdeaState::Planned => IdeaStatus::Planned,
             IdeaState::Closed => IdeaStatus::Closed,
@@ -149,6 +152,9 @@ impl Ideas {
             changed_at: one.changed_at,
             answered_at: answer.or(first).unwrap_or(0),
             problem: one.problem.clone().filter(|_| one.is_open()),
+            questions: if one.is_open() { one.open_questions } else { 0 },
+            decisions: one.decisions,
+            planned: drafted::tasks_of(one.id, plan).count(),
         }
     }
 }

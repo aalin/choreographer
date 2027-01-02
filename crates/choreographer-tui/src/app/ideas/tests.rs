@@ -28,6 +28,7 @@ pub fn summary(id: i64, title: &str) -> IdeaSummary {
         architect_since: None,
         asked_since: None,
         drafted_at: None,
+        decisions: 0,
     }
 }
 

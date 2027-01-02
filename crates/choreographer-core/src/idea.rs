@@ -66,6 +66,9 @@ pub struct IdeaSummary {
     /// When its draft changed last, if that is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drafted_at: Option<i64>,
+    /// How many decisions were recorded.
+    #[serde(default)]
+    pub decisions: usize,
 }
 
 impl IdeaSummary {

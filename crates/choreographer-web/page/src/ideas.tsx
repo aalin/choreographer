@@ -126,9 +126,12 @@ export function IdeasPage(props: Props) {
         <div class={styles.middle}>
           <div ref={list} class={`${styles.list} ${isCurrent ? "" : states.old}`}>
             {ideas && (
-              <PageLink class={styles.new} to={{ ...here, idea: "new" }} onOpen={() => (fresh.wantsFocus = true)}>
-                <PlusIcon /> New idea <Unsent outbox={fresh} />
-              </PageLink>
+              <div class={styles.top}>
+                <h2 class={styles.heading}>IDEAS</h2>
+                <PageLink class={styles.new} to={{ ...here, idea: "new" }} onOpen={() => (fresh.wantsFocus = true)}>
+                  <PlusIcon /> New idea <Unsent outbox={fresh} />
+                </PageLink>
+              </div>
             )}
             {!ideas && isStopped && <p class={styles.hint}>{STOPPED}</p>}
             {ideas?.length === 0 && (
@@ -137,7 +140,7 @@ export function IdeasPage(props: Props) {
               </p>
             )}
             {open.length > 0 && rows(open)}
-            {others.length > 0 && <h2 class={styles.heading}>PLANNED AND CLOSED</h2>}
+            {others.length > 0 && <h2 class={`${styles.heading} ${styles.others}`}>PLANNED AND CLOSED</h2>}
             {others.length > 0 && rows(others)}
           </div>
         </div>
@@ -168,16 +171,16 @@ function stateOf({ status }: ListedIdea, isNew: boolean, words = "works"): [stri
     case "asks_architect":
       return ["● asks architect", styles.architect];
     case "failed":
-      return ["✗ failed", COLORS.bad];
+      return ["✗ failed", styles.bad];
     case "asks":
-      return ["? asks you", COLORS.warning];
+      return ["? asks you", styles.you];
     case "planned":
-      return ["✓ planned", COLORS.good];
+      return ["✓ planned", styles.good];
     case "closed":
-      return ["– closed", COLORS.quiet];
+      return ["– closed", ""];
     default:
       if (isNew) return ["● new answer", styles.answered];
-      return status === "draft" ? ["○ draft", styles.answered] : ["○ open", COLORS.quiet];
+      return status === "draft" ? ["○ draft", styles.answered] : ["○ open", ""];
   }
 }
 
@@ -187,12 +190,19 @@ function Row({ project, idea, isNew, words }: RowProps) {
   const [state, color] = stateOf(idea, isNew, words);
   return (
     <li>
-      <PageLink class={styles.row} to={{ project, isIdeas: true, idea: idea.id }}>
+      <PageLink
+        class={`${styles.row} ${idea.waits ? styles.waits : ""} ${idea.status === "works" ? styles.working : ""}`}
+        to={{ project, isIdeas: true, idea: idea.id }}
+      >
         <span class={styles.name}>{idea.title}</span>{" "}
+        <span class={`${styles.label} ${styles.state} ${color}`}>{state}</span>{" "}
         <span class={styles.line}>
-          <span class={`${styles.state} ${color}`}>{state}</span>{" "}
-          <span class={styles.age}>· {ageOf(idea.changed_at)}</span>
-          <Unsent outbox={outboxOf(project, idea.id)} />
+          {/* What it has, in the words of `PartLinks`. */}
+          {idea.questions > 0 && <span class={`${styles.label} ${styles.you}`}>Questions {idea.questions}</span>}{" "}
+          {idea.decisions > 0 && <span class={styles.label}>Decisions {idea.decisions}</span>}{" "}
+          {idea.planned > 0 && <span class={`${styles.label} ${styles.planned}`}>In the plan {idea.planned}</span>}{" "}
+          <Unsent outbox={outboxOf(project, idea.id)} />{" "}
+          <span class={styles.age}>{ageOf(idea.changed_at)}</span>
         </span>
       </PageLink>
     </li>

@@ -24,9 +24,13 @@
   --accent: light-dark(#00658c, #5bc0eb);
   /* The background of code in a text, and of the open file and the marked lines on the sheet. */
   --code: color-mix(in srgb, var(--accent) 10%, transparent);
-  --planner-text: light-dark(#6a35c2, #c9b0ff);
-  /* Moves through it while the planner works, so it has to be as easy to read. */
-  --planner-light: light-dark(#ad2a9c, #ffe3fa);
+  /* The planner, and a light that moves through it while it works, so that has to be readable, too. */
+  --planner-text: var(--accent);
+  --planner-light: color-mix(in srgb, var(--accent) 50%, var(--text));
+  /* The same for the agents of ideas. */
+  --idea-text: light-dark(#6a35c2, #c9b0ff);
+  --idea-light: light-dark(#ad2a9c, #ffe3fa);
+  --idea-tint: color-mix(in srgb, var(--idea-text) 14%, var(--sheet));
   /* What connected agents recommend and decide. */
   --agent-text: light-dark(#a01c66, #ffa3d6);
   /* The messages of the architect, and its name. */

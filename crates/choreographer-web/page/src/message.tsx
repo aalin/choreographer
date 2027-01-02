@@ -19,8 +19,12 @@ const NAMES = { user: "You", planner: "Planner", agent: "Connected agent", archi
 
 const TO_ARCHITECT = "You ask the architect";
 
-/** The others look like the planner. */
-const LOOKS: Partial<Record<keyof typeof NAMES, string>> = { user: styles.you, architect: styles.architect };
+/** The others have the color of the agent that the conversation is with. */
+const LOOKS: Partial<Record<keyof typeof NAMES, string>> = {
+  user: styles.you,
+  agent: styles.connected,
+  architect: styles.architect,
+};
 
 type BubbleProps = {
   from: keyof typeof NAMES;
@@ -38,7 +42,11 @@ function Bubble({ from, name, at, isFirst, foot, children }: BubbleProps) {
   return (
     <div class={`${styles.message} ${LOOKS[from] ?? ""} ${isFirst ? styles.first : ""}`}>
       <div class={styles.bubble}>
-        {isFirst && <p class={styles.name}>{name ?? NAMES[from]} {at !== undefined && <time>{timeOf(at)}</time>}</p>}
+        {isFirst && (
+          <p class={styles.head}>
+            <span class={styles.name}>{name ?? NAMES[from]}</span> {at !== undefined && <time>{timeOf(at)}</time>}
+          </p>
+        )}
         {children}
       </div>
       {foot && <div class={styles.foot}>{foot}</div>}

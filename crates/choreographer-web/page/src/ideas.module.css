@@ -18,6 +18,9 @@
 .above {
   position: absolute;
   inset: 0;
+  /* The agent of an idea has the place of the planner, and its own color. */
+  --planner-text: var(--idea-text);
+  --planner-light: var(--idea-light);
 }
 
 .coming {
@@ -44,22 +47,30 @@
   overscroll-behavior: contain;
 }
 
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
 .new {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  min-height: 48px;
-  margin-bottom: 0.75rem;
-  border-radius: var(--corner);
-  background: var(--raised);
-  font: 600 var(--size-title)/1.1 var(--sans);
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.9rem;
   border: 1px solid var(--rail);
+  border-radius: var(--corner);
   color: var(--text);
+  background: var(--raised);
+  font: 600 var(--size-text)/1.1 var(--sans);
 }
 
 .new svg {
-  flex: none;
+  width: 18px;
+  height: 18px;
 }
 
 .hint {
@@ -68,9 +79,14 @@
 }
 
 .heading {
-  padding: 1.25rem 0.5rem 0.5rem;
+  padding-left: 0.25rem;
   color: var(--quiet);
-  font: 600 var(--size-detail)/1.2 var(--sans);
+  font: 600 var(--size-least)/1.2 var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.others {
+  padding: 1.25rem 0 0.5rem 0.25rem;
 }
 
 .rows {
@@ -80,57 +96,111 @@
 
 .row {
   display: grid;
-  gap: 0.2rem;
-  padding: 0.75rem 1rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.45rem 0.6rem;
+  align-items: start;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--rail);
   border-radius: var(--corner-large);
   background: var(--card);
-  border: 1px solid var(--rail);
+}
+
+/* As in NEEDS YOU. */
+.waits {
+  padding-left: calc(0.75rem - 2px);
+  border-left: 3px solid var(--you);
 }
 
 .name {
   overflow-wrap: anywhere;
+  font-size: var(--size-title);
   font-weight: 600;
+  line-height: 1.32;
 }
 
 .line {
   display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
   gap: 0.35rem;
-  font-size: var(--size-detail);
+  align-items: center;
+}
+
+/* A state, or what the idea has. */
+.label {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--rail);
+  border-radius: var(--corner-small);
+  color: var(--quiet);
+  background: var(--sheet);
+  font: 500 var(--size-least)/1 var(--mono);
   white-space: nowrap;
 }
 
-/* A command can be long. */
 .state {
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-weight: 600;
 }
 
+/* The state says what the agent does, and a command can be long. */
+.working > .state {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+
+.you {
+  border-color: transparent;
+  color: var(--you-text);
+  background: var(--you-tint);
+}
+
+.good {
+  border-color: transparent;
+  color: var(--good-text);
+  background: var(--good-tint);
+}
+
+.bad {
+  border-color: transparent;
+  color: var(--bad-text);
+  background: var(--bad-tint);
+}
+
 .architect {
+  border-color: transparent;
   color: var(--architect-text);
+  background: var(--architect);
 }
 
 .works {
-  color: var(--planner-text);
+  border-color: transparent;
+  color: var(--idea-text);
+  background: var(--idea-tint);
 }
 
 .answered {
+  border-color: transparent;
+  color: var(--accent);
+  background: var(--code);
+}
+
+.planned {
   color: var(--accent);
 }
 
 .age {
   flex: none;
+  margin-left: auto;
   color: var(--quiet);
+  font: 400 var(--size-least)/1 var(--mono);
 }
 
 .unsent {
   flex: none;
-  margin-left: auto;
-  font: 600 var(--size-detail)/1.4 var(--sans);
-}
-
-.new .unsent {
-  margin-left: 0.35rem;
+  font: 600 var(--size-least)/1.4 var(--mono);
 }
 
 .failed {
@@ -146,7 +216,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.5rem 1rem;
-  padding: 0.75rem 1rem calc(var(--safe-bottom) + 0.75rem) 1.25rem;
+  padding: 0.75rem 1rem calc(var(--safe-bottom) + 0.75rem);
+  border-top: 1px solid var(--rail);
   color: var(--quiet);
 }
 

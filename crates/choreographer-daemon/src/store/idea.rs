@@ -35,7 +35,8 @@ const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
         EXISTS (SELECT 1 FROM runs WHERE idea_id = ideas.id AND NOT is_architect
             AND ended_at IS NULL) AS is_working,
         (SELECT asked_at FROM architects WHERE idea_id = ideas.id) AS architect_since,
-        draft != '[]' AS has_draft
+        draft != '[]' AS has_draft,
+        (SELECT count(*) FROM idea_decisions WHERE idea_id = ideas.id) AS decisions
     FROM ideas";
 
 /// A message that is not stored yet.
@@ -683,6 +684,7 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
         architect_since: row.get("architect_since")?,
         asked_since: row.get("asked_since")?,
         drafted_at: row.get("drafted_at")?,
+        decisions: row.get::<_, i64>("decisions")? as usize,
     })
 }
 
@@ -842,6 +844,7 @@ mod tests {
         ];
         store.set_idea_draft(project, id, &draft).unwrap();
         let before = store.idea(project, id).unwrap();
+        assert_eq!(before.summary.decisions, before.decisions.len());
         drop(store);
 
         let mut store = Store::open(&temp.path().join("test.db")).unwrap();

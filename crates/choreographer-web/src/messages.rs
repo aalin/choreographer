@@ -684,6 +684,11 @@ pub struct ListedIdea {
     pub answered_at: i64,
     /// Why the agent failed. It then waits until the user writes again.
     pub problem: Option<String>,
+    /// How many groups of questions wait for the user.
+    pub questions: usize,
+    pub decisions: usize,
+    /// How many tasks of the plan came from it.
+    pub planned: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

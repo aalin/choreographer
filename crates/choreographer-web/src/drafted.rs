@@ -5,7 +5,7 @@ use crate::devices::hex;
 use crate::markdown;
 use crate::messages::{After, DraftPart, IdeaDraft, PlannedTask, ToPage};
 use choreographer_core::draft::{as_seen, milestone_title, misfit, number_of};
-use choreographer_core::graph::{Edit, Reference, TaskId};
+use choreographer_core::graph::{Edit, Reference, Task, TaskId};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::protocol::Plan;
 use serde::Serialize;
@@ -14,8 +14,6 @@ use sha2::{Digest, Sha256};
 /// The draft and the tasks of the plan that came from the idea. `edits` are empty if nobody can put
 /// them into the plan.
 pub fn shown(idea: IdeaId, edits: &[Edit], plan: &Plan) -> ToPage {
-    let own = plan.graph.tasks.iter();
-    let own = own.filter(|task| task.idea == Some(idea));
     ToPage::IdeaDraft {
         draft: (!edits.is_empty()).then(|| IdeaDraft {
             mark: mark(edits),
@@ -25,13 +23,19 @@ pub fn shown(idea: IdeaId, edits: &[Edit], plan: &Plan) -> ToPage {
                 .filter_map(|edit| part(edit, edits, plan))
                 .collect(),
         }),
-        planned: own
+        planned: tasks_of(idea, plan)
             .map(|task| PlannedTask {
                 task: task.id,
                 title: task.title.clone(),
             })
             .collect(),
     }
+}
+
+/// The tasks of the plan that came from the idea.
+pub fn tasks_of(idea: IdeaId, plan: &Plan) -> impl Iterator<Item = &Task> {
+    let all = plan.graph.tasks.iter();
+    all.filter(move |task| task.idea == Some(idea))
 }
 
 /// Stays the same as long as the draft does, also in another run of the program.

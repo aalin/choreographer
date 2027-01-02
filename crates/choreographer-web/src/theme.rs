@@ -270,7 +270,11 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         let texts = [text, quiet, accent];
         texts.iter().all(|text| is_readable(*text, &message, AIM))
     });
-    let planner_light = match palette.is_light {
+    // The agents of ideas, also on a tint of their own color.
+    let idea = move_until(palette.purple, strong, |idea| {
+        is_readable(idea, &everywhere, AIM) && is_readable(idea, &[mix(sheet, idea, TINT)], AIM)
+    });
+    let idea_light = match palette.is_light {
         true => palette.pink,
         false => mix(palette.pink, WHITE, 0.6),
     };
@@ -286,8 +290,8 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("on-dark", on_dark),
         ("rail", palette.line),
         ("accent", accent),
-        ("planner-text", on(palette.purple, &everywhere)),
-        ("planner-light", on(planner_light, &everywhere)),
+        ("idea-text", idea),
+        ("idea-light", on(idea_light, &everywhere)),
         ("agent-text", on(palette.pink, &everywhere)),
         ("architect", architect),
         (
@@ -399,13 +403,17 @@ mod tests {
         for name in [
             "text",
             "quiet",
-            "planner-text",
-            "planner-light",
+            "idea-text",
+            "idea-light",
             "agent-text",
             "architect-text",
         ] {
             readable(name, &everywhere);
         }
+        readable(
+            "idea-text",
+            &[mix(color("sheet"), color("idea-text"), TINT)],
+        );
         check_architect(id, &color);
         for state in ["you", "working", "good", "bad"] {
             let name = format!("{state}-text");
@@ -527,6 +535,7 @@ mod tests {
         for (name, color, part, on) in [
             ("code", "accent", CODE, "transparent"),
             ("you-tint", "you", TINT, "var(--sheet)"),
+            ("idea-tint", "idea-text", TINT, "var(--sheet)"),
             ("clear-sheet", "sheet", 1.0 - CLEAR, "transparent"),
         ] {
             let part = (part * 100.0).round();

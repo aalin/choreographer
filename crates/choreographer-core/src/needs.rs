@@ -254,6 +254,7 @@ mod tests {
             architect_since: None,
             asked_since: None,
             drafted_at: None,
+            decisions: 0,
         };
         let ideas = [
             idea(1, 0, IdeaState::Open),
@@ -320,6 +321,7 @@ mod tests {
             architect_since: None,
             asked_since: None,
             drafted_at: None,
+            decisions: 0,
         };
         let ideas = [idea(1, 1), idea(2, 2)];
         let about = |needs: Vec<Need>| needs.into_iter().map(|one| one.about).collect::<Vec<_>>();
